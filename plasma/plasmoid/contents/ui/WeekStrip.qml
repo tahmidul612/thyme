@@ -76,7 +76,7 @@ Item {
                         tokens: strip.tokens
                         text: cell.modelData.day
                         size: 18
-                        font.weight: cell.today ? Font.Bold : Font.Medium
+                        weight: cell.today ? Font.Bold : Font.Medium
                     }
                     Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter

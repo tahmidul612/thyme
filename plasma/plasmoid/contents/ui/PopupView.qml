@@ -20,7 +20,7 @@ Item {
     signal configureRequested()
 
     readonly property var allDay: day && day.all_day ? day.all_day : []
-    readonly property bool stale: day && day.sync && (day.sync.state === "offline" || day.sync.state === "stale")
+    readonly property bool stale: !!day && !!day.sync && (day.sync.state === "offline" || day.sync.state === "stale")
 
     implicitWidth: 780
     implicitHeight: layout.implicitHeight + 38
@@ -56,7 +56,7 @@ Item {
                 text: Util.hhmm(popup.now)
                 size: 40
                 opticalSize: 40
-                font.weight: Font.Light
+                weight: Font.Light
             }
             PText {
                 Layout.alignment: Qt.AlignBaseline
@@ -121,8 +121,8 @@ Item {
 
         StatusBanners {
             Layout.fillWidth: true
-            Layout.topMargin: visible && implicitHeight > 0 ? 14 : 0
-            visible: implicitHeight > 0
+            Layout.topMargin: 14
+            visible: hasAny
             tokens: popup.tokens
             day: popup.day
         }

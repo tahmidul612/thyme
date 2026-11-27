@@ -58,8 +58,8 @@ Card {
             }
             Row {
                 anchors.right: parent.right
-                anchors.baseline: parent.bottom
-                anchors.baselineOffset: -5
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 1
                 spacing: 4
                 visible: desk.next !== null && desk.next !== undefined
                 Accessible.role: Accessible.StaticText
@@ -110,7 +110,7 @@ Card {
                     tokens: desk.tokens
                     text: desk.routine ? desk.routine.done + "/" + desk.routine.total : ""
                     size: 20
-                    font.weight: Font.DemiBold
+                    weight: Font.DemiBold
                 }
                 PText {
                     anchors.verticalCenter: parent.verticalCenter

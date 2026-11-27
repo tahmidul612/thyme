@@ -104,6 +104,7 @@ Column {
 
     // Empty day: nothing ranked.
     Column {
+        objectName: "emptyDay"
         visible: list.ranked.length === 0
         width: list.width
         topPadding: 14
@@ -147,7 +148,7 @@ Column {
                 tokens: list.tokens
                 text: list.routine ? list.routine.done + "/" + list.routine.total : ""
                 size: 17
-                font.weight: Font.DemiBold
+                weight: Font.DemiBold
             }
             PText {
                 anchors.verticalCenter: parent.verticalCenter

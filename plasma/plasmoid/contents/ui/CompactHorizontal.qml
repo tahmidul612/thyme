@@ -77,7 +77,7 @@ Item {
             text: Util.hhmm(compact.now)
             size: 16
             opticalSize: 16
-            font.weight: Font.Medium
+            weight: Font.Medium
             color: compact.panelFg
         }
         Item {

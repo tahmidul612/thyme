@@ -16,10 +16,12 @@ Column {
     readonly property bool needsAttention: sync !== null && (sync.state === "needs_signin" || sync.state === "secrets_locked")
     readonly property int overdue: (day && day.ranked ? day.ranked : []).filter(t => t.overdue).length
     readonly property var drift: day && day.drift_alerts ? day.drift_alerts : []
+    readonly property bool hasAny: needsAttention || overdue >= 3 || drift.length > 0
 
     spacing: 8
 
     Banner {
+        objectName: "attentionBanner"
         visible: banners.needsAttention
         tone: "chip"
         iconPath: Icons.lock

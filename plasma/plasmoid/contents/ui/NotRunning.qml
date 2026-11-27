@@ -10,6 +10,7 @@ Column {
 
     property var tokens
 
+    objectName: "notRunning"
     spacing: 10
     Accessible.role: Accessible.StaticText
     Accessible.name: i18n("Thyme isn't running. Start it with %1", Ids.START_COMMAND)

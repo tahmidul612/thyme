@@ -103,9 +103,9 @@ Column {
                     tokens: month.tokens
                     text: cell.modelData.day
                     size: 13
-                    font.weight: cell.isToday ? Font.DemiBold : Font.Normal
-                    color: cell.isToday ? month.tokens.accentInk : month.tokens.fg
-                    opacity: cell.modelData.inMonth ? 1 : 0.45
+                    weight: cell.isToday ? Font.DemiBold : Font.Normal
+                    color: cell.isToday ? month.tokens.accentInk : (cell.modelData.inMonth ? month.tokens.fg : month.tokens.fg3)
+                    opacity: cell.modelData.inMonth ? 1 : 0.6
                 }
                 Rectangle {
                     visible: cell.hasDot

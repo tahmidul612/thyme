@@ -14,6 +14,7 @@ Item {
 
     readonly property bool shown: sync !== null && sync !== undefined && (sync.state === "offline" || sync.state === "stale")
 
+    objectName: "syncChip"
     visible: shown
     implicitWidth: row.implicitWidth + 20
     implicitHeight: 24

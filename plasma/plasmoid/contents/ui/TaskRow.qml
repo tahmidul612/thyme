@@ -31,6 +31,7 @@ Item {
         slide.x = 0
     }
 
+    objectName: "taskRow-" + (task ? task.task_id : "")
     implicitHeight: col.implicitHeight + 18
     Accessible.role: Accessible.ListItem
     Accessible.name: task.title + ", " + task.meta
@@ -55,6 +56,7 @@ Item {
 
             HButtonCheck {
                 id: check
+                objectName: "check"
                 tokens: row.tokens
                 checked: row.done
                 Accessible.name: i18n("Complete %1", row.task.title)
@@ -105,6 +107,7 @@ Item {
 
             HButton {
                 id: snoozeButton
+                objectName: "snooze"
                 tokens: row.tokens
                 kind: "ghost"
                 iconPath: Icons.snooze
@@ -129,6 +132,7 @@ Item {
                 ]
                 HButton {
                     required property var modelData
+                    objectName: "snooze-" + modelData.preset
                     tokens: row.tokens
                     kind: "chip"
                     text: modelData.label

@@ -68,7 +68,7 @@ Item {
         anchors.fill: parent
         anchors.leftMargin: 10
         anchors.rightMargin: joinButton.visible ? joinButton.width + 14 : 8
-        clip: true
+        clip: false
 
         Column {
             visible: !block.compact
@@ -119,6 +119,7 @@ Item {
 
     HButton {
         id: joinButton
+        objectName: "join"
         visible: block.showJoin
         anchors.right: parent.right
         anchors.rightMargin: 8
