@@ -7,6 +7,7 @@
 #   plasma/dev/greeter-smoke.sh [SECONDS] [-- MOCK_ARGS…]
 #   plasma/dev/greeter-smoke.sh 30 -- --cycle 6 --swap 60 --drift 30
 #
+# THYMED=/path/to/thymed serves `thymed --demo` instead of the mock.
 # PRIMARY=DP-2 sets the wallpaper's PrimaryOutput config key for the run.
 # SHOTS="5 13 21" takes screenshots then (KWin may blank the lock surface).
 # Results go to $OUT (default: a new temp dir): greeter stdout/stderr, exit
@@ -59,9 +60,15 @@ EOF
 
 # A private session bus, so a real thymed (if running) is never touched.
 # Screenshots go through KWin on the real session bus, so pass its address in.
-SHOTS="${SHOTS:-}" dbus-run-session 2>"$out/bus.log" -- bash -s "$out" "$secs" "$here" "${DBUS_SESSION_BUS_ADDRESS:-}" "${mock_args[@]}" <<'INNER'
+THYMED="${THYMED:-}" SHOTS="${SHOTS:-}" dbus-run-session 2>"$out/bus.log" -- bash -s "$out" "$secs" "$here" "${DBUS_SESSION_BUS_ADDRESS:-}" "${mock_args[@]}" <<'INNER'
 out="$1"; secs="$2"; here="$3"; real_bus="$4"; shift 4
-python3 -I "$here/mock_thymed.py" "$@" 2>"$out/mock.log" &
+if [[ -n "${THYMED:-}" ]]; then
+    # The real daemon's demo mode; its home dirs stay inside $out.
+    XDG_CONFIG_HOME="$out/config" XDG_DATA_HOME="$out/thymed-data" XDG_STATE_HOME="$out/thymed-state" \
+        XDG_CACHE_HOME="$out/thymed-cache" "$THYMED" --demo 2>"$out/mock.log" &
+else
+    python3 -I "$here/mock_thymed.py" "$@" 2>"$out/mock.log" &
+fi
 mock=$!
 sleep 1
 since="$(date '+%Y-%m-%d %H:%M:%S')"
@@ -107,8 +114,10 @@ ours="$(grep -hE "plasma/wallpapers/$lock" "$out/journal.log" "$out/greeter.stde
 fail=0
 [[ "$code" == 124 ]] || { echo "FAIL: greeter exited $code before the timeout"; fail=1; }
 [[ -z "$stdout_extra" ]] || { echo "FAIL: unexpected greeter stdout: $stdout_extra"; fail=1; }
-[[ "$snapshots" -ge 1 ]] || { echo "FAIL: the wallpaper never pulled a Snapshot"; fail=1; }
-[[ "$others" -eq 0 ]] || { echo "FAIL: the greeter called something other than Snapshot"; fail=1; }
+if [[ -z "${THYMED:-}" ]]; then # the mock logs every call; thymed doesn't
+    [[ "$snapshots" -ge 1 ]] || { echo "FAIL: the wallpaper never pulled a Snapshot"; fail=1; }
+    [[ "$others" -eq 0 ]] || { echo "FAIL: the greeter called something other than Snapshot"; fail=1; }
+fi
 grep -qh 'THYME-SMOKE.*ready=true' "$out/journal.log" "$out/greeter.stderr" || { echo "FAIL: the agenda never went live"; fail=1; }
 [[ -z "$ours" ]] || { echo "FAIL: QML warnings from the lock package:"; echo "$ours"; fail=1; }
 [[ "$fail" -eq 0 ]] && echo "greeter smoke: ok"
