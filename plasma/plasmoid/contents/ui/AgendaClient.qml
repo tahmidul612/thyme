@@ -16,6 +16,8 @@ Item {
 
     readonly property bool running: watcher.registered
     property var day: null
+    // now_epoch − the system clock when `day` arrived (see Util.daemonNow).
+    property double skewMs: 0
     property var ahead: null
     property string lastError: ""
 
@@ -46,8 +48,10 @@ Item {
             return
         call("Today", [], value => {
             const v = Util.parsePayload(value)
-            if (v)
+            if (v) {
+                client.skewMs = typeof v.now_epoch === "number" ? v.now_epoch * 1000 - Date.now() : 0
                 client.day = v
+            }
         })
         if (wantAhead) {
             call("Ahead", [new DBus.uint32(aheadDays)], value => {

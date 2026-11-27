@@ -82,7 +82,8 @@ banned=(
     '\bTextInput\b' '\bTextEdit\b' '\bTextField\b' '\bTextArea\b' 'Text\.RichText' 'Text\.StyledText'
     'Text\.MarkdownText' 'Text\.AutoText' 'onLinkActivated' '\bImage\b' '\bAnimatedImage\b' '\bWebEngine' '\bWebView\b'
     'file:' 'https?:' '\bSystemBus\b' 'DBus\.Properties' '\bProperties[[:space:]]*\{' 'registerObject' 'registerService'
-    'grabToImage' 'saveToFile' 'Bus\.call\(' 'Bus\.[A-Za-z]*[Ss]ync\(' 'Qt\.application\.(quit|exit)'
+    '\bWindow[[:space:]]*\{' '\bApplicationWindow\b' '\bPopup\b' '\bDialog\b' '\bDrawer\b' '\bMenu\b'
+    'Qt[[:space:]]*\[' 'grabToImage' 'saveToFile' 'Bus\.call\(' 'Bus\.[A-Za-z]*[Ss]ync\(' 'Qt\.application\.(quit|exit)'
 )
 for pat in "${banned[@]}"; do
     while IFS= read -r hit; do
@@ -101,6 +102,12 @@ fl="$(grep -rlE '\bFontLoader\b' "$tmp" | sed "s#^$tmp/##" | sort -u | tr '\n' '
 while IFS= read -r hit; do
     err "bare Text element (use PlainText): ${hit#"$tmp"/}"
 done < <(grep -rnE '(^|[^A-Za-z.])Text[[:space:]]*\{' "$tmp" | grep -vE "^$tmp/(main\.qml|lock/PlainText\.qml):" || true)
+# textFormat may appear only as the PlainText pin, and only in those two files
+# (numeric values such as `textFormat: 2` would otherwise slip past).
+while IFS= read -r hit; do
+    err "textFormat outside the PlainText pin: ${hit#"$tmp"/}"
+done < <(grep -rnE 'textFormat' "$tmp" | grep -vE "^$tmp/(main\.qml|lock/PlainText\.qml):[0-9]+:[[:space:]]*(textFormat:[[:space:]]*Text\.PlainText|onTextFormatChanged:[[:space:]]*if \(textFormat !== Text\.PlainText\) textFormat = Text\.PlainText)[[:space:]]*$" || true)
+grep -qE 'onTextFormatChanged' "$tmp/lock/PlainText.qml" 2>/dev/null || err "lock/PlainText.qml must re-assert Text.PlainText in onTextFormatChanged"
 for f in main.qml lock/PlainText.qml; do
     [[ -f "$tmp/$f" ]] || { err "missing $f"; continue; }
     grep -qE 'textFormat:[[:space:]]*Text\.PlainText' "$tmp/$f" || err "$f: Text must set textFormat: Text.PlainText"

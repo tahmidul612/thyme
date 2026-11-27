@@ -170,6 +170,63 @@ Item {
             verify(stage.texts(w).indexOf("Water the plants") >= 0, "bare strings still render")
         }
 
+        function findLane(item) {
+            if (!item) return null
+            if (item.carried !== undefined && item.yAt !== undefined) return item
+            for (let i = 0; i < item.children.length; ++i) {
+                const r = findLane(item.children[i])
+                if (r) return r
+            }
+            return null
+        }
+
+        // Pass-1 H1: a missed item from an earlier day is not drawn on today's hour rule.
+        function test_carried_routine_above_the_lane() {
+            const snap = stage.fixture("lock-day")
+            snap.routine.items.unshift({ title: "Water the plants", time: "18:00", state: "missed", day_label: "Wed" })
+            const v = createTemporaryObject(lockViewComp, stage, { view: "today", nowMin: 645 })
+            v.snapshot = snap
+            wait(50)
+            const shown = stage.texts(v)
+            verify(shown.indexOf("Wed 18:00 · missed") >= 0, shown.join("|"))
+            const lane = findLane(v)
+            compare(lane.carried.length, 1)
+            verify(lane.routineItems.every(r => r.title !== "Water the plants"), "not on the hour rule")
+            verify(lane.carriedHeight > 0 && lane.yAt(lane.startMin) >= lane.carriedHeight, "the rule starts below it")
+        }
+
+        // Pass-1 H4: tomorrow's first event is never "now", and in_min spans midnight.
+        function test_next_on_another_day() {
+            const snap = stage.fixture("lock-day")
+            snap.now = "21:34"
+            snap.next = { title: "Climbing session", start: "18:30", end: "20:00", in_min: 1256, day_label: "Tomorrow", end_day_label: null }
+            const v = createTemporaryObject(lockViewComp, stage, { view: "today", nowMin: 21 * 60 + 34, clock: "21:34" })
+            v.snapshot = snap
+            wait(50)
+            const shown = stage.texts(v)
+            verify(shown.indexOf("now") < 0, shown.join("|"))
+            verify(shown.indexOf("in 20 h 56") >= 0, shown.join("|"))
+            verify(shown.indexOf("Tomorrow 18:30 – 20:00") >= 0, shown.join("|"))
+            verify(shown.join("|").indexOf("Then ") < 0, "no same-day Then line")
+            compare(Theme.minutesUntilNext({ now: "23:50", next: { in_min: 20 } }, 5), 5)
+        }
+
+        // Pass-1 H5: "24:00" ends draw to the end of the day.
+        function test_block_to_midnight() {
+            compare(Theme.toMin("24:00"), 1440)
+            compare(Theme.toMin("24:30"), -1)
+            const snap = stage.fixture("lock-day")
+            snap.timeline = [{ kind: "event", title: "Late film", start: "22:00", end: "24:00", color: "#87b188", end_day_label: null }]
+            snap.next = { title: "Late film", start: "22:00", end: "24:00", in_min: 30, day_label: null, end_day_label: "Tomorrow" }
+            const v = createTemporaryObject(lockViewComp, stage, { view: "today", nowMin: 21 * 60 + 30 })
+            v.snapshot = snap
+            wait(50)
+            const lane = findLane(v)
+            compare(lane.blocks.length, 1)
+            compare(lane.blocks[0].end, 1440)
+            verify(stage.texts(v).indexOf("22:00 – Tomorrow") >= 0, stage.texts(v).join("|"))
+        }
+
         function test_hostile_snapshot_renders() {
             const v = createTemporaryObject(lockViewComp, stage, { view: "today" })
             v.snapshot = { v: 1, state: "day", titles: true, timeline: [{ kind: "event", title: "<b>x</b>", start: "bad", color: "javascript:1" }],
@@ -202,6 +259,24 @@ Item {
             // A bad payload later keeps the last good snapshot.
             verify(!a.accept("{"))
             compare(a.snapshot.state, "day")
+        }
+
+        // Pass-1 L6: the clock follows the daemon's clock and zone.
+        function test_clock_uses_daemon_zone() {
+            const a = createTemporaryObject(agendaComp, stage)
+            const snap = stage.fixture("lock-day")
+            const epoch = Math.floor(Date.now() / 1000) - 3600 // the daemon's clock is an hour behind
+            snap.now_epoch = epoch
+            snap.utc_offset_min = 345
+            verify(a.accept(JSON.stringify(snap)))
+            const wall = ((Math.floor(epoch / 60) + 345) % 1440 + 1440) % 1440
+            verify(Math.abs(a.nowMin - wall) <= 1, a.nowMin + " vs " + wall)
+            compare(a.clock, String(Math.floor(a.nowMin / 60)).padStart(2, "0") + ":" + String(a.nowMin % 60).padStart(2, "0"))
+            // Without the fields, the system clock.
+            const b = createTemporaryObject(agendaComp, stage)
+            verify(b.accept(JSON.stringify(stage.fixture("lock-day"))))
+            const d = new Date()
+            verify(Math.abs(b.nowMin - (d.getHours() * 60 + d.getMinutes())) <= 1)
         }
 
         function test_drift_never_repeats_last_three() {

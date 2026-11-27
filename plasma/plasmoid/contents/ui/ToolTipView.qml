@@ -14,7 +14,7 @@ Column {
     property bool running: true
 
     readonly property var next: day ? day.next : null
-    readonly property int inMin: next ? Util.minutesUntil(next.start, now) : NaN
+    readonly property int inMin: Util.nextIn(next, day, now)
     readonly property var ranked: day && day.ranked ? day.ranked : []
     readonly property int overdue: ranked.filter(t => t.overdue).length
     readonly property int total: ranked.length + (day && day.folded ? day.folded : 0)
@@ -37,7 +37,9 @@ Column {
         color: tip.tokens.fg2
         text: {
             let parts = []
-            if (tip.next && !isNaN(tip.inMin))
+            if (tip.next && tip.next.day_label)
+                parts.push(i18n("%1 %2", tip.next.title, Util.nextWhen(tip.next)))
+            else if (tip.next && !isNaN(tip.inMin))
                 parts.push(tip.inMin > 0 ? i18n("%1 in %2 min", tip.next.title, tip.inMin) : i18n("%1 now", tip.next.title))
             if (tip.day && tip.day.free_until)
                 parts.push(i18n("free until %1", tip.day.free_until))

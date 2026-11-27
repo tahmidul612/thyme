@@ -21,9 +21,9 @@ Item {
     property color panelFg2: "#c0b5a6"
 
     readonly property var next: day ? day.next : null
-    readonly property int inMin: next ? Util.minutesUntil(next.start, now) : NaN
+    readonly property int inMin: Util.nextIn(next, day, now)
     readonly property real progress: {
-        if (!next || isNaN(inMin) || inMin > 0)
+        if (!next || isNaN(inMin) || inMin > 0 || next.day_label)
             return -1
         const s = Util.minutes(next.start), e = Util.minutes(next.end)
         return e > s ? Math.max(0, Math.min(1, (Util.nowMinutes(now) - s) / (e - s))) : -1

@@ -27,6 +27,8 @@ Item {
         if (!day)
             return out
         for (const r of (day.routine && day.routine.items ? day.routine.items : [])) {
+            if (r.day_label) // carried over from an earlier day: not on today's rail
+                continue
             const s = Util.minutes(r.time)
             if (!isNaN(s))
                 out.push({ s: s, e: s + 30, kind: "routine" })

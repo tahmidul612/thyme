@@ -19,13 +19,14 @@ Item {
     }
 
     readonly property var next: snapshot.next || null
-    readonly property int nextIn: next ? Theme.toMin(next.start) - nowMin : -1
+    readonly property bool nextToday: next !== null && !next.day_label
+    readonly property real nextIn: Theme.minutesUntilNext(snapshot, nowMin)
     readonly property var routine: snapshot.routine || ({})
     readonly property var ranked: Theme.list(snapshot.ranked, 5)
 
     // The two timeline items after the next event, for the "Then …" line.
     readonly property var thenItems: {
-        if (!next)
+        if (!next || !nextToday)
             return []
         const after = Theme.toMin(next.end) >= 0 ? Theme.toMin(next.end) : Theme.toMin(next.start)
         return Theme.list(snapshot.timeline, 12)
@@ -123,7 +124,11 @@ Item {
                     }
                     NumText {
                         visible: today.next !== null
-                        text: today.nextIn > 0 ? qsTr("in %1 min").arg(today.nextIn) : qsTr("now")
+                        // A next event on another day is never "now"; its day shows in the time row.
+                        text: isNaN(today.nextIn) ? ""
+                              : today.nextIn > 0 ? (today.nextIn < 60 ? qsTr("in %1 min").arg(today.nextIn)
+                                                    : qsTr("in %1 h %2").arg(Math.floor(today.nextIn / 60)).arg(String(today.nextIn % 60).padStart(2, "0")))
+                              : (today.nextToday ? qsTr("now") : Theme.str(today.next.day_label))
                         numSize: 16
                         numWeight: 600
                         color: Theme.accent
@@ -141,7 +146,7 @@ Item {
                 }
                 NumText {
                     visible: today.next !== null
-                    text: today.next ? Theme.str(today.next.start) + (today.next.end ? " – " + Theme.str(today.next.end) : "") : ""
+                    text: Theme.span(today.next)
                     numSize: 17
                     color: Theme.fg2
                 }

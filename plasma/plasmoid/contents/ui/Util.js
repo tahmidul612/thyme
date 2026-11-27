@@ -5,12 +5,60 @@ function pad(n) {
     return (n < 10 ? "0" : "") + n
 }
 
-// "HH:MM" → minutes since midnight; NaN for anything else.
+// "HH:MM" → minutes since midnight; NaN for anything else. "24:00" (an end
+// at the day's midnight or later, per the contract) is 1440.
 function minutes(hhmm) {
     if (typeof hhmm !== "string")
         return NaN
     const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm)
-    return m ? Number(m[1]) * 60 + Number(m[2]) : NaN
+    if (!m)
+        return NaN
+    const v = Number(m[1]) * 60 + Number(m[2])
+    return v <= 1440 ? v : NaN
+}
+
+// "Now" on the daemon's clock and in its zone (contract: now_epoch,
+// utc_offset_min), as a Date whose local fields read the daemon's wall time.
+// `skewMs` is now_epoch − the system clock when the payload arrived. Without
+// those fields this is the system clock.
+function daemonNow(payload, skewMs) {
+    const t = Date.now() + (skewMs || 0)
+    if (!payload || typeof payload.utc_offset_min !== "number")
+        return new Date(t)
+    const systemOffset = -new Date(t).getTimezoneOffset()
+    return new Date(t + (payload.utc_offset_min - systemOffset) * 60000)
+}
+
+// Signed minutes from wall time `at` to `now`, taking the short way round
+// midnight (23:50 → 00:05 is +15, 13:42 → 12:00 is −102).
+function sinceMinutes(at, now) {
+    let d = now - at
+    if (d > 720)
+        d -= 1440
+    else if (d < -720)
+        d += 1440
+    return d
+}
+
+// Minutes until `next` starts: the daemon's `in_min` (right across midnight)
+// less the minutes since the payload's `now`; falls back to the start time.
+function nextIn(next, payload, date) {
+    if (!next)
+        return NaN
+    if (typeof next.in_min === "number") {
+        const at = minutes(payload ? payload.now : null)
+        if (isNaN(at))
+            return next.in_min
+        return next.in_min - Math.floor(sinceMinutes(at, nowMinutes(date)))
+    }
+    return minutesUntil(next.start, date)
+}
+
+// "Tomorrow 09:00" for a next event on another day, else "09:00".
+function nextWhen(next) {
+    if (!next)
+        return ""
+    return (next.day_label ? next.day_label + " " : "") + (next.start || "")
 }
 
 function nowMinutes(date) {
