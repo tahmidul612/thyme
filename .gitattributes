@@ -1,0 +1,11 @@
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.webp binary
+*.svgz binary
+*.ttf binary
+*.otf binary
+*.woff2 binary
+
+Cargo.lock linguist-generated=true -diff

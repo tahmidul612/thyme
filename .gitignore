@@ -1,0 +1,69 @@
+# ── Rust ────────────────────────────────────────────────────────────
+/target/
+**/*.rs.bk
+*.pdb
+# Cargo.lock IS committed: this repo ships binaries.
+
+# ── Coverage / profiling ────────────────────────────────────────────
+*.profraw
+*.profdata
+/coverage/
+lcov.info
+tarpaulin-report.*
+flamegraph.svg
+perf.data*
+heaptrack.*
+
+# ── Qt / QML / Plasma build output ──────────────────────────────────
+/build/
+/build-*/
+CMakeLists.txt.user*
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+*.qmlc
+*.jsc
+.qmlls.ini
+*.plasmoid
+*.kpackage
+
+# ── Packaging ───────────────────────────────────────────────────────
+/dist/
+/pkg/
+*.pkg.tar.*
+*.tar.gz
+*.zip
+
+# ── Secrets: OAuth credentials and tokens must never be committed ──
+.env
+.env.*
+!.env.example
+*.env
+client_secret*.json
+credentials*.json
+token*.json
+*.token
+*.pem
+*.key
+*.p12
+
+# ── Local runtime data (cache, logs) ────────────────────────────────
+*.log
+/.cache/
+/tmp/
+
+# ── Editors / OS ────────────────────────────────────────────────────
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+.directory
+
+# ── AI agent local state ────────────────────────────────────────────
+.claude/settings.local.json
+.claude/worktrees/
