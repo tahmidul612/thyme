@@ -1,0 +1,248 @@
+//! Plain-text rendering of the contract payloads. State is always shown in
+//! words or symbols, never by colour alone.
+
+use std::fmt::Write;
+
+use serde_json::Value;
+
+fn s<'a>(v: &'a Value, k: &str) -> &'a str {
+    v[k].as_str().unwrap_or("")
+}
+
+fn arr<'a>(v: &'a Value, k: &str) -> &'a [Value] {
+    v[k].as_array().map_or(&[], Vec::as_slice)
+}
+
+fn sync_line(sync: &Value) -> String {
+    let state = s(sync, "state");
+    let ago = sync["updated_min_ago"]
+        .as_u64()
+        .map_or_else(|| "never".to_owned(), |m| format!("{m} min ago"));
+    let mut line = format!("sync {state}, updated {ago}");
+    if let Some(m) = sync["message"].as_str() {
+        let _ = write!(line, " ({m})");
+    }
+    line
+}
+
+/// `thyme today`.
+pub fn today(v: &Value) -> String {
+    let mut o = String::new();
+    let _ = writeln!(
+        o,
+        "{} {} · {}  [{}]",
+        s(v, "weekday"),
+        s(v, "date"),
+        s(v, "now"),
+        sync_line(&v["sync"])
+    );
+    for a in arr(v, "all_day") {
+        let detail = s(a, "detail");
+        let _ = writeln!(
+            o,
+            "All day: {}{}",
+            s(a, "title"),
+            if detail.is_empty() {
+                String::new()
+            } else {
+                format!(" ({detail})")
+            }
+        );
+    }
+    let next = &v["next"];
+    if next.is_object() {
+        let in_min = next["in_min"].as_i64().unwrap_or(0);
+        let when = if in_min == 0 {
+            "now".to_owned()
+        } else {
+            format!("in {in_min} min")
+        };
+        let join = if next["joinable"].as_bool() == Some(true) {
+            "  [join available]"
+        } else {
+            ""
+        };
+        let _ = writeln!(
+            o,
+            "Next: {} {}–{} ({when}){join}",
+            s(next, "title"),
+            s(next, "start"),
+            s(next, "end")
+        );
+    }
+    if let Some(f) = v["free_until"].as_str() {
+        let _ = writeln!(o, "Free until {f}");
+    }
+    let timeline = arr(v, "timeline");
+    if !timeline.is_empty() {
+        let _ = writeln!(o, "\nTimeline");
+        for t in timeline {
+            let kind = match s(t, "kind") {
+                "suggested" => " (suggested)",
+                "busy" => " (busy)",
+                "task" => " (task)",
+                _ => "",
+            };
+            let past = if t["past"].as_bool() == Some(true) {
+                "·"
+            } else {
+                " "
+            };
+            let _ = writeln!(
+                o,
+                " {past}{}–{}  {}{kind}",
+                s(t, "start"),
+                s(t, "end"),
+                s(t, "title")
+            );
+        }
+    }
+    let r = &v["routine"];
+    let items = arr(r, "items");
+    if !items.is_empty() {
+        let _ = writeln!(
+            o,
+            "\nRoutine {}/{} done, {} missed",
+            r["done"].as_u64().unwrap_or(0),
+            r["total"].as_u64().unwrap_or(0),
+            r["missed"].as_u64().unwrap_or(0)
+        );
+        for i in items {
+            let mark = match s(i, "state") {
+                "done" => "✓ done    ",
+                "missed" => "✗ missed  ",
+                "next" => "→ next    ",
+                _ => "  upcoming",
+            };
+            let time = if s(i, "time").is_empty() {
+                "     "
+            } else {
+                s(i, "time")
+            };
+            let _ = writeln!(o, "  {mark} {time}  {}", s(i, "title"));
+        }
+    }
+    let ranked = arr(v, "ranked");
+    let _ = writeln!(o, "\nDo next");
+    if ranked.is_empty() {
+        let _ = writeln!(o, "  All clear.");
+    }
+    for t in ranked {
+        let warn = if t["overdue"].as_bool() == Some(true) {
+            " !"
+        } else {
+            ""
+        };
+        let _ = writeln!(
+            o,
+            "  #{} {}{warn} — {} ({})",
+            t["rank"],
+            s(t, "title"),
+            s(t, "reason"),
+            s(t, "meta")
+        );
+    }
+    if let Some(n) = v["folded"].as_u64().filter(|n| *n > 0) {
+        let _ = writeln!(o, "  +{n} folded");
+    }
+    for d in arr(v, "drift_alerts") {
+        let _ = writeln!(
+            o,
+            "\nDrift: {} not checked · {} late",
+            s(d, "title"),
+            s(d, "late")
+        );
+    }
+    o
+}
+
+/// `thyme ahead`.
+pub fn ahead(v: &Value) -> String {
+    let mut o = String::new();
+    let _ = writeln!(o, "Ahead · {}", s(v, "range_label"));
+    if !s(v, "summary").is_empty() {
+        let _ = writeln!(o, "{}", s(v, "summary"));
+    }
+    for d in arr(v, "days") {
+        let _ = writeln!(
+            o,
+            "\n{} ({})  load {}% · {}",
+            s(d, "label"),
+            s(d, "short"),
+            d["load_pct"],
+            s(d, "load_label")
+        );
+        for i in arr(d, "items") {
+            let time = if s(i, "time").is_empty() {
+                "     "
+            } else {
+                s(i, "time")
+            };
+            let kind = match s(i, "kind") {
+                "bin" => " (bins)",
+                "allday" => " (all day)",
+                "task" => " (task)",
+                _ => "",
+            };
+            let _ = writeln!(o, "  {time}  {}{kind}", s(i, "title"));
+        }
+        let _ = writeln!(o, "  {}", s(d, "routine_summary"));
+    }
+    if let Some(p) = v["someday_pick"].as_object() {
+        let _ = writeln!(
+            o,
+            "\nSomeday pick: {}",
+            p.get("title").and_then(Value::as_str).unwrap_or("")
+        );
+    }
+    o
+}
+
+/// `thyme status`.
+pub fn status(v: &Value) -> String {
+    let mut o = String::new();
+    let demo = if v["demo"].as_bool() == Some(true) {
+        " (demo data)"
+    } else {
+        ""
+    };
+    let _ = writeln!(o, "Lock screen: {}{demo}", s(v, "lock_state"));
+    for p in arr(v, "pending") {
+        let _ = writeln!(o, "  pending: {} at {}", s(p, "state"), s(p, "at"));
+    }
+    let _ = writeln!(o, "Sync: {}", sync_line(&v["sync"]));
+    for a in arr(v, "accounts") {
+        let ago = a["updated_min_ago"]
+            .as_u64()
+            .map_or_else(|| "never".to_owned(), |m| format!("{m} min ago"));
+        let _ = writeln!(
+            o,
+            "  {} [{}] {}: {}, updated {ago}",
+            s(a, "id"),
+            s(a, "kind"),
+            s(a, "name"),
+            s(a, "state")
+        );
+    }
+    o
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn today_renders_states_in_words() {
+        let v: Value = serde_json::from_str(
+            r#"{"weekday":"Friday","date":"2026-11-27","now":"10:00","sync":{"state":"ok","updated_min_ago":1,"message":null},
+            "all_day":[],"next":null,"free_until":null,"timeline":[],
+            "routine":{"done":1,"total":2,"missed":1,"items":[{"title":"Stretch","time":"07:30","state":"missed"}]},
+            "ranked":[{"rank":1,"title":"Call","reason":"Quick 15 min","meta":"due Wed","overdue":true}],"folded":2,"drift_alerts":[]}"#,
+        )
+        .unwrap();
+        let out = today(&v);
+        assert!(out.contains("✗ missed"));
+        assert!(out.contains("#1 Call ! — Quick 15 min (due Wed)"));
+        assert!(out.contains("+2 folded"));
+    }
+}

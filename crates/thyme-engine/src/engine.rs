@@ -868,6 +868,12 @@ impl Engine {
         self.refresh.notify_one();
     }
 
+    /// Ask the scheduler to sync now, without reloading the config
+    /// (resume from suspend, network up).
+    pub fn request_sync(&self) {
+        self.refresh.notify_one();
+    }
+
     /// Report the screen lock state (`None` when unknown).
     pub fn set_locked(&self, locked: Option<bool>) {
         let mut st = self.st();
