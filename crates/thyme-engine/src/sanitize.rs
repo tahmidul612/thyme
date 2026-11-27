@@ -152,7 +152,8 @@ pub fn sanitize(s: &mut LockSnapshot) {
     }
     s.morning.top3.truncate(3);
     for t in &mut s.morning.top3 {
-        *t = clean(t);
+        t.title = clean(&t.title);
+        t.detail = clean(&t.detail);
     }
     if s.layout.move_style != "fade" {
         "glide".clone_into(&mut s.layout.move_style);
@@ -223,6 +224,115 @@ mod tests {
         assert_eq!(color(Some("#87B188")).as_deref(), Some("#87b188"));
         assert_eq!(color(Some("red; x")), None);
         assert_eq!(color(Some("#12345")), None);
+    }
+
+    fn worst_case_snapshot() -> LockSnapshot {
+        use thyme_model::views::*;
+        // 80 four-byte characters: the largest string the sanitiser allows.
+        let big = "\u{1F600}".repeat(200);
+        let item = || AheadItem {
+            time: "10:00".into(),
+            title: big.clone(),
+            kind: AheadKind::Task,
+        };
+        LockSnapshot {
+            v: 1,
+            generation: u64::MAX,
+            state: LockState::Day,
+            titles: true,
+            stale: false,
+            now: "10:00".into(),
+            date_label: big.clone(),
+            all_day: vec![big.clone(); 50],
+            next: Some(LockNext {
+                title: big.clone(),
+                start: "10:00".into(),
+                end: "11:00".into(),
+                in_min: 5,
+            }),
+            timeline: (0..50)
+                .map(|_| LockTimelineItem {
+                    kind: TimelineKind::Event,
+                    title: big.clone(),
+                    start: "10:00".into(),
+                    end: "11:00".into(),
+                    color: Some("#87b188".into()),
+                })
+                .collect(),
+            routine: LockRoutine {
+                done: 1,
+                total: 50,
+                missed: 1,
+                items: (0..50)
+                    .map(|_| LockRoutineItem {
+                        title: big.clone(),
+                        time: "08:00".into(),
+                        state: RoutineState::Done,
+                    })
+                    .collect(),
+            },
+            ranked: (0..50)
+                .map(|i| LockRanked {
+                    rank: i,
+                    title: big.clone(),
+                    reason: big.clone(),
+                    warn: true,
+                })
+                .collect(),
+            folded: 9,
+            drift_alert: Some(big.clone()),
+            ahead: LockAhead {
+                range_label: big.clone(),
+                summary: big.clone(),
+                days: (0..7)
+                    .map(|_| LockAheadDay {
+                        label: big.clone(),
+                        short: big.clone(),
+                        load_pct: 100,
+                        load_label: big.clone(),
+                        items: (0..50).map(|_| item()).collect(),
+                        routine_summary: big.clone(),
+                    })
+                    .collect(),
+            },
+            night: LockNight {
+                next_routine: Some(big.clone()),
+                next_routine_time: Some("22:00".into()),
+            },
+            morning: LockMorning {
+                greeting: big.clone(),
+                lines: vec![big.clone(); 10],
+                top3: (0..10)
+                    .map(|_| thyme_model::views::MorningTask {
+                        title: big.clone(),
+                        detail: big.clone(),
+                    })
+                    .collect(),
+            },
+            layout: LockLayout {
+                drift_every_s: 120,
+                swap_every_s: 3600,
+                move_style: "glide".into(),
+                reduce_motion: false,
+            },
+        }
+    }
+
+    #[test]
+    fn worst_case_snapshot_fits_16_kib_and_parses() {
+        let mut s = worst_case_snapshot();
+        sanitize(&mut s);
+        let json = to_bounded_json(s);
+        assert!(json.len() <= MAX_JSON_BYTES, "{} bytes", json.len());
+        let back: LockSnapshot = serde_json::from_str(&json).unwrap();
+        assert!(back.ranked.len() <= MAX_RANKED);
+    }
+
+    #[test]
+    fn unsanitised_oversized_snapshot_is_still_bounded() {
+        let json = to_bounded_json(worst_case_snapshot());
+        assert!(json.len() <= MAX_JSON_BYTES, "{} bytes", json.len());
+        assert!(serde_json::from_str::<serde_json::Value>(&json).is_ok());
     }
 
     proptest! {

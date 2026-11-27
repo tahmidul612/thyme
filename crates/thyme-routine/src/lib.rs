@@ -155,7 +155,7 @@ pub fn today(input: &RoutineInput<'_>) -> Vec<Occurrence> {
         let (state, late_min) = if date < today {
             (RoutineState::Missed, None)
         } else if let Some(ts) = at {
-            if now > ts + grace {
+            if now > thyme_model::clock::plus(ts, grace) {
                 (RoutineState::Missed, Some(now.duration_since(ts).as_mins()))
             } else {
                 (RoutineState::Upcoming, None)

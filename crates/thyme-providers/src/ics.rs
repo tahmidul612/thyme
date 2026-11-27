@@ -579,9 +579,9 @@ pub fn parse_feed(text: &str, meta: &FeedMeta<'_>, ctx: &SyncContext) -> Vec<Eve
 
 fn event_len(ev: &RawEvent, start: IcsTime) -> Span {
     match (start, ev.end) {
-        (IcsTime::At(s), Some(IcsTime::At(e))) if e > s => {
-            Span::new().seconds(e.as_second() - s.as_second())
-        }
+        (IcsTime::At(s), Some(IcsTime::At(e))) if e > s => Span::new()
+            .try_seconds(e.as_second() - s.as_second())
+            .unwrap_or_default(),
         (IcsTime::Date(s), Some(IcsTime::Date(e))) if e > s => {
             let days = s.until(e).map_or(1, |sp| sp.get_days());
             Span::new().days(days.max(1))
@@ -740,6 +740,13 @@ mod tests {
             lines,
             vec!["SUMMARY:Hello world".to_owned(), "UID:1".to_owned()]
         );
+    }
+
+    #[test]
+    fn extreme_dates_do_not_panic() {
+        let feed = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:x\nSUMMARY:Hostile\nDTSTART:00010102T020000Z\nDTEND:20261127T130000Z\nEND:VEVENT\nBEGIN:VEVENT\nUID:y\nSUMMARY:Far\nDTSTART:20261127T100000Z\nDTEND:99991231T230000Z\nRRULE:FREQ=SECONDLY\nEND:VEVENT\nEND:VCALENDAR\n";
+        let ev = parse_feed(feed, &META, &ctx());
+        assert!(ev.iter().any(|e| e.title == "Hostile"));
     }
 
     proptest::proptest! {

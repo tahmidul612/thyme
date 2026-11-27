@@ -124,8 +124,10 @@ impl LockControl {
             match p.state {
                 Switch::On => {
                     self.off = false;
-                    self.morning_until =
-                        Some(p.at + SignedDuration::from_mins(i64::from(morning_min)));
+                    self.morning_until = Some(thyme_model::clock::plus(
+                        p.at,
+                        SignedDuration::from_mins(i64::from(morning_min)),
+                    ));
                 }
                 Switch::Off => self.set(Switch::Off),
             }

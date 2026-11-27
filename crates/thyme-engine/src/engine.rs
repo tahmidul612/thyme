@@ -146,6 +146,9 @@ struct State {
     store: Store,
     locked: Option<bool>,
     mirrors: HashSet<String>,
+    // Tasks our own actions removed, kept until the account syncs again so
+    // lock-screen exclusions still apply to their done records.
+    closed: Vec<Task>,
     next_sync: Timestamp,
 }
 
@@ -337,6 +340,7 @@ impl State {
         match result {
             Ok(delta) => {
                 h.state = SyncState::Ok;
+                self.closed.retain(|t| t.account != account);
                 h.last_ok = Some(now);
                 h.message = None;
                 if let Some(td) = delta.tasks {
@@ -464,6 +468,7 @@ impl Engine {
             store,
             locked: None,
             mirrors: HashSet::new(),
+            closed: Vec::new(),
             next_sync: now,
         };
         let engine = Arc::new(Self {
@@ -696,6 +701,7 @@ impl Engine {
         let task_ids: HashSet<&str> = st
             .tasks
             .iter()
+            .chain(st.closed.iter())
             .filter(|t| !st.lock_visible(&t.account, t.project.as_deref()))
             .map(|t| t.id.as_str())
             .collect();
@@ -939,6 +945,7 @@ impl Engine {
             }
             // It leaves the views now; a recurring task returns with its next date at the next sync.
             st.tasks.retain(|t| t.id != task.id);
+            st.closed.push(task.clone());
         }
         self.after_action();
         true
@@ -1001,6 +1008,7 @@ impl Engine {
                         st.log(entry);
                     }
                     st.tasks.retain(|t| t.id != task.id);
+                    st.closed.push(task.clone());
                 }
                 Err(e) => tracing::warn!(task = %id, error = %e, "catch-up failed"),
             }
@@ -1153,6 +1161,9 @@ impl Engine {
     /// midnight), and react to `Refresh` and lock changes. Never returns.
     pub async fn run(self: Arc<Self>, mut locked: watch::Receiver<Option<bool>>) {
         self.set_locked(*locked.borrow());
+        // Once the watcher's sender is gone, `changed()` fails at once on
+        // every poll; stop polling it or the loop would spin.
+        let mut watching = true;
         loop {
             let now = self.now();
             if now >= self.st().next_sync {
@@ -1175,11 +1186,11 @@ impl Engine {
                     }
                     self.st().next_sync = self.now();
                 }
-                changed = locked.changed() => {
+                changed = locked.changed(), if watching => {
                     if changed.is_err() {
                         // The watcher ended; fall back to the fixed interval.
+                        watching = false;
                         self.set_locked(None);
-                        locked = watch::channel(None).1;
                     } else {
                         let v = *locked.borrow_and_update();
                         self.set_locked(v);

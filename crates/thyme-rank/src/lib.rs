@@ -423,8 +423,8 @@ fn suggest(ranked: &[Ranked], day: &DayContext<'_>) -> Vec<Suggestion> {
         ));
         let mut placed = None;
         let mut start = cursor;
-        while start + len <= end_of_day {
-            let end = start + len;
+        while thyme_model::clock::plus(start, len) <= end_of_day {
+            let end = thyme_model::clock::plus(start, len);
             if let Some((_, e)) = busy.iter().find(|(s, e)| *s < end && *e > start) {
                 start = *e;
             } else {

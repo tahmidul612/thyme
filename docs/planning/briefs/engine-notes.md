@@ -45,7 +45,12 @@ thyme account list | remove <id>
 - **Contract additions** (asked for by the driver, recorded in `dbus.md`):
   - `DayView.month`;
   - `LockSnapshot.folded`;
-  - `Changed` is not emitted per minute.
+  - `Changed` is not emitted per minute;
+  - `timeline[].joinable`, and `Join` accepts any event with a link;
+  - `morning.top3` as `{title, detail}` objects;
+  - suggested slots coloured with the Hearth accent `#ea8b60`.
+
+  Deferred to M2 by the driver: a sign-in method, weekly-review data, and a move-all-overdue method.
 - **`Status()` has an extra `demo: bool`.** Additive.
 - **`Changed` cadence:** the scheduler wakes only on boundaries: event start/end, 10 min before a start (Join), routine times plus grace, task times, lock one-shots, night edges, midnight and the next sync, with at most 15 min of sleep. A view fingerprint decides whether the generation bumps. It ignores minute-by-minute text (countdowns, lateness, gap sizes), and the ranker runs on a quarter-hour clock, so the order can't churn every minute.
 - **Todoist writes use sync `commands`.** They are idempotent by uuid and are checked per command in `sync_status`.
@@ -90,6 +95,7 @@ thyme account list | remove <id>
   - keeps only `#rrggbb` colours;
   - drops items until the JSON is ≤ 16 KiB.
 - **Join:**
+  - **Timing:** `Join` opens any event that has a link, at any time. `joinable` (within 10 min or running) is a display hint.
   - **Opening:** only `https` links open. `open_with` is split into argv and `{url}` is one argument, with no shell.
   - **Google accounts:** Meet links get `authuser=<email>` when the account has `email`.
   - **Where links come from:** ICS `URL`, `X-GOOGLE-CONFERENCE`, or the first Meet, Zoom, Teams or Jitsi link in the description or location.
@@ -99,6 +105,8 @@ thyme account list | remove <id>
   - a sync on resume (`PrepareForSleep(false)`).
 - **Busy blocks:** ICS events titled `Busy` (or untitled) become `busy` timeline blocks.
 - **Bin days:** a title with the word bin, bins, recycling, rubbish, trash, garbage or compost shows as `bin` in Ahead, even when it is a routine task.
+- **Untrusted times:** every operation on event or task times saturates (`thyme_model::clock::plus`/`minus`), because jiff's operators panic on overflow and release builds abort on panic. Tests cover events at `Timestamp::MIN`/`MAX`.
+- **Lock exclusions after an action:** a task we complete or catch up is removed from the views at once. It stays in a `closed` list until its account syncs again, so the exclusions still apply to its done record.
 - **No accounts:** the daemon still serves every interface, with `sync.state = needs_signin` and a hint. If the keyring is missing, accounts stay paused with `secrets_locked`, and cached data still shows.
 
 ## Gaps (v0.1)
@@ -117,9 +125,11 @@ thyme account list | remove <id>
 
 ## Budget
 
-`thymed --demo --no-logind` (release build, private bus, after five rounds of `today`, `ahead` and `Snapshot` calls), measured with `ps -o rss`:
+`thymed --demo` (release build, private bus, after five rounds of `today`, `ahead` and `Snapshot` calls), measured with `ps -o rss,cputime` after 2 min:
 
-- RSS: 11.6 MB at 10 s, 60 s and 120 s (VmHWM 11.6 MB), within the 25 MB budget;
-- one OS thread (tokio current-thread) and 10 open fds;
-- one scheduler task;
-- no busy loops: the scheduler sleeps until the next boundary.
+- RSS: about 11.5 MB, with and without the logind watcher, within the 25 MB budget;
+- CPU time 0 s over the idle period, in both modes;
+- one OS thread (tokio current-thread) and about 10 open fds;
+- one scheduler task, which sleeps until the next boundary.
+
+**A busy loop was found and fixed before hand-off.** Without logind (`--no-logind`, or no system bus), the scheduler polled a closed watch channel and spun at 100 % CPU. The branch is now disabled once the channel closes. `run_loop_sleeps_when_the_lock_watcher_is_gone` measures thread CPU and fails without the fix.

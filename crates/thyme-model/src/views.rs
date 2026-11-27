@@ -92,6 +92,10 @@ pub struct TimelineItem {
     pub color: Option<String>,
     /// Already over.
     pub past: bool,
+    /// An event with a meeting link that starts within 10 minutes or is
+    /// running; `false` for every other kind.
+    #[serde(default)]
+    pub joinable: bool,
 }
 
 /// Routine occurrence state.
@@ -426,7 +430,16 @@ pub struct LockMorning {
     /// Briefing lines.
     pub lines: Vec<String>,
     /// Top three tasks.
-    pub top3: Vec<String>,
+    pub top3: Vec<MorningTask>,
+}
+
+/// A task in the morning briefing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MorningTask {
+    /// Title.
+    pub title: String,
+    /// e.g. "10:00 · 1 h", "30 min" or "".
+    pub detail: String,
 }
 
 /// Layout parameters.
@@ -538,7 +551,7 @@ mod tests {
           "next": {"event_id": "e1", "title": "Lunch", "start": "14:00", "end": "15:00", "in_min": 18, "joinable": false},
           "free_until": "14:00",
           "timeline": [{"id": "e1", "kind": "event", "title": "Lunch", "start": "14:00", "end": "15:00",
-                        "color": "#87b188", "past": false}],
+                        "color": "#87b188", "past": false, "joinable": false}],
           "routine": {"done": 3, "total": 9, "missed": 1,
                       "items": [{"id": "r1", "title": "Breakfast", "time": "08:00", "state": "done"}]},
           "ranked": [{"task_id": "t1", "rank": 1, "title": "Call a friend", "reason": "Quick 15 min, do it before lunch",
@@ -579,7 +592,7 @@ mod tests {
           "ahead": {"range_label": "Sat 28 – Mon 30", "summary": "…", "days": [{"label": "Tomorrow", "short": "Sat 28", "load_pct": 60,
                      "load_label": "3 chores", "items": [{"time": "10:00", "title": "Fridge clean-out", "kind": "task"}], "routine_summary": "…"}]},
           "night": {"next_routine": "Read", "next_routine_time": "22:00"},
-          "morning": {"greeting": "Good morning", "lines": ["Routine starts at 08:00 with breakfast."], "top3": ["…"]},
+          "morning": {"greeting": "Good morning", "lines": ["Routine starts at 08:00 with breakfast."], "top3": [{"title": "Call a friend", "detail": "10:00 · 15 min"}]},
           "layout": {"drift_every_s": 120, "swap_every_s": 3600, "move_style": "glide", "reduce_motion": false}
         }"##;
         let v: LockSnapshot = serde_json::from_str(json).unwrap();

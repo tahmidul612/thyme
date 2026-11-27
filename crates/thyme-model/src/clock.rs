@@ -66,6 +66,17 @@ impl<'de> Deserialize<'de> for ClockTime {
     }
 }
 
+/// `ts + d`, saturating at jiff's range. Event and task times come from
+/// untrusted feeds, and the `+` operator panics on overflow.
+pub fn plus(ts: jiff::Timestamp, d: jiff::SignedDuration) -> jiff::Timestamp {
+    ts.saturating_add(d).unwrap_or(ts)
+}
+
+/// `ts - d`, saturating at jiff's range.
+pub fn minus(ts: jiff::Timestamp, d: jiff::SignedDuration) -> jiff::Timestamp {
+    ts.saturating_sub(d).unwrap_or(ts)
+}
+
 /// Format a civil time as `HH:MM`.
 pub fn hhmm(t: Time) -> String {
     ClockTime(t).to_string()
@@ -92,6 +103,13 @@ mod tests {
         assert!("12:60".parse::<ClockTime>().is_err());
         assert!("noon".parse::<ClockTime>().is_err());
         assert!("12:5".parse::<ClockTime>().is_err());
+    }
+
+    #[test]
+    fn saturating_helpers_never_panic_at_the_edges() {
+        let d = jiff::SignedDuration::from_hours(1);
+        assert_eq!(minus(jiff::Timestamp::MIN, d), jiff::Timestamp::MIN);
+        assert_eq!(plus(jiff::Timestamp::MAX, d), jiff::Timestamp::MAX);
     }
 
     proptest::proptest! {

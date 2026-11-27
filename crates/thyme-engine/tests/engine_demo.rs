@@ -241,3 +241,61 @@ async fn join_opens_only_events_with_links() {
     assert!(e.join(&id));
     assert!(!e.join("demo:e-dentist"));
 }
+
+/// CPU time of the current thread, in clock ticks (usually 10 ms).
+fn thread_cpu_ticks() -> u64 {
+    let stat = std::fs::read_to_string("/proc/thread-self/stat").unwrap();
+    // Fields after the parenthesised command name: utime is 14th, stime 15th.
+    let rest = &stat[stat.rfind(')').unwrap() + 2..];
+    let f: Vec<&str> = rest.split_whitespace().collect();
+    f[11].parse::<u64>().unwrap() + f[12].parse::<u64>().unwrap()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn run_loop_sleeps_when_the_lock_watcher_is_gone() {
+    let (e, _) = ready("2026-11-27T10:00:00Z", london()).await;
+    let (tx, rx) = tokio::sync::watch::channel(None);
+    drop(tx); // as with --no-logind
+    let before = thread_cpu_ticks();
+    let _ = tokio::time::timeout(std::time::Duration::from_millis(500), e.clone().run(rx)).await;
+    let used = thread_cpu_ticks() - before;
+    assert!(
+        used < 10,
+        "scheduler burned {used} ticks in 500 ms: busy loop"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn completed_task_in_hidden_project_stays_off_the_lock_screen() {
+    let cfg = Config::from_toml(
+        "[general]\ntimezone = \"Europe/London\"\n[lock]\nhidden_projects = [\"Routine\"]\n",
+    )
+    .unwrap();
+    let (e, _) = ready("2026-11-27T10:00:00Z", cfg).await;
+    assert!(e.complete("demo:r-tidy").await);
+    let s = e.snapshot_json();
+    assert!(!s.contains("Ten-minute tidy"), "{s}");
+    assert!(
+        e.today_json().contains("Ten-minute tidy"),
+        "still done on the desktop"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn timeline_marks_joinable_events_and_colours_suggestions() {
+    let (e, _) = ready("2026-11-27T09:25:00Z", london()).await;
+    let v = json(&e.today_json());
+    let tl = v["timeline"].as_array().unwrap();
+    let sync = tl.iter().find(|t| t["title"] == "Team sync").unwrap();
+    assert_eq!(sync["joinable"], true);
+    let design = tl.iter().find(|t| t["title"] == "Design review").unwrap();
+    assert_eq!(design["joinable"], false, "starts at 17:00, too far ahead");
+    assert!(
+        tl.iter()
+            .filter(|t| t["kind"] == "suggested")
+            .all(|t| t["color"] == "#ea8b60")
+    );
+    let snap = json(&e.snapshot_json());
+    assert!(snap["morning"]["top3"][0]["title"].is_string());
+    assert!(snap["morning"]["top3"][0]["detail"].is_string());
+}

@@ -3,14 +3,15 @@
 use jiff::civil::{Date, Weekday};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
+use thyme_model::clock::{minus, plus};
 use thyme_model::config::Config;
 use thyme_model::ids::PAYLOAD_VERSION;
 use thyme_model::views::{
     AheadDay, AheadItem, AheadKind, AheadView, AllDayItem, DayView, DriftAlert, LockAhead,
     LockAheadDay, LockLayout, LockMorning, LockNext, LockNight, LockRanked, LockRoutine,
-    LockRoutineItem, LockSnapshot, LockState, LockTimelineItem, MonthView, NextEvent, RankedTask,
-    RoutineItem, RoutineState, RoutineView, SomedayPick, SyncInfo, SyncState, TimelineItem,
-    TimelineKind, WeekDay,
+    LockRoutineItem, LockSnapshot, LockState, LockTimelineItem, MonthView, MorningTask, NextEvent,
+    RankedTask, RoutineItem, RoutineState, RoutineView, SomedayPick, SyncInfo, SyncState,
+    TimelineItem, TimelineKind, WeekDay,
 };
 use thyme_model::{Due, Event, EventWhen, Task};
 use thyme_rank::{DayContext, Ranker, RuleRanker, human_mins};
@@ -40,6 +41,9 @@ pub struct ViewInput<'a> {
     /// Current generation.
     pub generation: u64,
 }
+
+/// Colour of suggested slots: the Hearth `accent` (walnut), `docs/design/tokens.md`.
+pub const SUGGESTED_COLOR: &str = "#ea8b60";
 
 /// Minutes in a "full" day for load bars.
 const FULL_DAY_MIN: i64 = 8 * 60;
@@ -91,7 +95,9 @@ fn day_bounds(d: Date, tz: &TimeZone) -> (Timestamp, Timestamp) {
         .tomorrow()
         .ok()
         .and_then(|t| t.to_zoned_datetime(tz.clone()).ok())
-        .map_or(start + SignedDuration::from_hours(24), |z| z.timestamp());
+        .map_or(plus(start, SignedDuration::from_hours(24)), |z| {
+            z.timestamp()
+        });
     (start, end)
 }
 
@@ -197,7 +203,7 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
         .events
         .iter()
         .filter_map(|e| e.timed_range().map(|r| (e, r)))
-        .filter(|(_, (s, e))| *e > now && *s < now + SignedDuration::from_hours(24))
+        .filter(|(_, (s, e))| *e > now && *s < plus(now, SignedDuration::from_hours(24)))
         .filter(|(e, _)| !thyme_routine::is_routine_event(e, &inp.cfg.routine))
         .min_by_key(|(_, (s, _))| *s);
     let next = next_ev.map(|(e, (s, en))| {
@@ -243,6 +249,9 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                 end: hhmm(en.min(de), tz),
                 color: e.color.clone(),
                 past: en <= now,
+                joinable: e.url.is_some()
+                    && en > now
+                    && minus(s, SignedDuration::from_mins(10)) <= now,
             })
         })
         .collect();
@@ -257,11 +266,13 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
             && ts >= ds
             && ts < de
         {
-            let end = ts
-                + SignedDuration::from_mins(i64::from(
+            let end = plus(
+                ts,
+                SignedDuration::from_mins(i64::from(
                     t.duration_min
                         .unwrap_or(inp.cfg.ranking.default_duration_min),
-                ));
+                )),
+            );
             timeline.push(TimelineItem {
                 id: t.id.clone(),
                 kind: TimelineKind::Task,
@@ -270,6 +281,7 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                 end: hhmm(end.min(de), tz),
                 color: None,
                 past: end <= now,
+                joinable: false,
             });
         }
     }
@@ -292,8 +304,9 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                 title: t.title.clone(),
                 start: hhmm(s.start, tz),
                 end: hhmm(s.end, tz),
-                color: None,
+                color: Some(SUGGESTED_COLOR.to_owned()),
                 past: false,
+                joinable: false,
             });
         }
     }
@@ -333,7 +346,7 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
     for t in candidates.iter().filter(|t| t.priority == 1) {
         if let Some(Due::At(ts)) = t.due
             && ts >= ds
-            && ts + grace < now
+            && plus(ts, grace) < now
         {
             drift_alerts.push(DriftAlert {
                 title: t.title.clone(),
@@ -796,7 +809,25 @@ pub fn lock_snapshot(
         .ranked
         .iter()
         .take(3)
-        .map(|r| t(&r.title, "Task"))
+        .map(|r| {
+            let task = inp.tasks.iter().find(|tk| tk.id == r.task_id);
+            let time = match task.and_then(|tk| tk.due.as_ref()) {
+                Some(Due::At(ts)) if ts.to_zoned_datetime(inp.tz.clone()).date() == today => {
+                    Some(hhmm(*ts, inp.tz))
+                }
+                _ => None,
+            };
+            let dur = r.duration_min.map(|m| human_mins(i64::from(m)));
+            let detail = [time, dur]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · ");
+            MorningTask {
+                title: t(&r.title, "Task"),
+                detail,
+            }
+        })
         .collect();
 
     LockSnapshot {
@@ -848,17 +879,80 @@ pub fn boundaries(inp: &ViewInput<'_>) -> Vec<Timestamp> {
     let mut out = vec![midnight];
     for e in inp.events {
         if let Some((s, en)) = e.timed_range() {
-            out.extend([s - join, s, en]);
+            out.extend([minus(s, join), s, en]);
         }
     }
     for t in inp.tasks {
         if let Some(Due::At(ts)) = t.due {
-            out.extend([ts, ts + grace]);
+            out.extend([ts, plus(ts, grace)]);
             if let Some(d) = t.duration_min {
-                out.push(ts + SignedDuration::from_mins(i64::from(d)));
+                out.push(plus(ts, SignedDuration::from_mins(i64::from(d))));
             }
         }
     }
     out.retain(|b| *b > inp.now);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extreme_event_and_task_times_never_panic() {
+        let tz = TimeZone::get("Europe/London").unwrap();
+        let cfg = Config::default();
+        let now: Timestamp = "2026-11-27T10:00:00Z".parse().unwrap();
+        let ev = |start: Timestamp, end: Timestamp| Event {
+            id: "a:e".into(),
+            account: "a".into(),
+            calendar: "c".into(),
+            uid: "u".into(),
+            title: "t".into(),
+            when: EventWhen::Timed { start, end },
+            color: None,
+            url: Some("https://meet.google.com/x".into()),
+            busy_only: false,
+            recurring: false,
+        };
+        let events = vec![ev(Timestamp::MIN, Timestamp::MAX), ev(now, Timestamp::MAX)];
+        let tasks = vec![Task {
+            id: "a:t".into(),
+            account: "a".into(),
+            native_id: "t".into(),
+            title: "x".into(),
+            project: None,
+            labels: vec![],
+            priority: 1,
+            due: Some(Due::At(Timestamp::MAX)),
+            deadline: None,
+            duration_min: Some(u32::MAX),
+            recurring: true,
+            recurrence: None,
+        }];
+        let sync = SyncInfo::default();
+        let inp = ViewInput {
+            now,
+            tz: &tz,
+            cfg: &cfg,
+            tasks: &tasks,
+            events: &events,
+            done: &[],
+            log: &[],
+            sync: &sync,
+            generation: 1,
+        };
+        let day = day_view(&inp);
+        let ahead = ahead_view(&inp, 7);
+        let _ = lock_snapshot(
+            &inp,
+            &day,
+            &ahead,
+            LockInput {
+                state: LockState::Day,
+            },
+        );
+        let _ = boundaries(&inp);
+        let _ = routine(&inp);
+    }
 }
