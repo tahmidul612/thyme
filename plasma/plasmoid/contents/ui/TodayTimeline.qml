@@ -17,9 +17,10 @@ Item {
     property var actions
 
     readonly property real nowMin: Util.nowMinutes(now)
-    readonly property var blocks: {
+    // Parsed items with their real minutes; the hour range comes from these.
+    readonly property var items: {
         const src = day && day.timeline ? day.timeline : []
-        const items = []
+        const out = []
         for (const it of src) {
             const s = Util.minutes(it.start)
             let e = Util.minutes(it.end)
@@ -27,19 +28,24 @@ Item {
                 continue
             if (isNaN(e) || e <= s)
                 e = s + 15
-            items.push(Object.assign({}, it, { s: s, e: e }))
+            out.push(Object.assign({}, it, { s: s, e: e }))
         }
-        return Util.layoutLanes(items)
+        return out
     }
+    readonly property real minBlockPx: 18
+    // Minutes the minimum block height covers; overlap uses the drawn extent,
+    // so short back-to-back items split into columns instead of stacking.
+    readonly property real minBlockMin: perMin > 0 ? (minBlockPx + 2) / perMin : 15
+    readonly property var blocks: Util.layoutLanes(items, it => Math.max(it.e, it.s + minBlockMin))
     readonly property int startHour: {
         let h = 8
-        for (const b of blocks)
+        for (const b of items)
             h = Math.min(h, Math.floor(b.s / 60))
         return Math.max(0, Math.min(h, Math.floor(nowMin / 60)))
     }
     readonly property int endHour: {
         let h = 20
-        for (const b of blocks)
+        for (const b of items)
             h = Math.max(h, Math.ceil(b.e / 60))
         return Math.min(24, Math.max(h, Math.ceil((nowMin + 1) / 60)))
     }
@@ -104,7 +110,7 @@ Item {
             x: timeline.gutter + modelData.lane * laneWidth
             y: timeline.yAt(modelData.s) + 1
             width: laneWidth - (modelData.lanes > 1 ? 4 : 0)
-            height: Math.max(18, (modelData.e - modelData.s) * timeline.perMin - 2)
+            height: Math.max(timeline.minBlockPx, (modelData.e - modelData.s) * timeline.perMin - 2)
             onJoinClicked: if (timeline.actions) timeline.actions.join(modelData.id)
         }
     }

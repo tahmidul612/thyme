@@ -31,6 +31,7 @@ Item {
     readonly property color titleColor: suggested ? tokens.accent : (busy ? tokens.fg3 : tokens.blockInk)
     readonly property color timeColor: suggested ? tokens.accent : (busy ? tokens.fg3 : tokens.blockInk2)
 
+    objectName: "timelineBlock"
     opacity: past ? 0.5 : 1
     Accessible.role: Accessible.ListItem
     Accessible.name: (suggested ? i18n("Suggested: %1", entry.title) : entry.title) + ", " + entry.start + "–" + entry.end
@@ -101,7 +102,7 @@ Item {
             PText {
                 id: compactTitle
                 tokens: block.tokens
-                width: Math.min(implicitWidth, parent.width - compactTime.implicitWidth - 8)
+                width: Math.min(implicitWidth, parent.width - (compactTime.visible ? compactTime.implicitWidth + 8 : 0))
                 text: block.entry.title
                 size: 12.5
                 font.weight: Font.DemiBold
@@ -109,6 +110,7 @@ Item {
             }
             Num {
                 id: compactTime
+                visible: block.width > 150
                 tokens: block.tokens
                 text: block.entry.start
                 size: 11.5

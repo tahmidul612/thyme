@@ -59,22 +59,25 @@ function monthGrid(year, month0) {
     return cells
 }
 
-// Assign side-by-side lanes to overlapping blocks. Input items need
-// numeric `s` and `e` (minutes). Returns a copy with `lane` and `lanes`.
-function layoutLanes(items) {
-    const sorted = items.slice().sort((a, b) => a.s - b.s || b.e - a.e)
+// Assign side-by-side lanes to overlapping blocks. Input items need numeric
+// `s` and `e` (minutes); `endOf(item)` gives the extent used for overlap
+// (the drawn end, which a minimum block height can push past `e`).
+// Returns copies with `lane` and `lanes`.
+function layoutLanes(items, endOf) {
+    const end = endOf || (it => it.e)
+    const sorted = items.slice().sort((a, b) => a.s - b.s || end(b) - end(a))
     const out = []
     let cluster = []
     let clusterEnd = -1
     const flush = () => {
         const laneEnds = []
         for (const it of cluster) {
-            let lane = laneEnds.findIndex(end => end <= it.s)
+            let lane = laneEnds.findIndex(laneEnd => laneEnd <= it.s)
             if (lane < 0) {
                 lane = laneEnds.length
-                laneEnds.push(it.e)
+                laneEnds.push(end(it))
             } else {
-                laneEnds[lane] = it.e
+                laneEnds[lane] = end(it)
             }
             it.lane = lane
         }
@@ -90,7 +93,7 @@ function layoutLanes(items) {
             clusterEnd = -1
         }
         cluster.push(it)
-        clusterEnd = Math.max(clusterEnd, it.e)
+        clusterEnd = Math.max(clusterEnd, end(it))
     }
     if (cluster.length)
         flush()

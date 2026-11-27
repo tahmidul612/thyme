@@ -174,6 +174,27 @@ TestCase {
         compare(findAll(early, "join").filter(j => j.visible).length, 0)
     }
 
+    function test_short_back_to_back_blocks_do_not_overlap() {
+        const d = clone(dayFixture)
+        d.timeline = [
+            { id: "a", kind: "task", title: "Order a birthday card", start: "10:30", end: "10:40", color: "#e3966a", past: false },
+            { id: "b", kind: "suggested", title: "Call a friend", start: "10:40", end: "10:55", color: "#ea8b60", past: false },
+            { id: "c", kind: "event", title: "Dentist check-up", start: "11:00", end: "11:15", color: "#669ca9", past: false }
+        ]
+        const p = make(popupC, { tokens: tokensFor("walnut"), day: d, now: lunchSoon })
+        const blocks = findAll(p, "timelineBlock")
+        compare(blocks.length, 3)
+        const rects = blocks.map(b => b.mapToItem(p, 0, 0, b.width, b.height))
+        for (let i = 0; i < rects.length; ++i) {
+            verify(rects[i].height >= 18, "block " + i + " keeps its minimum height")
+            for (let j = i + 1; j < rects.length; ++j) {
+                const a = rects[i], b = rects[j]
+                const overlap = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+                verify(!overlap, "blocks " + i + " and " + j + " intersect")
+            }
+        }
+    }
+
     function test_desktop() {
         const acts = fakeActions(true)
         const v = make(deskC, { tokens: tokensFor("walnut"), day: clone(dayFixture), ahead: clone(aheadFixture), now: lunchSoon, actions: acts })
