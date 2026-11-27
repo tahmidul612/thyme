@@ -177,11 +177,14 @@ impl TodoistProvider {
         token: Secret,
         base: impl Into<String>,
     ) -> Result<Self, ProviderError> {
+        let base: String = base.into();
+        // Plain http only for a local test server.
+        let https_only = base.starts_with("https://");
         Ok(Self {
             account: account.into(),
-            base: base.into(),
+            http: client(https_only)?,
+            base,
             token,
-            http: client()?,
             sync_token: None,
             projects: HashMap::new(),
             recurring: HashMap::new(),

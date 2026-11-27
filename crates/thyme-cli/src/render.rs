@@ -63,9 +63,17 @@ pub fn today(v: &Value) -> String {
         } else {
             ""
         };
+        let day = next["day_label"]
+            .as_str()
+            .map(|d| format!("{d} "))
+            .unwrap_or_default();
+        let end_day = next["end_day_label"]
+            .as_str()
+            .map(|d| format!(" (ends {d})"))
+            .unwrap_or_default();
         let _ = writeln!(
             o,
-            "Next: {} {}–{} ({when}){join}",
+            "Next: {} {day}{}–{}{end_day} ({when}){join}",
             s(next, "title"),
             s(next, "start"),
             s(next, "end")
@@ -120,7 +128,11 @@ pub fn today(v: &Value) -> String {
             } else {
                 s(i, "time")
             };
-            let _ = writeln!(o, "  {mark} {time}  {}", s(i, "title"));
+            let day = i["day_label"]
+                .as_str()
+                .map(|d| format!("{d} "))
+                .unwrap_or_default();
+            let _ = writeln!(o, "  {mark} {day}{time}  {}", s(i, "title"));
         }
     }
     let ranked = arr(v, "ranked");
@@ -237,12 +249,13 @@ mod tests {
         let v: Value = serde_json::from_str(
             r#"{"weekday":"Friday","date":"2026-11-27","now":"10:00","sync":{"state":"ok","updated_min_ago":1,"message":null},
             "all_day":[],"next":null,"free_until":null,"timeline":[],
-            "routine":{"done":1,"total":2,"missed":1,"items":[{"title":"Stretch","time":"07:30","state":"missed"}]},
+            "routine":{"done":1,"total":2,"missed":1,"items":[{"title":"Stretch","time":"07:30","state":"missed","day_label":"Wed"}]},
             "ranked":[{"rank":1,"title":"Call","reason":"Quick 15 min","meta":"due Wed","overdue":true}],"folded":2,"drift_alerts":[]}"#,
         )
         .unwrap();
         let out = today(&v);
         assert!(out.contains("✗ missed"));
+        assert!(out.contains("Wed 07:30  Stretch"), "{out}");
         assert!(out.contains("#1 Call ! — Quick 15 min (due Wed)"));
         assert!(out.contains("+2 folded"));
     }

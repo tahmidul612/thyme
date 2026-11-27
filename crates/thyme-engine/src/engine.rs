@@ -149,6 +149,8 @@ struct State {
     // Tasks our own actions removed, kept until the account syncs again so
     // lock-screen exclusions still apply to their done records.
     closed: Vec<Task>,
+    // Accounts that currently have a provider.
+    connected: HashSet<String>,
     next_sync: Timestamp,
 }
 
@@ -321,7 +323,13 @@ impl State {
             Some(Due::Date(d)) => *d > local_date(old_ts, &self.tz),
             None => new.is_none(),
         };
-        if advanced && local_date(old_ts, &self.tz) == local_date(now, &self.tz) {
+        // A due that moves forward is a completion elsewhere, or a postpone;
+        // the sync data cannot tell them apart. Postponing usually happens
+        // ahead of time, so only count it as done from an hour before its
+        // time on (a postpone after that is still logged as done: see the
+        // engine notes).
+        let near = now >= thyme_model::clock::minus(old_ts, SignedDuration::from_hours(1));
+        if advanced && near && local_date(old_ts, &self.tz) == local_date(now, &self.tz) {
             let entry = LogEntry {
                 task_id: old.id.clone(),
                 date: local_date(old_ts, &self.tz),
@@ -469,6 +477,7 @@ impl Engine {
             locked: None,
             mirrors: HashSet::new(),
             closed: Vec::new(),
+            connected: HashSet::new(),
             next_sync: now,
         };
         let engine = Arc::new(Self {
@@ -602,9 +611,11 @@ impl Engine {
                 health.insert(a.id.clone(), h);
             }
         }
+        let connected: HashSet<String> = providers.iter().map(|p| p.account().to_owned()).collect();
         *self.providers.lock().await = providers;
         {
             let mut st = self.st();
+            st.connected = connected;
             st.health = health;
             let keep: Vec<String> = st.cfg.accounts.iter().map(|a| a.id.clone()).collect();
             let keep_refs: Vec<&str> = keep.iter().map(String::as_str).collect();
@@ -838,6 +849,7 @@ impl Engine {
             let mut ahead = views::ahead_view(inp, 7);
             day.generation = 0;
             day.now.clear();
+            day.now_epoch = 0;
             day.sync.updated_min_ago = None;
             if let Some(n) = &mut day.next {
                 n.in_min = 0;
@@ -956,6 +968,13 @@ impl Engine {
         let Some(task) = self.find_task(task_id) else {
             return false;
         };
+        // Contract: recurring tasks are never rescheduled (their recurrence
+        // could be lost). Checked here on the engine's own data, which also
+        // covers tasks loaded from the cache before any provider sync.
+        if task.recurring {
+            tracing::info!(task = task_id, "snooze refused: recurring task");
+            return false;
+        }
         let due = {
             let st = self.st();
             snooze_due(&task, preset, self.now(), &st.tz)
@@ -985,6 +1004,10 @@ impl Engine {
             let Some(task) = self.find_task(&id) else {
                 continue;
             };
+            // Closing a one-off task would complete it for good.
+            if !task.recurring {
+                continue;
+            }
             match self
                 .act(
                     &task,
@@ -1116,6 +1139,19 @@ impl Engine {
         Ok(())
     }
 
+    /// Re-read the config file. Providers are rebuilt only when the
+    /// accounts changed or an enabled account has no provider yet; other
+    /// settings apply at once. Returns whether providers were rebuilt.
+    pub async fn reload(&self) -> bool {
+        if !self.reload_config() {
+            return false;
+        }
+        if let Err(e) = self.configure().await {
+            tracing::warn!(error = %e, "reconfigure failed");
+        }
+        true
+    }
+
     fn reload_config(&self) -> bool {
         let Some(path) = &self.opts.config_path else {
             return false;
@@ -1131,9 +1167,18 @@ impl Engine {
         match Config::from_toml(&text) {
             Ok(cfg) => {
                 let mut st = self.st();
+                // Rebuild providers (which drops Todoist's sync token and
+                // its recurring map) only when the accounts changed, or when
+                // an enabled account still has no provider (for example the
+                // keyring was locked at start or a secret was just added).
+                let rebuild = st.cfg.accounts != cfg.accounts
+                    || cfg
+                        .accounts
+                        .iter()
+                        .any(|a| !a.disabled && !st.connected.contains(&a.id));
                 st.tz = zone(&cfg);
                 st.cfg = cfg;
-                true
+                rebuild
             }
             Err(e) => {
                 tracing::warn!(error = %e, "config invalid; keeping the previous one");
@@ -1178,11 +1223,8 @@ impl Engine {
             tokio::select! {
                 () = tokio::time::sleep(sleep) => {}
                 () = self.refresh.notified() => {
-                    if self.try_take_reconfigure()
-                        && self.reload_config()
-                        && let Err(e) = self.configure().await
-                    {
-                        tracing::warn!(error = %e, "reconfigure failed");
+                    if self.try_take_reconfigure() {
+                        self.reload().await;
                     }
                     self.st().next_sync = self.now();
                 }

@@ -105,6 +105,7 @@ pub fn color(c: Option<&str>) -> Option<String> {
 /// Clean every string of a snapshot in place and apply list bounds.
 pub fn sanitize(s: &mut LockSnapshot) {
     s.now = cap(&s.now);
+    s.tz = cap(&s.tz);
     s.date_label = clean(&s.date_label);
     s.all_day.truncate(MAX_ALL_DAY);
     for a in &mut s.all_day {
@@ -112,17 +113,21 @@ pub fn sanitize(s: &mut LockSnapshot) {
     }
     if let Some(n) = &mut s.next {
         n.title = clean(&n.title);
+        n.day_label = n.day_label.as_deref().map(clean);
+        n.end_day_label = n.end_day_label.as_deref().map(clean);
         n.start = cap(&n.start);
         n.end = cap(&n.end);
     }
     s.timeline.truncate(MAX_TIMELINE);
     for t in &mut s.timeline {
         t.title = clean(&t.title);
+        t.end_day_label = t.end_day_label.as_deref().map(clean);
         t.color = color(t.color.as_deref());
     }
     s.routine.items.truncate(MAX_ROUTINE);
     for r in &mut s.routine.items {
         r.title = clean(&r.title);
+        r.day_label = r.day_label.as_deref().map(clean);
     }
     s.ranked.truncate(MAX_RANKED);
     for r in &mut s.ranked {
@@ -173,7 +178,8 @@ pub fn to_bounded_json(mut s: LockSnapshot) -> String {
                 d.items.pop();
             }
         } else if !s.timeline.is_empty() {
-            s.timeline.pop();
+            // The earliest block is the least relevant one.
+            s.timeline.remove(0);
         } else if !s.routine.items.is_empty() {
             s.routine.items.pop();
         } else if !s.ranked.is_empty() {
@@ -242,6 +248,9 @@ mod tests {
             titles: true,
             stale: false,
             now: "10:00".into(),
+            now_epoch: i64::MAX,
+            tz: big.clone(),
+            utc_offset_min: i32::MIN,
             date_label: big.clone(),
             all_day: vec![big.clone(); 50],
             next: Some(LockNext {
@@ -249,6 +258,8 @@ mod tests {
                 start: "10:00".into(),
                 end: "11:00".into(),
                 in_min: 5,
+                day_label: Some(big.clone()),
+                end_day_label: Some(big.clone()),
             }),
             timeline: (0..50)
                 .map(|_| LockTimelineItem {
@@ -257,6 +268,7 @@ mod tests {
                     start: "10:00".into(),
                     end: "11:00".into(),
                     color: Some("#87b188".into()),
+                    end_day_label: Some(big.clone()),
                 })
                 .collect(),
             routine: LockRoutine {
@@ -268,6 +280,7 @@ mod tests {
                         title: big.clone(),
                         time: "08:00".into(),
                         state: RoutineState::Done,
+                        day_label: Some(big.clone()),
                     })
                     .collect(),
             },

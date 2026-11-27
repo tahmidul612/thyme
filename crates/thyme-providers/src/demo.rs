@@ -207,6 +207,10 @@ impl DemoProvider {
                     .iter_mut()
                     .find(|t| &t.native_id == native_id)
                     .ok_or_else(|| ProviderError::Rejected("unknown task".to_owned()))?;
+                // Same rule as Todoist: never risk a recurrence.
+                if t.recurring {
+                    return Err(ProviderError::Unsupported("rescheduling a recurring task"));
+                }
                 t.due = Some(due.clone());
                 Ok(())
             }
@@ -232,6 +236,26 @@ mod tests {
         assert!(matches!(d.tasks, Some(TaskDelta::Full(ref t)) if t.len() > 10));
         assert!(d.events.unwrap().len() > 5);
         assert_eq!(d.done.len(), 2);
+    }
+
+    #[test]
+    fn rescheduling_recurring_task_is_refused() {
+        let mut p = DemoProvider::new(jiff::civil::date(2026, 11, 27), &TimeZone::UTC).unwrap();
+        let due = Due::Date(jiff::civil::date(2026, 11, 28));
+        assert!(
+            p.act(&Action::Reschedule {
+                native_id: "t-laundry".into(),
+                due: due.clone()
+            })
+            .is_err()
+        );
+        assert!(
+            p.act(&Action::Reschedule {
+                native_id: "t-call".into(),
+                due
+            })
+            .is_ok()
+        );
     }
 
     #[test]

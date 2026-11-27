@@ -55,10 +55,17 @@ pub struct NextEvent {
     pub start: String,
     /// `HH:MM`.
     pub end: String,
-    /// Minutes until start; 0 while it runs.
+    /// Minutes until start; 0 while it runs. Correct across midnight.
     pub in_min: i64,
     /// A meeting link exists and the event starts within 10 minutes or runs.
     pub joinable: bool,
+    /// `"Tomorrow"` or a weekday (`"Sat"`) when it starts on a later day;
+    /// `null` today.
+    #[serde(default)]
+    pub day_label: Option<String>,
+    /// Set when it ends on a later day than it starts; `end` is then `"24:00"`.
+    #[serde(default)]
+    pub end_day_label: Option<String>,
 }
 
 /// Kind of a timeline block.
@@ -86,12 +93,15 @@ pub struct TimelineItem {
     pub title: String,
     /// `HH:MM`.
     pub start: String,
-    /// `HH:MM`.
+    /// `HH:MM`; `"24:00"` when it runs to or past midnight.
     pub end: String,
     /// Colour.
     pub color: Option<String>,
     /// Already over.
     pub past: bool,
+    /// Day it really ends (`"Tomorrow"`, `"Sat"`) when that is after today.
+    #[serde(default)]
+    pub end_day_label: Option<String>,
     /// An event with a meeting link that starts within 10 minutes or is
     /// running; `false` for every other kind.
     #[serde(default)]
@@ -119,10 +129,14 @@ pub struct RoutineItem {
     pub id: String,
     /// Title.
     pub title: String,
-    /// `HH:MM`.
+    /// `HH:MM`, or `""` when untimed.
     pub time: String,
     /// State.
     pub state: RoutineState,
+    /// Day of a missed occurrence carried over from an earlier day
+    /// (`"Wed"`, or `"20 Nov"` when older than a week); `null` for today's.
+    #[serde(default)]
+    pub day_label: Option<String>,
 }
 
 /// Routine block.
@@ -177,6 +191,15 @@ pub struct DayView {
     pub generation: u64,
     /// `HH:MM`.
     pub now: String,
+    /// The daemon's clock, in Unix seconds.
+    #[serde(default)]
+    pub now_epoch: i64,
+    /// The daemon's IANA time zone (all `HH:MM` strings are in it).
+    #[serde(default)]
+    pub tz: String,
+    /// The zone's current UTC offset in minutes.
+    #[serde(default)]
+    pub utc_offset_min: i32,
     /// `YYYY-MM-DD`.
     pub date: String,
     /// e.g. "Friday".
@@ -331,6 +354,12 @@ pub struct LockNext {
     pub end: String,
     /// Minutes until start.
     pub in_min: i64,
+    /// As `NextEvent.day_label`.
+    #[serde(default)]
+    pub day_label: Option<String>,
+    /// As `NextEvent.end_day_label`.
+    #[serde(default)]
+    pub end_day_label: Option<String>,
 }
 
 /// Lock timeline block.
@@ -342,10 +371,13 @@ pub struct LockTimelineItem {
     pub title: String,
     /// `HH:MM`.
     pub start: String,
-    /// `HH:MM`.
+    /// `HH:MM`, or `"24:00"`.
     pub end: String,
     /// Colour.
     pub color: Option<String>,
+    /// As `TimelineItem.end_day_label`.
+    #[serde(default)]
+    pub end_day_label: Option<String>,
 }
 
 /// Lock routine item.
@@ -357,6 +389,9 @@ pub struct LockRoutineItem {
     pub time: String,
     /// State.
     pub state: RoutineState,
+    /// As `RoutineItem.day_label`.
+    #[serde(default)]
+    pub day_label: Option<String>,
 }
 
 /// Lock routine block.
@@ -470,6 +505,15 @@ pub struct LockSnapshot {
     pub stale: bool,
     /// `HH:MM`.
     pub now: String,
+    /// The daemon's clock, in Unix seconds.
+    #[serde(default)]
+    pub now_epoch: i64,
+    /// The daemon's IANA time zone.
+    #[serde(default)]
+    pub tz: String,
+    /// The zone's current UTC offset in minutes.
+    #[serde(default)]
+    pub utc_offset_min: i32,
     /// e.g. "Friday 27 November".
     pub date_label: String,
     /// All-day lines.
@@ -548,12 +592,12 @@ mod tests {
           "v": 1, "generation": 42, "now": "13:42", "date": "2026-11-27", "weekday": "Friday",
           "sync": {"state": "ok", "updated_min_ago": 1, "message": null},
           "all_day": [{"title": "Long weekend away", "detail": "day 3 of 7", "calendar_color": "#87b188"}],
-          "next": {"event_id": "e1", "title": "Lunch", "start": "14:00", "end": "15:00", "in_min": 18, "joinable": false},
+          "next": {"event_id": "e1", "title": "Lunch", "start": "14:00", "end": "15:00", "in_min": 18, "joinable": false, "day_label": "Tomorrow", "end_day_label": null},
           "free_until": "14:00",
           "timeline": [{"id": "e1", "kind": "event", "title": "Lunch", "start": "14:00", "end": "15:00",
                         "color": "#87b188", "past": false, "joinable": false}],
           "routine": {"done": 3, "total": 9, "missed": 1,
-                      "items": [{"id": "r1", "title": "Breakfast", "time": "08:00", "state": "done"}]},
+                      "items": [{"id": "r1", "title": "Breakfast", "time": "08:00", "state": "done", "day_label": "Wed"}]},
           "ranked": [{"task_id": "t1", "rank": 1, "title": "Call a friend", "reason": "Quick 15 min, do it before lunch",
                       "meta": "due Wed", "overdue": true, "priority": 4, "duration_min": 15}],
           "folded": 4,
@@ -562,6 +606,9 @@ mod tests {
         }"##;
         let v: DayView = serde_json::from_str(json).unwrap();
         assert_eq!(v.ranked[0].priority, 4);
+        assert_eq!(v.next.unwrap().day_label.as_deref(), Some("Tomorrow"));
+        assert_eq!(v.routine.items[0].day_label.as_deref(), Some("Wed"));
+        assert_eq!(v.tz, "", "new fields are optional for old payloads");
     }
 
     #[test]

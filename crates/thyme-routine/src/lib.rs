@@ -58,6 +58,11 @@ pub struct Occurrence {
     pub late_min: Option<i64>,
     /// The missed occurrence is from an earlier day.
     pub from_earlier_day: bool,
+    /// Day of the occurrence (today, or the earlier day it was missed on).
+    pub date: Date,
+    /// The underlying task repeats, so catch-up can move it to its next
+    /// occurrence.
+    pub recurring: bool,
 }
 
 /// Inputs for [`today`].
@@ -112,6 +117,10 @@ fn clock(t: Time) -> ClockTime {
 }
 
 /// Today's routine occurrences in time order, with states assigned.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one block per source: done log, tasks, events"
+)]
 pub fn today(input: &RoutineInput<'_>) -> Vec<Occurrence> {
     let RoutineInput {
         tasks,
@@ -136,6 +145,8 @@ pub fn today(input: &RoutineInput<'_>) -> Vec<Occurrence> {
                 source: Source::Task,
                 late_min: None,
                 from_earlier_day: false,
+                date: today,
+                recurring: true,
             });
         }
     }
@@ -171,6 +182,8 @@ pub fn today(input: &RoutineInput<'_>) -> Vec<Occurrence> {
             source: Source::Task,
             late_min,
             from_earlier_day: date < today,
+            date,
+            recurring: t.recurring,
         });
     }
 
@@ -195,22 +208,39 @@ pub fn today(input: &RoutineInput<'_>) -> Vec<Occurrence> {
             source: Source::Event,
             late_min: None,
             from_earlier_day: false,
+            date,
+            recurring: e.recurring,
         });
     }
 
-    // Untimed items first, then by time.
-    out.sort_by(|a, b| a.time.cmp(&b.time).then_with(|| a.title.cmp(&b.title)));
+    // Carried-over misses first (oldest first), then untimed, then by time.
+    out.sort_by(|a, b| {
+        b.from_earlier_day
+            .cmp(&a.from_earlier_day)
+            .then_with(|| {
+                if a.from_earlier_day {
+                    a.date.cmp(&b.date)
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .then_with(|| a.time.cmp(&b.time))
+            .then_with(|| a.title.cmp(&b.title))
+    });
     if let Some(next) = out.iter_mut().find(|o| o.state == RoutineState::Upcoming) {
         next.state = RoutineState::Next;
     }
     out
 }
 
-/// Task ids to advance with catch-up: every missed task occurrence.
+/// Task ids to advance with catch-up: every missed occurrence of a
+/// *recurring* task. One-off tasks in a routine project or label have no
+/// next occurrence; closing them would complete them for good, so they
+/// are left alone.
 pub fn catch_up_plan(occurrences: &[Occurrence]) -> Vec<String> {
     occurrences
         .iter()
-        .filter(|o| o.state == RoutineState::Missed && o.source == Source::Task)
+        .filter(|o| o.state == RoutineState::Missed && o.source == Source::Task && o.recurring)
         .map(|o| o.id.clone())
         .collect()
 }
@@ -353,6 +383,48 @@ mod tests {
         ];
         let occ = run(&tasks, &[], at(D, 10, 0));
         assert_eq!(catch_up_plan(&occ), vec!["m".to_owned()]);
+    }
+
+    #[test]
+    fn earlier_day_miss_sorts_first_even_when_its_time_is_later_today() {
+        // H1: "Water the plants" missed two days ago at 18:00; now is 10:42.
+        let old = date(2026, 11, 25);
+        let tasks = [
+            task("plants", Due::At(at(old, 18, 0)), true),
+            task("walk", Due::At(at(D, 13, 0)), true),
+        ];
+        let occ = run(&tasks, &[], at(D, 10, 42));
+        assert_eq!(occ[0].id, "plants");
+        assert_eq!(occ[0].state, RoutineState::Missed);
+        assert!(occ[0].from_earlier_day);
+        assert_eq!(occ[0].date, old);
+        assert_eq!(occ[1].state, RoutineState::Next);
+    }
+
+    #[test]
+    fn catch_up_skips_one_off_tasks_in_routine_projects() {
+        // H3: a non-recurring task has no next occurrence to move to.
+        let mut one_off = task("passport", Due::Date(date(2026, 11, 26)), false);
+        one_off.project = Some("Routine".into());
+        let recurring = task("stretch", Due::At(at(D, 7, 0)), true);
+        let cfg = RoutineConfig {
+            projects: vec!["Routine".into()],
+            ..RoutineConfig::default()
+        };
+        let tasks = [one_off, recurring];
+        let occ = today(&RoutineInput {
+            tasks: &tasks,
+            events: &[],
+            done: &[],
+            cfg: &cfg,
+            now: at(D, 10, 0),
+            tz: &tz(),
+        });
+        assert!(
+            occ.iter()
+                .any(|o| o.id == "passport" && o.state == RoutineState::Missed)
+        );
+        assert_eq!(catch_up_plan(&occ), vec!["stretch".to_owned()]);
     }
 
     #[test]

@@ -56,7 +56,7 @@ impl IcsProvider {
             color,
             url,
             allow_http: false,
-            http: client()?,
+            http: client(true)?,
         })
     }
 
@@ -64,6 +64,9 @@ impl IcsProvider {
     #[must_use]
     pub fn allow_http(mut self) -> Self {
         self.allow_http = true;
+        if let Ok(c) = client(false) {
+            self.http = c;
+        }
         self
     }
 
@@ -286,7 +289,7 @@ fn parse_duration(v: &str) -> Option<Span> {
 }
 
 /// Meeting hosts whose links we surface for Join.
-const MEETING_HOSTS: &[&str] = &[
+pub const MEETING_HOSTS: &[&str] = &[
     "meet.google.com",
     "zoom.us",
     "teams.microsoft.com",
@@ -294,19 +297,27 @@ const MEETING_HOSTS: &[&str] = &[
     "meet.jit.si",
 ];
 
-fn find_meeting_link(text: &str) -> Option<String> {
-    text.split(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\''))
-        .filter(|w| w.starts_with("https://"))
-        .find(|w| {
-            let host = w["https://".len()..]
-                .split(['/', '?', '#'])
-                .next()
-                .unwrap_or("");
+/// Whether `url` is an `https` link to a known meeting host. The host is
+/// taken from the WHATWG parse, the same parse the opener uses, so tricks
+/// like `https://evil.example\.zoom.us/` (where `\` acts as `/`) fail.
+pub fn is_meeting_url(url: &str) -> bool {
+    let Ok(u) = url::Url::parse(url) else {
+        return false;
+    };
+    u.scheme() == "https"
+        && u.host_str().is_some_and(|host| {
             MEETING_HOSTS
                 .iter()
                 .any(|h| host == *h || host.ends_with(&format!(".{h}")))
         })
-        .map(|w| w.trim_end_matches(['.', ',', ')', ';']).to_owned())
+}
+
+fn find_meeting_link(text: &str) -> Option<String> {
+    text.split(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\''))
+        .filter(|w| w.starts_with("https://"))
+        .map(|w| w.trim_end_matches(['.', ',', ')', ';']))
+        .find(|w| is_meeting_url(w))
+        .map(str::to_owned)
 }
 
 fn collect_events(lines: &[String], default_tz: &TimeZone) -> Vec<RawEvent> {
@@ -393,6 +404,46 @@ fn time_key(t: IcsTime) -> String {
 }
 
 /// Expand the RRULE of a master event into occurrence starts in the window.
+/// Rewrite `UNTIL` so `rrule` accepts it (RFC 5545 §3.3.10):
+/// - a DATE start keeps a date-only `UNTIL`, which we express as UTC
+///   midnight to match the UTC-midnight DTSTART we build for all-day events;
+/// - a date-time start needs a UTC `UNTIL`: a date-only value becomes the
+///   end of that day in the start's zone, and a floating date-time is read
+///   in the start's zone.
+fn normalize_until(rule: &str, start: IcsTime, zone: &TimeZone) -> String {
+    rule.split(';')
+        .map(|part| {
+            let Some((k, v)) = part.split_once('=') else {
+                return part.to_owned();
+            };
+            if !k.trim().eq_ignore_ascii_case("UNTIL") {
+                return part.to_owned();
+            }
+            let v = v.trim();
+            let utc = |dt: DateTime, tz: &TimeZone| {
+                dt.to_zoned_datetime(tz.clone()).ok().map(|z| {
+                    z.timestamp()
+                        .to_zoned_datetime(TimeZone::UTC)
+                        .strftime("%Y%m%dT%H%M%SZ")
+                        .to_string()
+                })
+            };
+            let date = v.get(..8).and_then(|d| Date::strptime("%Y%m%d", d).ok());
+            let fixed = match (start, date) {
+                (_, None) => None,
+                (IcsTime::Date(_), Some(d)) => Some(format!("{}T000000Z", d.strftime("%Y%m%d"))),
+                (IcsTime::At(_), Some(_)) if v.ends_with('Z') => None,
+                (IcsTime::At(_), Some(d)) if v.len() == 8 => utc(d.at(23, 59, 59, 0), zone),
+                (IcsTime::At(_), Some(_)) => DateTime::strptime("%Y%m%dT%H%M%S", v)
+                    .ok()
+                    .and_then(|dt| utc(dt, zone)),
+            };
+            fixed.map_or_else(|| part.to_owned(), |f| format!("UNTIL={f}"))
+        })
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
 fn expand(
     ev: &RawEvent,
     start: IcsTime,
@@ -400,9 +451,16 @@ fn expand(
     ctx: &SyncContext,
     len: Span,
 ) -> Vec<IcsTime> {
-    let Some(rule) = ev.rrule.as_deref() else {
+    let Some(raw_rule) = ev.rrule.as_deref() else {
         return vec![start];
     };
+    let zone = match (start, tzname) {
+        (IcsTime::At(_), Some(name)) => TimeZone::get(name).unwrap_or(TimeZone::UTC),
+        _ => TimeZone::UTC,
+    };
+    let rule = normalize_until(raw_rule, start, &zone);
+    let rule = rule.as_str();
+    let uid_hash = fnv(ev.uid.as_deref().unwrap_or(""));
     // Build a canonical DTSTART line rrule understands.
     let dtstart = match start {
         IcsTime::Date(d) => format!("DTSTART:{}T000000Z", d.strftime("%Y%m%d")),
@@ -429,7 +487,7 @@ fn expand(
             // A DTSTART inside a DST gap or overlap is rejected; retry in UTC,
             // which keeps the series at the cost of an hour's drift across DST.
             let IcsTime::At(ts) = start else {
-                tracing::debug!(error = %first, "unsupported RRULE; keeping the first occurrence");
+                tracing::debug!(uid = %uid_hash, error = %first, "unsupported RRULE; keeping the first occurrence");
                 return vec![start];
             };
             let utc = format!(
@@ -440,17 +498,20 @@ fn expand(
             match utc.parse() {
                 Ok(s) => s,
                 Err(e) => {
-                    tracing::debug!(error = %e, "unsupported RRULE; keeping the first occurrence");
+                    tracing::debug!(uid = %uid_hash, error = %e, "unsupported RRULE; keeping the first occurrence");
                     return vec![start];
                 }
             }
         }
     };
     // Widen the lower bound by the event length so running events are kept.
+    // Zoned arithmetic: a Timestamp rejects day units, which dropped all-day
+    // occurrences on the window's first day.
     let lower = ctx
         .window_start
+        .to_zoned_datetime(TimeZone::UTC)
         .checked_sub(len)
-        .unwrap_or(ctx.window_start);
+        .map_or(ctx.window_start, |z| z.timestamp());
     let (Some(after), Some(before)) = (to_chrono(lower), to_chrono(ctx.window_end)) else {
         return vec![start];
     };
@@ -740,6 +801,87 @@ mod tests {
             lines,
             vec!["SUMMARY:Hello world".to_owned(), "UID:1".to_owned()]
         );
+    }
+
+    fn feed(body: &str) -> String {
+        format!(
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:t\nSUMMARY:x\n{body}\nEND:VEVENT\nEND:VCALENDAR\n"
+        )
+    }
+
+    #[test]
+    fn all_day_series_with_date_until_expands() {
+        // H2: Google emits a DATE UNTIL for all-day series.
+        let f = feed("DTSTART;VALUE=DATE:20260105\nRRULE:FREQ=WEEKLY;UNTIL=20271231");
+        let n = parse_feed(&f, &META, &ctx()).len();
+        assert!(n >= 1, "weekly all-day series with UNTIL vanished");
+        let f = feed("DTSTART;VALUE=DATE:20260105\nRRULE:FREQ=DAILY;UNTIL=20261128");
+        let days: Vec<_> = parse_feed(&f, &META, &ctx())
+            .into_iter()
+            .map(|e| e.when)
+            .collect();
+        // Window starts 26 Nov; UNTIL is inclusive: 26, 27, 28 Nov.
+        assert_eq!(days.len(), 3, "{days:?}");
+    }
+
+    #[test]
+    fn tzid_series_with_floating_until_expands() {
+        // H6: floating UNTIL with a TZID start.
+        let f = feed(
+            "DTSTART;TZID=America/New_York:20260105T093000\nDURATION:PT30M\nRRULE:FREQ=WEEKLY;BYDAY=FR;UNTIL=20271231T093000",
+        );
+        let n = parse_feed(&f, &META, &ctx()).len();
+        assert_eq!(n, 2, "Fridays 27 Nov and 4 Dec in the window");
+        let f = feed(
+            "DTSTART;TZID=America/New_York:20260105T093000\nDURATION:PT30M\nRRULE:FREQ=WEEKLY;BYDAY=FR;UNTIL=20261127",
+        );
+        assert_eq!(
+            parse_feed(&f, &META, &ctx()).len(),
+            1,
+            "date-only UNTIL ends that day"
+        );
+    }
+
+    #[test]
+    fn until_normalisation() {
+        let ny = TimeZone::get("America/New_York").unwrap();
+        let at = IcsTime::At(Timestamp::UNIX_EPOCH);
+        assert_eq!(
+            normalize_until("FREQ=DAILY;UNTIL=20261201T090000", at, &ny),
+            "FREQ=DAILY;UNTIL=20261201T140000Z"
+        );
+        assert_eq!(
+            normalize_until("FREQ=DAILY;UNTIL=20261201", at, &ny),
+            "FREQ=DAILY;UNTIL=20261202T045959Z"
+        );
+        assert_eq!(
+            normalize_until("FREQ=DAILY;UNTIL=20261201T090000Z", at, &ny),
+            "FREQ=DAILY;UNTIL=20261201T090000Z"
+        );
+        let d = IcsTime::Date(jiff::civil::date(2026, 1, 1));
+        assert_eq!(
+            normalize_until("UNTIL=20261201;FREQ=WEEKLY", d, &TimeZone::UTC),
+            "UNTIL=20261201T000000Z;FREQ=WEEKLY"
+        );
+    }
+
+    #[test]
+    fn backslash_host_trick_is_not_a_meeting_link() {
+        // L3: WHATWG parses `\` as `/`, so the real host is evil.example.
+        assert_eq!(
+            find_meeting_link("Join https://evil.example\\.zoom.us/j/1 now"),
+            None
+        );
+        assert!(!is_meeting_url("https://evil.example\\.zoom.us/j/1"));
+        assert!(is_meeting_url("https://us02web.zoom.us/j/1"));
+        assert!(!is_meeting_url("https://notzoom.us/j/1"));
+        assert!(!is_meeting_url("http://meet.google.com/x"));
+    }
+
+    #[test]
+    fn all_day_on_first_window_day_is_kept() {
+        let f = feed("DTSTART;VALUE=DATE:20261126\nDTEND;VALUE=DATE:20261127\nRRULE:FREQ=YEARLY");
+        assert_eq!(parse_feed(&f, &META, &ctx()).len(), 1);
     }
 
     #[test]

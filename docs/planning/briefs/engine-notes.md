@@ -55,24 +55,27 @@ thyme account list | remove <id>
 - **`Changed` cadence:** the scheduler wakes only on boundaries: event start/end, 10 min before a start (Join), routine times plus grace, task times, lock one-shots, night edges, midnight and the next sync, with at most 15 min of sleep. A view fingerprint decides whether the generation bumps. It ignores minute-by-minute text (countdowns, lateness, gap sizes), and the ranker runs on a quarter-hour clock, so the order can't churn every minute.
 - **Todoist writes use sync `commands`.** They are idempotent by uuid and are checked per command in `sync_status`.
   - Complete and CatchUp use `item_close`, which the docs say moves a recurring task to its next occurrence. **Side effect:** CatchUp records a completion in Todoist's history for each missed occurrence it moves.
-  - **Snooze refuses recurring Todoist tasks** (returns `false`). The docs don't say whether a due update keeps the recurrence, and losing a recurrence silently is the worst outcome. Non-recurring tasks get `item_update` with a floating local date or time.
+  - **CatchUp only moves recurring tasks.** A one-off task in a routine project or label stays missed: closing it would complete it for good (review H3).
+  - **Snooze refuses recurring tasks** (returns `false`). The engine checks its own task data first, so tasks loaded from the cache before the first sync are covered, and the providers refuse too (review M2). The docs don't say whether a due update keeps the recurrence, and losing a recurrence silently is the worst outcome. Non-recurring tasks get `item_update` with a floating local date or time.
 - **Snooze presets:**
   - `later_today`: now + 3 h, rounded up to :00 or :30; from 22:00 it becomes tomorrow 09:00;
   - `tomorrow`: keeps the time if the task has one;
   - `next_week`: next Monday.
 - **The sync token lives in memory.** Each daemon start does one full sync, and the cache covers offline starts. There are 100 full syncs per 15 min.
+- **`Refresh()` reloads the config** but rebuilds providers (and so the Todoist sync token) only when the accounts changed or an enabled account has no provider yet, for example after `thyme account add` or once the keyring unlocks (review L5).
 - **Routine detection:**
   - recurring Todoist tasks with a time (`routine.todoist_recurring_with_time`);
   - dated tasks in `routine.projects` and `routine.labels`;
   - recurring timed events from `routine.calendars` (account name or id).
 - **Routine states:**
   - **Missed:** an item is missed `grace_min` (15) after its time. A task due on an earlier day is one `missed` item with no "N days" count.
-  - **Done:** recorded when we complete a task, when the demo says so, or when a routine task's due moves past today between syncs (completed elsewhere).
+  - **Done:** recorded when we complete a task, when the demo says so, or when a routine task's due moves past today between syncs (completed elsewhere). The sync data can't tell a completion from a postpone, so a forward move counts as done only from an hour before the item's time; an earlier move (a morning postpone of an evening item) just removes it from today (review L9).
+  - **Carried-over misses** keep their original `HH:MM`, get a `day_label` ("Wed") and sort first (review H1).
   - **Calendar routines can't be checked off.** A past one counts as done, never missed, and CatchUp skips them.
 - **Ranking:**
   - Candidates are tasks due within `ranking.horizon_days` (3), plus undated P1–P3.
-  - Undated P4 tasks are the someday pool and don't count as folded.
-  - `folded` counts the candidates beyond `top_n` plus recurring chores not yet due.
+  - `folded` counts every non-routine task not in `ranked`: overflow, recurring chores not yet due, tasks beyond the horizon and the undated someday pool, so nothing is hidden silently (review L8).
+  - **Two clocks:** the order is scored on a quarter-hour clock, so it can't churn every minute; reasons and `overdue` use the real time. The free gap starts at the next quarter hour, the same cursor as the suggested slots, and the "Fits your free slot HH:MM–HH:MM" reason goes only to the task placed in that gap (review M1).
   - Routine items are never ranked.
 - **Dedupe:**
   - Accounts marked `mirror_of_todoist` are skipped.
@@ -96,13 +99,17 @@ thyme account list | remove <id>
   - drops items until the JSON is ≤ 16 KiB.
 - **Join:**
   - **Timing:** `Join` opens any event that has a link, at any time. `joinable` (within 10 min or running) is a display hint.
-  - **Opening:** only `https` links open. `open_with` is split into argv and `{url}` is one argument, with no shell.
+  - **Opening:** only `https` links to the meeting hosts (Meet, Zoom, Teams, Jitsi) open, with the host taken from the WHATWG parse the opener uses, so `https://evil.example\.zoom.us/` is refused (review L3). `open_with` is split with POSIX quoting (`shlex`), so `firefox -P "Work profile" {url}` works; `{url}` is one argument and there is no shell (review L10).
   - **Google accounts:** Meet links get `authuser=<email>` when the account has `email`.
   - **Where links come from:** ICS `URL`, `X-GOOGLE-CONFERENCE`, or the first Meet, Zoom, Teams or Jitsi link in the description or location.
 - **Sync interval:**
   - 2 min while unlocked and 10 min while locked, using logind `LockedHint` via `/org/freedesktop/login1/user/self` → `Display` session;
   - 5 min when logind is unavailable;
   - a sync on resume (`PrepareForSleep(false)`).
+- **Feeds over https only:** production HTTP clients are `https_only`, which also refuses a redirect to `http://` (review L4).
+- **Times for clients:** `DayView` and `LockSnapshot` carry `now_epoch`, `tz` and `utc_offset_min`, so clients use the daemon's clock and zone (review L6). Blocks ending at or after midnight end at `"24:00"` with `end_day_label` (H5), and a `next` on another day has a `day_label` (H4).
+- **RRULE `UNTIL`:** it is normalised before expansion. A date-only `UNTIL` on an all-day series becomes UTC midnight (H2); with a TZID start, a date-only or floating `UNTIL` is read in that zone and converted to UTC (H6). A series that still fails falls back to one occurrence and logs the UID's hash at debug.
+- **Lock timeline:** blocks that ended over an hour ago are dropped first, then the oldest past ones, so the next 12 fit (L1).
 - **Busy blocks:** ICS events titled `Busy` (or untitled) become `busy` timeline blocks.
 - **Bin days:** a title with the word bin, bins, recycling, rubbish, trash, garbage or compost shows as `bin` in Ahead, even when it is a routine task.
 - **Untrusted times:** every operation on event or task times saturates (`thyme_model::clock::plus`/`minus`), because jiff's operators panic on overflow and release builds abort on panic. Tests cover events at `Timestamp::MIN`/`MAX`.
@@ -111,7 +118,10 @@ thyme account list | remove <id>
 
 ## Gaps (v0.1)
 
-- **Encrypted-file secret fallback:** it is stubbed. With no Secret Service, `SecretError::FallbackUnavailable` gives a clear message and sync pauses. The plan wants an `oo7` file backend: M1b.
+- **Encrypted-file secret fallback (review L7): still a stub, on purpose.** With no Secret Service, `SecretError::FallbackUnavailable` gives a clear message, accounts pause as `secrets_locked`, cached data still shows, and nothing is written in plaintext.
+  - **Why not `oo7`'s file backend now:** it encrypts with a key derived from a master secret (`file::UnlockedKeyring::open(name, secret)`). Its only automatic source, `Secret::sandboxed()`, comes from the XDG secret portal, which needs a running Secret Service, the very thing that is missing.
+  - **Options and why they fail:** a daemon has no UI to ask for a password. A key stored next to the file is plaintext in disguise. A key derived from machine data (machine-id, uid) is readable by anything that can read the file.
+  - **What a real fix needs:** an unlock step (`thyme secrets unlock` reading a passphrase, or a KCM prompt) that hands the passphrase to `thymed` over D-Bus for the session. That is a design decision for the owner, so the `AGENTS.md` invariant ("they go to an encrypted file") needs a v0.1 exception note or that step in M1b.
 - **Todoist:** there is no OAuth and no `RotatingTokenStore` (personal tokens don't rotate). `atomic_write` is in place, with a simulated-crash test, for when OAuth lands.
 - **Google:** there is no Google OAuth; the ICS secret address covers v0.1. The rest of M1b (CalDAV, M2) is not built.
 - **Missing Todoist data:** labels, sections and saved filters aren't fetched beyond what items carry (label names).
