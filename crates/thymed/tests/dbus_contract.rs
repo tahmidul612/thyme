@@ -54,7 +54,7 @@ impl Drop for PrivateBus {
 }
 
 struct Fixture {
-    _bus: PrivateBus,
+    bus: PrivateBus,
     _server: Connection,
     client: Connection,
     engine: Arc<Engine>,
@@ -81,7 +81,7 @@ async fn fixture() -> Fixture {
     ));
     let client = bus.connect().await;
     Fixture {
-        _bus: bus,
+        bus,
         _server: server,
         client,
         engine,
@@ -339,7 +339,7 @@ async fn catch_up_returns_count_and_join_refuses_unknown_event() {
 #[tokio::test(flavor = "current_thread")]
 async fn second_daemon_cannot_take_the_name() {
     let f = fixture().await;
-    let other = zbus::connection::Builder::address(f._bus.address.as_str())
+    let other = zbus::connection::Builder::address(f.bus.address.as_str())
         .unwrap()
         .build()
         .await
