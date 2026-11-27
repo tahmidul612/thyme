@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tide: lock screen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@200;300;400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{color:inherit}
+.lk *{box-sizing:border-box}
+.lk{--fg:oklch(0.95 0.01 230);--fg-2:oklch(0.82 0.02 230);--fg-3:oklch(0.72 0.025 232);--accent:oklch(0.84 0.08 205);--track:oklch(0.95 0.01 230 / 0.10);--past:oklch(0.17 0.03 245 / 0.55);--cal-work:oklch(0.66 0.07 250);--cal-home:oklch(0.70 0.08 165)}
+.blob{position:absolute;border-radius:50%;will-change:transform}
+.b1{animation:drift1 70s ease-in-out infinite alternate}
+.b2{animation:drift2 90s ease-in-out infinite alternate}
+.still .b1,.still .b2{animation:none}
+@keyframes drift1{from{transform:translate(0,0) scale(1)}to{transform:translate(380px,160px) scale(1.15)}}
+@keyframes drift2{from{transform:translate(0,0) scale(1.1)}to{transform:translate(-420px,-120px) scale(.95)}}
+.cluster{position:absolute;width:540px;transition:left 1.2s cubic-bezier(.37,0,.63,1),top 1.2s cubic-bezier(.37,0,.63,1),opacity .45s cubic-bezier(.22,1,.36,1),transform .45s cubic-bezier(.22,1,.36,1)}
+.fade .cluster{transition:opacity .9s cubic-bezier(.37,0,.63,1)}
+.bg{transition:filter .6s cubic-bezier(.22,1,.36,1)}
+.prompt{transition:opacity .45s cubic-bezier(.22,1,.36,1),transform .45s cubic-bezier(.22,1,.36,1)}
+</style>
+</helmet>
+<div class="lk {{motionClass}} {{styleClass}}" style="width:1440px;height:900px;position:relative;overflow:hidden;font-family:'Geist',system-ui,sans-serif;color:var(--fg);background:oklch(0.17 0.03 248)">
+
+<div class="bg" style="position:absolute;inset:-80px;filter:{{bgFilter}}">
+<div style="position:absolute;inset:0;background:linear-gradient(160deg,oklch(0.22 0.045 235),oklch(0.15 0.03 262))"></div>
+<div class="blob b1" style="left:-120px;top:-160px;width:980px;height:980px;background:radial-gradient(closest-side,oklch(0.36 0.07 212 / 0.55),transparent)"></div>
+<div class="blob b2" style="left:640px;top:300px;width:1100px;height:1100px;background:radial-gradient(closest-side,oklch(0.30 0.06 278 / 0.45),transparent)"></div>
+</div>
+
+<div style="position:absolute;inset:0;background:oklch(0.10 0.02 260);opacity:{{nightDim}};transition:opacity 2s cubic-bezier(.37,0,.63,1)"></div>
+
+<sc-if value="{{showAgenda}}" hint-placeholder-val="{{true}}">
+<div class="cluster" style="left:{{x}}px;top:{{y}}px;opacity:{{agendaOpacity}};transform:scale({{agendaScale}})">
+<div style="font-size:140px;line-height:.86;font-weight:200;letter-spacing:-.03em;font-variant-numeric:tabular-nums">{{timeHM}}</div>
+<div style="margin-top:16px;font-size:14px;letter-spacing:.16em;text-transform:uppercase;color:var(--fg-2)">Thursday 27 November · Mum’s birthday</div>
+<div style="margin-top:26px;position:relative;height:36px;border-radius:10px;background:var(--track);overflow:hidden">
+<sc-for list="{{events}}" as="ev" hint-placeholder-count="5"><div style="{{ev.style}}"></div></sc-for>
+<div style="position:absolute;left:0;top:0;bottom:0;width:{{nowPct}}%;background:var(--past)"></div>
+<div style="position:absolute;top:0;bottom:0;left:{{nowPct}}%;width:2px;margin-left:-1px;background:var(--accent)"></div>
+</div>
+<div style="margin-top:22px;display:flex;align-items:baseline;gap:12px;font-size:22px">
+<span style="color:var(--fg-3);font-size:15px;letter-spacing:.04em">Next</span>
+<span style="font-weight:400">{{nextLabel}}</span>
+<span style="color:var(--fg-2);font-variant-numeric:tabular-nums">{{nextWhen}}</span>
+</div>
+<div style="margin-top:8px;font-size:16px;color:var(--fg-2)">{{taskLine}}</div>
+</div>
+</sc-if>
+
+<sc-if value="{{showNight}}" hint-placeholder-val="{{false}}">
+<div class="cluster" style="left:{{x}}px;top:{{y}}px;width:auto">
+<div style="font-size:72px;font-weight:200;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:oklch(0.62 0.07 40);opacity:.72">{{timeHM}}</div>
+</div>
+</sc-if>
+
+<sc-if value="{{showPrompt}}" hint-placeholder-val="{{false}}">
+<div class="prompt" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:14px;font-family:system-ui,sans-serif">
+<div aria-hidden="true" style="width:96px;height:96px;border-radius:50%;background:oklch(0.85 0.01 250 / 0.85)"></div>
+<div style="font-size:20px;color:oklch(0.97 0.005 250)">[User name]</div>
+<label style="display:flex;flex-direction:column;align-items:center;gap:6px;font-size:13px;color:oklch(0.90 0.01 250)">Password
+<input type="password" aria-label="Password" style="width:260px;height:36px;border-radius:6px;border:1px solid oklch(0.80 0.01 250 / 0.6);background:oklch(0.20 0.02 250 / 0.7);color:white;padding:0 10px"></label>
+<div style="margin-top:6px;font-size:12px;color:oklch(0.85 0.01 250)">Plasma’s own prompt. Thyme has faded out underneath.</div>
+</div>
+</sc-if>
+
+<div style="position:absolute;left:24px;bottom:20px;font-size:12px;color:oklch(0.80 0.02 240 / 0.7)">Mockup: moves every {{every}} s (default 2 min) · {{stateLabel}}</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["idle","prompt","night"],"default":"idle"},"titles":{"editor":"boolean","default":true},"moveStyle":{"editor":"enum","options":["glide","fade"],"default":"glide"},"moveEvery":{"editor":"int","min":3,"max":120,"default":6},"reduceMotion":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  state = { t: 10 * 3600 + 42 * 60, spot: 0, hist: [0], fading: false };
+  spots = [[90, 90], [820, 110], [110, 520], [800, 540], [460, 80], [90, 300], [840, 330], [470, 590]];
+  componentDidMount() {
+    this.timer = setInterval(() => {
+      const t = this.state.t + 1, every = this.props.moveEvery ?? 6;
+      this.setState({ t: t });
+      if ((t - 38520) % every === 0) this.move();
+    }, 1000);
+  }
+  componentWillUnmount() { clearInterval(this.timer); clearTimeout(this.fadeT); }
+  move() {
+    const recent = this.state.hist.slice(-3);
+    const options = this.spots.map((_, i) => i).filter((i) => recent.indexOf(i) < 0);
+    const next = options[Math.floor(Math.random() * options.length)];
+    const fade = (this.props.moveStyle ?? 'glide') === 'fade' || (this.props.reduceMotion ?? false);
+    if (fade) {
+      this.setState({ fading: true });
+      this.fadeT = setTimeout(() => this.setState({ spot: next, hist: this.state.hist.concat([next]).slice(-6), fading: false }), 900);
+    } else {
+      this.setState({ spot: next, hist: this.state.hist.concat([next]).slice(-6) });
+    }
+  }
+  renderVals() {
+    const t = this.state.t, pad = (n) => String(n).padStart(2, '0');
+    const mins = t / 60, h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60);
+    const mode = this.props.mode ?? 'idle', titles = this.props.titles ?? true;
+    const span = (a) => ((a - 480) / 720 * 100);
+    const evs = [[540, 570, 'work'], [660, 705, 'work'], [780, 840, 'home'], [930, 990, 'work'], [1110, 1200, 'home']];
+    const toNext = Math.max(0, Math.ceil(660 - mins));
+    const s = this.spots[this.state.spot];
+    const night = mode === 'night';
+    return {
+      motionClass: (this.props.reduceMotion ?? false) ? 'still' : '',
+      styleClass: ((this.props.moveStyle ?? 'glide') === 'fade' || (this.props.reduceMotion ?? false)) ? 'fade' : '',
+      timeHM: pad(h) + ':' + pad(m),
+      x: night ? s[0] + 120 : s[0], y: night ? s[1] + 120 : s[1],
+      showAgenda: !night, showNight: night, showPrompt: mode === 'prompt',
+      agendaOpacity: mode === 'prompt' ? 0 : (this.state.fading ? 0 : 1),
+      agendaScale: mode === 'prompt' ? 0.98 : 1,
+      bgFilter: mode === 'prompt' ? 'blur(40px) saturate(1.3) brightness(.75)' : 'none',
+      nightDim: night ? 0.55 : 0,
+      events: evs.map((e) => ({ style: 'position:absolute;top:9px;bottom:9px;border-radius:5px;left:' + span(e[0]) + '%;width:calc(' + ((e[1] - e[0]) / 720 * 100) + '% - 3px);background:var(--cal-' + e[2] + ')' })),
+      nowPct: span(mins),
+      nextLabel: titles ? 'Design review' : 'Busy',
+      nextWhen: '11:00 · in ' + toNext + ' min',
+      taskLine: titles ? '4 tasks today · first: Reply to landlord about the lease (overdue)' : '4 tasks today · 1 overdue',
+      every: this.props.moveEvery ?? 6,
+      stateLabel: mode === 'idle' ? (titles ? 'idle, titles on' : 'idle, titles off') : (mode === 'prompt' ? 'password prompt' : 'night: clock only')
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hearth: panel popup and hover</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,200..700&amp;family=Noto+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{color:inherit}
+.walnut{--panel:oklch(0.25 0.018 35 / 0.97);--panel-fg:oklch(0.93 0.015 80);--panel-fg-2:oklch(0.76 0.02 70);--surface:oklch(0.24 0.028 50 / 0.98);--ink:oklch(0.16 0.02 45);--fg:oklch(0.94 0.022 85);--fg-2:oklch(0.83 0.028 80);--fg-3:oklch(0.73 0.03 75);--line:oklch(0.36 0.028 55);--track:oklch(0.30 0.028 52);--accent:oklch(0.73 0.13 45);--accent-ink:oklch(0.20 0.03 45);--accent-soft:oklch(0.73 0.13 45 / 0.16);--warn:oklch(0.76 0.12 18);--cal-work:oklch(0.66 0.06 215);--cal-home:oklch(0.72 0.075 145);--chip:oklch(0.31 0.028 52)}
+.paper{--panel:oklch(0.25 0.018 35 / 0.97);--panel-fg:oklch(0.93 0.015 80);--panel-fg-2:oklch(0.76 0.02 70);--surface:oklch(0.95 0.025 86 / 0.99);--ink:oklch(0.30 0.035 50);--fg:oklch(0.24 0.035 50);--fg-2:oklch(0.38 0.035 55);--fg-3:oklch(0.47 0.035 60);--line:oklch(0.86 0.03 75);--track:oklch(0.90 0.03 80);--accent:oklch(0.55 0.14 42);--accent-ink:oklch(0.97 0.015 85);--accent-soft:oklch(0.55 0.14 42 / 0.12);--warn:oklch(0.50 0.16 22);--cal-work:oklch(0.62 0.06 215);--cal-home:oklch(0.66 0.08 145);--chip:oklch(0.90 0.03 80)}
+.hg *{box-sizing:border-box}
+.hg button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.hg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.pop{animation:popin .28s cubic-bezier(.22,1,.36,1)}
+@keyframes popin{from{opacity:0;transform:translate(-50%,-8px)}to{opacity:1;transform:translate(-50%,0)}}
+.check{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--fg-3);display:flex;align-items:center;justify-content:center;flex:none;transition:background .15s,border-color .15s}
+.check svg{opacity:0;transform:scale(.6);transition:opacity .2s,transform .28s cubic-bezier(.22,1,.36,1)}
+.check:hover{border-color:var(--accent)}
+.row.done .check{background:var(--accent);border-color:var(--accent)}
+.row.done .check svg{opacity:1;transform:scale(1)}
+.row.done .ttl{color:var(--fg-3);text-decoration:line-through}
+.row.done{animation:leave .45s cubic-bezier(.64,0,.78,0) .5s forwards}
+@keyframes leave{to{opacity:0;transform:translateX(12px)}}
+.chipbtn{height:28px;padding:0 11px;border-radius:14px;border:1.5px solid var(--line);font-size:12.5px;color:var(--fg-2)}
+.chipbtn:hover{border-color:var(--accent);color:var(--accent)}
+.day{width:32px;height:32px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:13px}
+.day:hover{background:var(--chip)}
+</style>
+</helmet>
+<div class="hg {{themeClass}}" style="width:1440px;height:900px;position:relative;overflow:hidden;font-family:'Noto Sans',system-ui,sans-serif;color:var(--fg);background:oklch(0.30 0.05 45)">
+<div aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:linear-gradient(160deg,oklch(0.38 0.06 50),oklch(0.26 0.05 40))"></div>
+
+<div aria-hidden="true" style="position:absolute;left:40px;top:70px;right:100px;bottom:40px;border-radius:10px;background:oklch(0.21 0.008 260);box-shadow:0 20px 60px oklch(0.1 0.02 45 / 0.5);overflow:hidden">
+<div style="height:38px;background:oklch(0.25 0.008 260);display:flex;align-items:center;padding:0 14px;gap:8px"><span style="width:180px;height:10px;border-radius:5px;background:oklch(0.35 0.01 260)"></span></div>
+<div style="padding:28px;display:flex;flex-direction:column;gap:14px"><span style="width:60%;height:10px;border-radius:5px;background:oklch(0.30 0.01 260)"></span><span style="width:75%;height:10px;border-radius:5px;background:oklch(0.30 0.01 260)"></span><span style="width:50%;height:10px;border-radius:5px;background:oklch(0.30 0.01 260)"></span><span style="width:68%;height:10px;border-radius:5px;background:oklch(0.30 0.01 260)"></span></div>
+</div>
+
+<div style="position:absolute;left:0;right:0;top:0;height:34px;background:var(--panel);display:flex;align-items:center;justify-content:center;color:var(--panel-fg)">
+<button onClick="{{toggle}}" aria-expanded="{{open}}" aria-label="Clock: {{timeHM}}. Open agenda" style="height:28px;display:flex;align-items:center;gap:10px;padding:0 10px;border-radius:8px;background:{{clockBg}}">
+<span style="font-size:12.5px;color:var(--panel-fg-2)">Fri 27 Nov</span>
+<span class="num" style="font-size:16px;font-weight:500">{{timeHM}}</span>
+<span style="display:flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:11px;background:oklch(0.73 0.13 45 / 0.20);font-size:12.5px"><span aria-hidden="true" style="width:6px;height:6px;border-radius:50%;background:oklch(0.76 0.13 45)"></span>Design review <span class="num" style="color:var(--panel-fg-2)">{{toNext}}m</span></span>
+</button>
+</div>
+<div style="position:absolute;right:0;top:34px;bottom:0;width:56px;background:var(--panel)"></div>
+
+<sc-if value="{{showHover}}" hint-placeholder-val="{{false}}">
+<div role="tooltip" class="pop" style="position:absolute;left:50%;top:42px;transform:translateX(-50%);padding:12px 14px;border-radius:10px;background:var(--surface);border:1.5px solid var(--ink);box-shadow:0 10px 30px oklch(0.1 0.02 45 / 0.4);font-size:13.5px;line-height:1.5;min-width:280px">
+<div style="font-weight:600">Friday 27 November · Week 48</div>
+<div style="color:var(--fg-2)">Design review in {{toNext}} min · free until 11:00</div>
+<div style="color:var(--fg-2)">4 tasks today · <span style="color:var(--warn)">1 overdue</span></div>
+<div style="margin-top:4px;font-size:12px;color:var(--fg-3)">Click or Meta+A for the full agenda</div>
+</div>
+</sc-if>
+
+<sc-if value="{{open}}" hint-placeholder-val="{{true}}">
+<section aria-label="Thyme agenda" class="pop" style="position:absolute;left:50%;top:44px;transform:translateX(-50%);width:780px;padding:22px 24px 16px;border-radius:14px;background:var(--surface);border:1.5px solid var(--ink);box-shadow:0 2px 0 var(--ink),0 24px 60px oklch(0.1 0.03 45 / 0.5)">
+<div style="display:flex;align-items:center;justify-content:space-between">
+<div style="display:flex;align-items:baseline;gap:14px">
+<span class="num" style="font-size:40px;font-weight:300;line-height:1">{{timeHM}}</span>
+<span style="font-size:15px;font-weight:600">Friday 27 November</span>
+<span style="display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:12px;background:var(--chip);font-size:12.5px;color:var(--fg-2)"><span aria-hidden="true" style="width:7px;height:7px;border-radius:50%;background:var(--cal-home)"></span>Mum’s birthday</span>
+</div>
+<button aria-label="Settings" style="width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--fg-3)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg></button>
+</div>
+
+<div style="margin-top:16px;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:28px">
+<div style="position:relative;height:504px">
+<sc-for list="{{hours}}" as="hr" hint-placeholder-count="13">
+<div style="{{hr.style}}"><span class="num" style="width:40px;font-size:12px;color:var(--fg-3);transform:translateY(-8px)">{{hr.label}}</span><span style="flex:1;height:1px;background:var(--line)"></span></div>
+</sc-for>
+<sc-for list="{{events}}" as="ev" hint-placeholder-count="5">
+<div style="{{ev.style}}">
+<div style="font-size:13.5px;font-weight:600;color:oklch(0.18 0.02 45);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ev.title}}</div>
+<div class="num" style="font-size:12px;color:oklch(0.25 0.03 45)">{{ev.time}}</div>
+<sc-if value="{{ev.join}}" hint-placeholder-val="{{false}}"><button style="position:absolute;right:8px;top:8px;height:26px;padding:0 11px;border-radius:13px;background:oklch(0.20 0.03 45);color:oklch(0.94 0.02 85);font-size:12px;font-weight:600">Join</button></sc-if>
+</div>
+</sc-for>
+<div style="position:absolute;left:34px;right:0;top:{{nowY}}px;height:2px;margin-top:-1px;background:var(--accent)"></div>
+<div style="position:absolute;left:30px;top:{{nowY}}px;width:10px;height:10px;margin-top:-5px;border-radius:50%;background:var(--accent)"></div>
+</div>
+
+<div>
+<div style="display:flex;align-items:center;justify-content:space-between">
+<span style="font-size:14px;font-weight:600">November 2026</span>
+<span style="display:flex;gap:2px"><button aria-label="Previous month" style="width:28px;height:28px;border-radius:7px;color:var(--fg-3)">‹</button><button aria-label="Next month" style="width:28px;height:28px;border-radius:7px;color:var(--fg-3)">›</button></span>
+</div>
+<div aria-hidden="true" style="margin-top:6px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));font-size:11.5px;color:var(--fg-3);text-align:center"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
+<div style="margin-top:2px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));justify-items:center;row-gap:1px">
+<sc-for list="{{days}}" as="d" hint-placeholder-count="42">
+<button class="day num" aria-label="{{d.label}}" style="{{d.style}}">{{d.n}}<span style="{{d.dot}}"></span></button>
+</sc-for>
+</div>
+
+<div style="margin-top:14px;display:flex;align-items:baseline;justify-content:space-between">
+<h2 style="margin:0;font-size:14px;font-weight:600">Do next</h2>
+<span style="font-size:12px;color:var(--fg-3)">ranked · {{taskCount}} left</span>
+</div>
+<sc-for list="{{tasks}}" as="task" hint-placeholder-count="4">
+<div class="{{task.rowClass}}" style="padding:9px 0;border-top:1px solid var(--line)">
+<div style="display:flex;gap:10px;align-items:flex-start">
+<button class="check" onClick="{{task.complete}}" aria-label="Complete {{task.title}}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--accent-ink)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></button>
+<div style="flex:1;min-width:0">
+<div class="ttl" style="font-size:14px;line-height:1.35">{{task.title}}</div>
+<div style="font-size:12px;color:{{task.metaColor}}">{{task.meta}}</div>
+</div>
+<button onClick="{{task.snooze}}" aria-expanded="{{task.snoozing}}" aria-label="Snooze {{task.title}}" style="width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--fg-3)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 14a8 8 0 1 0 16 0 8 8 0 0 0-16 0zM12 10v4h3M9 2h6"></path></svg></button>
+</div>
+<sc-if value="{{task.snoozing}}" hint-placeholder-val="{{false}}">
+<div style="margin:8px 0 2px 32px;display:flex;gap:6px;flex-wrap:wrap"><button class="chipbtn" onClick="{{task.snoozeDone}}">Later today</button><button class="chipbtn" onClick="{{task.snoozeDone}}">Tomorrow</button><button class="chipbtn" onClick="{{task.snoozeDone}}">Next week</button></div>
+</sc-if>
+</div>
+</sc-for>
+</div>
+</div>
+<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line);display:flex;justify-content:space-between;font-size:12px;color:var(--fg-3)"><span>Updated 1 min ago · Todoist, Google (2 calendars)</span><span>Meta+A toggles this agenda</span></div>
+</section>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["walnut","paper"],"default":"walnut"},"view":{"editor":"enum","options":["popup","hover","closed"],"default":"popup"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  state = { t: 10 * 3600 + 42 * 60, done: {}, gone: {}, snooze: null, open: null };
+  componentDidMount() { this.timer = setInterval(() => this.setState({ t: this.state.t + 1 }), 1000); }
+  componentWillUnmount() { clearInterval(this.timer); }
+  complete(id) {
+    if (this.state.done[id]) return;
+    this.setState({ done: Object.assign({}, this.state.done, { [id]: true }) });
+    setTimeout(() => this.setState({ gone: Object.assign({}, this.state.gone, { [id]: true }) }), 1000);
+  }
+  renderVals() {
+    const t = this.state.t, pad = (n) => String(n).padStart(2, '0');
+    const mins = t / 60, h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60);
+    const view = this.props.view ?? 'popup';
+    const open = this.state.open === null ? view === 'popup' : this.state.open;
+    const H = 504, y = (a) => (a - 480) / 720 * H;
+    const hours = [];
+    for (let x = 8; x <= 20; x++) hours.push({ label: pad(x), style: 'position:absolute;left:0;right:0;top:' + y(x * 60) + 'px;display:flex;align-items:flex-start;gap:6px' });
+    const evs = [['Standup', 540, 570, 'work'], ['Design review', 660, 705, 'work', true], ['Lunch with Sam', 780, 840, 'home'], ['1:1 with Priya', 930, 990, 'work'], ['Climbing', 1110, 1200, 'home']];
+    const events = evs.map((e) => ({
+      title: e[0], join: !!e[4],
+      time: pad(Math.floor(e[1] / 60)) + ':' + pad(e[1] % 60) + ' – ' + pad(Math.floor(e[2] / 60)) + ':' + pad(e[2] % 60),
+      style: 'position:absolute;left:46px;right:4px;top:' + (y(e[1]) + 1) + 'px;height:' + (y(e[2]) - y(e[1]) - 2) + 'px;padding:5px 10px;border-radius:8px;border:1.5px solid var(--ink);background:var(--cal-' + e[3] + ');overflow:hidden' + (e[2] * 60 < t ? ';opacity:.5' : '')
+    }));
+    const days = [];
+    const start = [26, 27, 28, 29, 30, 31];
+    start.forEach((n) => days.push({ n: n, other: true }));
+    for (let n = 1; n <= 30; n++) days.push({ n: n });
+    for (let n = 1; days.length < 42; n++) days.push({ n: n, other: true });
+    const busy = { 3: 1, 5: 1, 11: 1, 12: 1, 18: 1, 24: 1, 27: 1, 28: 1 };
+    const dayList = days.map((d) => {
+      const today = !d.other && d.n === 27;
+      return {
+        n: d.n, label: (d.other ? '' : d.n + ' November') + (today ? ', today' : ''),
+        style: today ? 'background:var(--accent);color:var(--accent-ink);font-weight:600' : (d.other ? 'color:var(--fg-3);opacity:.6' : ''),
+        dot: (!d.other && busy[d.n] && !today) ? 'width:4px;height:4px;border-radius:50%;background:var(--accent);margin-top:1px' : 'width:4px;height:4px;margin-top:1px'
+      };
+    });
+    const all = [
+      { id: 'a', title: 'Reply to landlord about the lease', meta: 'Overdue by 2 days · P1', overdue: true },
+      { id: 'b', title: 'Review PR #214', meta: 'Today · 20 min · fits before 11:00' },
+      { id: 'c', title: 'Renew passport photos', meta: 'Today · P3' },
+      { id: 'd', title: 'Draft Q1 plan outline', meta: 'Tomorrow · 1 h' }
+    ];
+    const vis = all.filter((x) => !this.state.gone[x.id]);
+    return {
+      themeClass: (this.props.theme ?? 'walnut') === 'paper' ? 'paper' : 'walnut',
+      timeHM: pad(h) + ':' + pad(m), toNext: Math.max(0, Math.ceil(660 - mins)),
+      open: open, showHover: !open && view === 'hover',
+      clockBg: open ? 'oklch(0.93 0.015 80 / 0.12)' : 'transparent',
+      toggle: () => this.setState({ open: !open }),
+      hours: hours, events: events, nowY: y(mins), days: dayList,
+      taskCount: vis.length,
+      tasks: vis.map((x) => ({
+        title: x.title, meta: x.meta,
+        rowClass: this.state.done[x.id] ? 'row done' : 'row',
+        metaColor: x.overdue ? 'var(--warn)' : 'var(--fg-3)',
+        snoozing: this.state.snooze === x.id,
+        complete: () => this.complete(x.id),
+        snooze: () => this.setState({ snooze: this.state.snooze === x.id ? null : x.id }),
+        snoozeDone: () => { this.setState({ snooze: null }); this.complete(x.id); }
+      }))
+    };
+  }
+}
+</script>
+</body>
+</html>

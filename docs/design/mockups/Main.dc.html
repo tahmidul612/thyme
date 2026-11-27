@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tide: desktop and panel</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@200;300;400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{color:inherit}
+.dark{--w1:oklch(0.30 0.035 255);--w2:oklch(0.25 0.03 258);--w3:oklch(0.21 0.025 262);--w4:oklch(0.18 0.02 265);--sky1:oklch(0.36 0.04 250);--sky2:oklch(0.26 0.03 262);--panel:oklch(0.23 0.018 262 / 0.96);--panel-fg:oklch(0.92 0.01 250);--panel-fg-2:oklch(0.74 0.015 255);--surface:oklch(0.25 0.02 262 / 0.90);--track:oklch(0.30 0.02 262);--past:oklch(0.25 0.02 262 / 0.62);--fg:oklch(0.95 0.008 250);--fg-2:oklch(0.80 0.014 255);--fg-3:oklch(0.70 0.016 258);--line:oklch(0.36 0.02 260);--accent:oklch(0.82 0.085 210);--accent-ink:oklch(0.24 0.03 225);--accent-soft:oklch(0.82 0.085 210 / 0.16);--warn:oklch(0.80 0.11 60);--cal-work:oklch(0.66 0.075 255);--cal-home:oklch(0.70 0.08 165);--cal-ink:oklch(0.18 0.02 260);--chip:oklch(0.32 0.02 262)}
+.light{--w1:oklch(0.86 0.03 240);--w2:oklch(0.80 0.035 245);--w3:oklch(0.72 0.04 250);--w4:oklch(0.64 0.045 255);--sky1:oklch(0.95 0.02 230);--sky2:oklch(0.89 0.03 240);--panel:oklch(0.975 0.004 250 / 0.96);--panel-fg:oklch(0.24 0.02 260);--panel-fg-2:oklch(0.45 0.02 258);--surface:oklch(0.985 0.004 250 / 0.93);--track:oklch(0.93 0.008 250);--past:oklch(0.985 0.004 250 / 0.60);--fg:oklch(0.22 0.02 260);--fg-2:oklch(0.40 0.02 258);--fg-3:oklch(0.48 0.02 258);--line:oklch(0.89 0.008 255);--accent:oklch(0.50 0.11 232);--accent-ink:oklch(0.98 0.005 230);--accent-soft:oklch(0.50 0.11 232 / 0.10);--warn:oklch(0.50 0.14 45);--cal-work:oklch(0.80 0.06 250);--cal-home:oklch(0.84 0.07 165);--cal-ink:oklch(0.22 0.02 260);--chip:oklch(0.94 0.008 250)}
+.tg *{box-sizing:border-box}
+.tg button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.nowdot{animation:breathe 4s ease-in-out infinite}
+.still .nowdot{animation:none}
+@keyframes breathe{0%,100%{transform:translate(-50%,0) scale(1);opacity:1}50%{transform:translate(-50%,0) scale(1.35);opacity:.7}}
+.check{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--fg-3);display:flex;align-items:center;justify-content:center;flex:none;transition:background .15s cubic-bezier(.22,1,.36,1),border-color .15s}
+.check svg{opacity:0;transform:scale(.6);transition:opacity .2s cubic-bezier(.22,1,.36,1),transform .28s cubic-bezier(.22,1,.36,1)}
+.check:hover{border-color:var(--accent)}
+.check:focus-visible,.tg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row.done .check{background:var(--accent);border-color:var(--accent)}
+.row.done .check svg{opacity:1;transform:scale(1)}
+.row.done .ttl{color:var(--fg-3);text-decoration:line-through;text-decoration-color:var(--fg-3)}
+.row.done{animation:leave .45s cubic-bezier(.64,0,.78,0) .5s forwards}
+@keyframes leave{to{opacity:0;transform:translateX(12px)}}
+.snooze{opacity:0;transition:opacity .15s}
+.row:hover .snooze,.snooze:focus-visible{opacity:1}
+.join:hover{background:var(--accent);color:var(--accent-ink)}
+</style>
+</helmet>
+<div class="tg {{themeClass}} {{motionClass}}" style="width:1440px;height:900px;position:relative;overflow:hidden;font-family:'Geist',system-ui,sans-serif;color:var(--fg);background:var(--sky2)">
+
+<svg aria-hidden="true" width="1440" height="900" viewBox="0 0 1440 900" style="position:absolute;inset:0">
+<defs><linearGradient id="skyA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--sky1)"></stop><stop offset="1" style="stop-color:var(--sky2)"></stop></linearGradient></defs>
+<rect width="1440" height="900" fill="url(#skyA)"></rect>
+<path d="M0 520 C180 470 330 500 470 455 C640 400 780 470 940 430 C1110 388 1250 440 1440 400 L1440 900 L0 900 Z" style="fill:var(--w1)"></path>
+<path d="M0 610 C160 575 300 610 460 570 C650 525 800 600 980 560 C1150 522 1290 575 1440 545 L1440 900 L0 900 Z" style="fill:var(--w2)"></path>
+<path d="M0 700 C210 660 380 712 560 676 C760 636 930 700 1120 664 C1270 636 1360 664 1440 650 L1440 900 L0 900 Z" style="fill:var(--w3)"></path>
+<path d="M0 790 C240 760 420 800 640 772 C860 744 1060 792 1440 760 L1440 900 L0 900 Z" style="fill:var(--w4)"></path>
+</svg>
+
+<div style="position:absolute;left:0;right:0;top:0;height:36px;background:var(--panel);display:flex;align-items:center;justify-content:space-between;padding:0 10px;color:var(--panel-fg)">
+<div style="display:flex;align-items:center;gap:6px">
+<span aria-hidden="true" style="width:24px;height:24px;border-radius:6px;background:var(--accent-soft);display:flex;align-items:center;justify-content:center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12c3-4 6-4 9 0s6 4 9 0"></path></svg></span>
+<span aria-hidden="true" style="width:24px;height:24px;border-radius:6px;background:var(--chip)"></span>
+<span aria-hidden="true" style="width:24px;height:24px;border-radius:6px;background:var(--chip)"></span>
+<span aria-hidden="true" style="width:24px;height:24px;border-radius:6px;background:var(--chip)"></span>
+</div>
+<button aria-label="Clock: {{timeHM}}, next {{nextTitle}} in {{nextIn}}" style="position:absolute;left:50%;transform:translateX(-50%);height:28px;display:flex;align-items:center;gap:10px;padding:0 10px;border-radius:8px">
+<span style="font-size:12.5px;color:var(--panel-fg-2);letter-spacing:.02em">Thu 27 Nov</span>
+<span style="font-size:15px;font-weight:500;font-variant-numeric:tabular-nums;letter-spacing:.01em">{{timeHM}}</span>
+<span style="display:flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:11px;background:var(--accent-soft);font-size:12.5px;color:var(--panel-fg)"><span aria-hidden="true" style="width:6px;height:6px;border-radius:50%;background:var(--accent)"></span>{{nextTitle}} <span style="font-variant-numeric:tabular-nums;color:var(--panel-fg-2)">{{nextInShort}}</span></span>
+</button>
+<div aria-hidden="true" style="display:flex;align-items:center;gap:12px;color:var(--panel-fg-2)">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"></path></svg>
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9H4zM16 9a4 4 0 0 1 0 6"></path></svg>
+<svg width="18" height="16" viewBox="0 0 26 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="6" width="19" height="12" rx="3"></rect><path d="M24 10v4"></path></svg>
+</div>
+</div>
+
+<div style="position:absolute;right:0;top:36px;bottom:0;width:56px;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:16px 0 14px;color:var(--panel-fg)">
+<div aria-hidden="true" style="display:flex;flex-direction:column;align-items:center;gap:4px;opacity:.85"><span style="width:20px;height:2px;background:var(--panel-fg-2)"></span><span style="width:30px;height:2px;background:var(--panel-fg-2)"></span><span style="width:14px;height:2px;background:var(--panel-fg-2)"></span><span style="width:26px;height:2px;background:var(--panel-fg-2)"></span><span style="width:34px;height:2px;background:var(--panel-fg-2)"></span><span style="width:18px;height:2px;background:var(--panel-fg-2)"></span><span style="width:24px;height:2px;background:var(--panel-fg-2)"></span></div>
+<button aria-label="Thyme: {{timeHM}}, {{taskCount}} tasks, next {{nextTitle}} in {{nextIn}}" style="display:flex;flex-direction:column;align-items:center;gap:12px;padding:8px 0;border-radius:10px;width:48px">
+<span style="font-size:22px;font-weight:300;line-height:1.08;text-align:center;font-variant-numeric:tabular-nums">{{hh}}<br>{{mm}}</span>
+<span style="position:relative;width:8px;height:210px;border-radius:4px;background:var(--track)">
+<sc-for list="{{vevents}}" as="ve" hint-placeholder-count="5"><span style="{{ve.style}}"></span></sc-for>
+<span style="position:absolute;left:0;right:0;top:0;height:{{nowPct}}%;border-radius:4px 4px 0 0;background:var(--past)"></span>
+<span style="position:absolute;left:-7px;width:22px;height:2px;margin-top:-1px;border-radius:1px;top:{{nowPct}}%;background:var(--accent)"></span>
+</span>
+<span style="display:flex;align-items:center;gap:4px;font-size:13px;font-variant-numeric:tabular-nums">{{taskCount}}<sc-if value="{{hasOverdue}}" hint-placeholder-val="{{true}}"><span aria-label="overdue" style="width:6px;height:6px;border-radius:50%;background:var(--warn)"></span></sc-if></span>
+</button>
+<div aria-hidden="true" style="display:flex;flex-direction:column;align-items:flex-end;gap:10px;font-size:10.5px;line-height:1.25;color:var(--panel-fg-2);text-align:right;width:44px"><span>10.8%<br>4.5 GHz</span><span>0%<br>0 °C</span><span>39.7 GiB<br>63.5%</span></div>
+</div>
+
+<section aria-label="Thyme desktop widget" style="position:absolute;right:100px;top:88px;width:468px;padding:28px 28px 20px;border-radius:22px;background:var(--surface);box-shadow:0 18px 48px oklch(0.12 0.02 260 / 0.28)">
+
+<div style="display:flex;align-items:flex-end;justify-content:space-between">
+<div>
+<div style="font-size:92px;line-height:.9;font-weight:200;letter-spacing:-.02em;font-variant-numeric:tabular-nums">{{timeHM}}</div>
+<div style="margin-top:12px;font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--fg-2)">Thursday 27 November</div>
+</div>
+<div style="text-align:right;padding-bottom:4px">
+<div style="font-size:13px;color:var(--fg-3)">Free until</div>
+<div style="font-size:22px;font-weight:400;color:var(--accent);font-variant-numeric:tabular-nums">11:00</div>
+</div>
+</div>
+
+<div style="margin-top:18px;display:flex;align-items:center;gap:12px">
+<div style="flex:1;height:3px;border-radius:2px;background:var(--track);position:relative;overflow:hidden"><div style="position:absolute;left:0;top:0;bottom:0;width:{{dayPct}}%;background:var(--fg-2);border-radius:2px;transition:width 1s linear"></div></div>
+<span style="font-size:12.5px;color:var(--fg-3);font-variant-numeric:tabular-nums">{{dayLeft}} left</span>
+</div>
+
+<div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap">
+<span style="display:inline-flex;align-items:center;gap:7px;height:26px;padding:0 11px;border-radius:13px;background:var(--chip);font-size:13px;color:var(--fg-2)"><span aria-hidden="true" style="width:7px;height:7px;border-radius:2px;background:var(--cal-home)"></span>Mum’s birthday</span>
+</div>
+
+<div style="margin-top:20px">
+<div style="position:relative;height:76px;border-radius:14px;background:var(--track);overflow:hidden">
+<sc-for list="{{events}}" as="ev" hint-placeholder-count="5">
+<div title="{{ev.title}}" style="{{ev.style}}"></div>
+</sc-for>
+<div style="position:absolute;left:0;top:0;bottom:0;width:{{nowPct}}%;background:var(--past)"></div>
+<div style="position:absolute;top:0;bottom:0;left:{{nowPct}}%;width:2px;margin-left:-1px;background:var(--accent);transition:left 1s linear"></div>
+<div class="nowdot" style="position:absolute;top:6px;left:{{nowPct}}%;width:8px;height:8px;border-radius:50%;background:var(--accent);transform:translate(-50%,0)"></div>
+</div>
+<div aria-hidden="true" style="display:flex;justify-content:space-between;margin-top:6px;font-size:11.5px;color:var(--fg-3);font-variant-numeric:tabular-nums"><span>08</span><span>10</span><span>12</span><span>14</span><span>16</span><span>18</span><span>20</span></div>
+</div>
+
+<div style="margin-top:18px;display:flex;align-items:center;justify-content:space-between;gap:16px">
+<div style="min-width:0">
+<div style="font-size:12.5px;color:var(--fg-3);letter-spacing:.02em">Next · in {{nextIn}}</div>
+<div style="margin-top:3px;font-size:21px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{nextTitle}}</div>
+<div style="margin-top:2px;font-size:13.5px;color:var(--fg-2);font-variant-numeric:tabular-nums">11:00 – 11:45 · Work</div>
+</div>
+<button class="join" style="flex:none;display:flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-radius:20px;border:1.5px solid var(--accent);color:var(--accent);font-size:14px;font-weight:500;transition:background .15s,color .15s"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="12" height="12" rx="2"></rect><path d="M15 10l6-3v10l-6-3"></path></svg>Join</button>
+</div>
+
+<div style="margin-top:12px;display:flex;flex-direction:column;gap:4px">
+<sc-for list="{{later}}" as="l" hint-placeholder-count="3">
+<div style="display:flex;gap:14px;font-size:13.5px;color:var(--fg-2)"><span style="width:44px;font-variant-numeric:tabular-nums;color:var(--fg-3)">{{l.time}}</span><span>{{l.title}}</span></div>
+</sc-for>
+</div>
+
+<div style="margin-top:22px;display:flex;align-items:baseline;justify-content:space-between">
+<h2 style="margin:0;font-size:13px;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--fg-2)">Do next</h2>
+<span style="font-size:12.5px;color:var(--fg-3)">{{taskSummary}}</span>
+</div>
+<div style="margin-top:6px">
+<sc-for list="{{tasks}}" as="task" hint-placeholder-count="4">
+<div class="{{task.rowClass}}" style="display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-top:1px solid var(--line)">
+<button class="check" onClick="{{task.complete}}" aria-label="Complete {{task.title}}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--accent-ink)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></button>
+<div style="flex:1;min-width:0">
+<div class="ttl" style="font-size:15px;line-height:1.35">{{task.title}}</div>
+<div style="margin-top:2px;display:flex;align-items:center;gap:6px;font-size:12.5px;color:{{task.metaColor}}">
+<sc-if value="{{task.overdue}}" hint-placeholder-val="{{false}}"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></sc-if>
+<span>{{task.meta}}</span>
+<sc-if value="{{task.fits}}" hint-placeholder-val="{{false}}"><span style="margin-left:4px;padding:1px 7px;border-radius:9px;background:var(--accent-soft);color:var(--accent)">fits before 11:00</span></sc-if>
+</div>
+</div>
+<span style="flex:none;font-size:11.5px;font-weight:{{task.prioWeight}};color:{{task.prioColor}};padding-top:3px">{{task.prio}}</span>
+<button class="snooze" aria-label="Snooze {{task.title}}" style="flex:none;width:28px;height:28px;margin-top:-3px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--fg-3)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 14a8 8 0 1 0 16 0 8 8 0 0 0-16 0zM12 10v4h3M9 2h6"></path></svg></button>
+</div>
+</sc-for>
+</div>
+<button style="margin-top:4px;padding:8px 0;font-size:13px;color:var(--fg-3)">+3 more, folded by ranking</button>
+</section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"reduceMotion":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  state = { t: 10 * 3600 + 42 * 60, done: {}, gone: {} };
+  componentDidMount() { this.timer = setInterval(() => this.setState({ t: this.state.t + 1 }), 1000); }
+  componentWillUnmount() { clearInterval(this.timer); clearTimeout(this.leave); }
+  complete(id) {
+    if (this.state.done[id]) return;
+    this.setState({ done: Object.assign({}, this.state.done, { [id]: true }) });
+    setTimeout(() => this.setState({ gone: Object.assign({}, this.state.gone, { [id]: true }) }), 1000);
+  }
+  renderVals() {
+    const t = this.state.t, pad = (n) => String(n).padStart(2, '0');
+    const mins = t / 60, h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60);
+    const span = (a, b) => ((a - 480) / 720 * 100);
+    const evs = [
+      { title: 'Standup', a: 540, b: 570, cal: 'work' },
+      { title: 'Design review', a: 660, b: 705, cal: 'work' },
+      { title: 'Lunch with Sam', a: 780, b: 840, cal: 'home' },
+      { title: '1:1 with Priya', a: 930, b: 990, cal: 'work' },
+      { title: 'Climbing', a: 1110, b: 1200, cal: 'home' }
+    ];
+    const events = evs.map((e) => ({ title: e.title, style: 'position:absolute;top:14px;bottom:14px;border-radius:7px;left:' + span(e.a) + '%;width:calc(' + ((e.b - e.a) / 720 * 100) + '% - 3px);background:var(--cal-' + e.cal + ')' }));
+    const toNext = Math.max(0, Math.ceil(660 - mins));
+    const fmt = (x) => x >= 60 ? Math.floor(x / 60) + 'h ' + (x % 60) + 'm' : x + ' min';
+    const dayPct = Math.min(100, Math.max(0, (mins - 540) / 540 * 100));
+    const left = Math.max(0, Math.round(1080 - mins));
+    const all = [
+      { id: 'a', title: 'Reply to landlord about the lease', meta: 'Overdue by 2 days', overdue: true, prio: 'P1' },
+      { id: 'b', title: 'Review PR #214', meta: 'Today · 20 min', fits: true, prio: 'P2' },
+      { id: 'c', title: 'Renew passport photos', meta: 'Today', prio: 'P3' },
+      { id: 'd', title: 'Draft Q1 plan outline', meta: 'Tomorrow · 1 h', prio: 'P2' }
+    ];
+    const tasks = all.filter((x) => !this.state.gone[x.id]).map((x) => ({
+      title: x.title, meta: x.meta, overdue: !!x.overdue, fits: !!x.fits, prio: x.prio,
+      rowClass: this.state.done[x.id] ? 'row done' : 'row',
+      metaColor: x.overdue ? 'var(--warn)' : 'var(--fg-3)',
+      prioWeight: x.prio === 'P1' ? 600 : 400,
+      prioColor: x.prio === 'P1' ? 'var(--warn)' : 'var(--fg-3)',
+      complete: () => this.complete(x.id)
+    }));
+    const doneCount = Object.keys(this.state.done).length;
+    return {
+      themeClass: (this.props.theme ?? 'dark') === 'light' ? 'light' : 'dark',
+      motionClass: (this.props.reduceMotion ?? false) ? 'still' : '',
+      timeHM: pad(h) + ':' + pad(m), hh: pad(h), mm: pad(m),
+      vevents: evs.map((e) => ({ style: 'position:absolute;left:0;right:0;border-radius:2px;top:' + span(e.a) + '%;height:calc(' + ((e.b - e.a) / 720 * 100) + '% - 2px);background:var(--cal-' + e.cal + ')' })),
+      nowRailPx: span(mins) / 100 * 210,
+      taskCount: tasks.length, hasOverdue: tasks.some((x) => x.overdue),
+      nextTitle: 'Design review', nextIn: fmt(toNext), nextInShort: toNext + 'm',
+      nowPct: span(mins), dayPct: dayPct, dayLeft: fmt(left),
+      events: events,
+      later: [{ time: '13:00', title: 'Lunch with Sam' }, { time: '15:30', title: '1:1 with Priya' }, { time: '18:30', title: 'Climbing' }],
+      tasks: tasks,
+      taskSummary: (doneCount ? doneCount + ' done · ' : '') + tasks.length + ' left · ' + (tasks.some((x) => x.overdue) ? '1 overdue' : 'none overdue')
+    };
+  }
+}
+</script>
+
+
+
+</body>
+</html>
