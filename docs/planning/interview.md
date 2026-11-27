@@ -55,6 +55,7 @@ Interview held on 2026-11-27. Each row records the question, the user's answer a
 | Question | Answer | Rationale |
 | --- | --- | --- |
 | Clock style | Several faces: digital by default, with analog-with-ring and typographic faces later | |
+| Theming | Modular themes: a token file (colour, type, radius, spacing, motion) plus four swappable QML slots with fixed interfaces (`ClockFace`, `Timeline`, `TaskRow`, `LockCluster`), mix-and-match, fallback to the default theme's slots. The lock screen loads only bundled themes' QML; third-party themes may change it through tokens (data) only. M1 ships one theme; the others (Tide, Instrument, StandBy) land in M3 | User asked to offer every direction as a theme option, built modularly |
 | Typography | We suggest the best fonts (a bundled OFL display face for the clock, plus a UI face). The user can pick any font, use the system defaults, or mix the two | Chosen in Phase 4 |
 | Colour | Follow the Plasma colour scheme and accent, with an optional curated palette | User runs a Nord theme |
 | Light/dark | Follows the colour scheme | |
