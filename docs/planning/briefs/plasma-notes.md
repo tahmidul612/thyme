@@ -37,7 +37,7 @@ Use the Qt 6 tools in `/usr/lib/qt6/bin/`: `/usr/bin/qml` on this machine is Qt 
 ## Verification done
 
 - **Tests:** `plasma/tests/run.sh` is green.
-  - Lock suite 36/36, plasmoid suite 26/26.
+  - Lock suite 37/37, plasmoid suite 27/27.
   - `qmllint` is strict: any warning fails except the named allowlist in `plasma/tests/lint.py` (Plasma's `i18n`, the singleton note, dynamic Loader-item and `Qt.application.screens` lookups).
   - The invariant check passes, and its self-test catches 18 violation classes.
   - Lock tests: the Loader fallback with a broken `Agenda.qml` (only the root clock shows); no daemon keeps the fallback; every state renders in both roles with any QML warning failing the test; `titles: false` hides titles **even when the snapshot still contains them**; hostile payloads render literally; invalid JSON is rejected and the last good snapshot is kept; drift never repeats the last three offsets; Today and Ahead swap with the period; glide and fade drift land on the offset with content visible; a `uiVisible` ancestor drives the prompt fade to 0 and back.
@@ -79,6 +79,13 @@ Use the Qt 6 tools in `/usr/lib/qt6/bin/`: `/usr/bin/qml` on this machine is Qt 
   - per-timeline-item Join.
 
   Join shows only on `next` within 10 min. There's no Meta+A hint, because a plasmoid can't set its own default shortcut.
+
+## Driver decisions applied after review
+
+- Join shows on any event with `joinable` (per timeline item, or `next.joinable`), from 10 min before its start until it ends.
+- `morning.top3` items are `{title, detail}`, and the detail is the sub-line. Bare strings still render, and with `titles: false` the detail is hidden.
+- `needs_signin` shows "Run `thyme account add <provider>` to sign in again" (no method until M2).
+- No weekly-review card unless data is present, and no move-all-overdue button in v0.1.
 
 ## Things to know
 

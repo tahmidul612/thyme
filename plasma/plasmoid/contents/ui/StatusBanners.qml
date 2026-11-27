@@ -30,7 +30,9 @@ Column {
               : (banners.sync && banners.sync.state === "secrets_locked"
                  ? i18n("Unlock the keyring so Thyme can sync.")
                  : i18n("An account needs you to sign in again."))
-        detail: i18n("Run `thyme status` for details. Completing tasks may be paused.")
+        detail: banners.sync && banners.sync.state === "needs_signin"
+                ? i18n("Run `thyme account add <provider>` to sign in again.")
+                : i18n("Run `thyme status` for details. Completing tasks may be paused.")
     }
 
     Banner {
