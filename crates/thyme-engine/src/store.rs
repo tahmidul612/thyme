@@ -89,7 +89,14 @@ impl Store {
     /// SQLite failures.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
         if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+            use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+            // 0700: the WAL and SHM side files follow the umask, so the
+            // directory is what keeps task titles private.
+            let _ = std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(dir);
+            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
         }
         let conn = Connection::open(path)?;
         {
@@ -346,6 +353,20 @@ mod tests {
         e.done = false;
         s.log_routine(&e).unwrap();
         assert!(s.routine_log_since(date(2026, 11, 1)).unwrap()[0].done);
+    }
+
+    #[test]
+    fn cache_directory_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("thyme/c.sqlite");
+        Store::open(&p).unwrap();
+        let mode = std::fs::metadata(p.parent().unwrap())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o700);
     }
 
     #[test]
