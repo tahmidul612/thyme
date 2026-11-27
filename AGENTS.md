@@ -35,7 +35,7 @@
 - **Lock-screen failures degrade to the fallback.** The root QML imports only `QtQuick` and `org.kde.plasma.plasmoid` and draws the gradient and clock; a broken root crashes the greeter. Everything else loads behind a `Loader`, so any error shows a blank or stale view.
 - **The lock screen reads one sanitized, read-only snapshot** over D-Bus and makes no network calls. The daemon does all filtering, privacy exclusions and length caps. The QML renders text as `Text.PlainText`, because event titles come from untrusted senders.
 - **Lock-screen control verbs change only what is displayed** (on, off, night mode, schedule). The state reaches the greeter as a field of the snapshot; the greeter registers no D-Bus object.
-- **Secrets live in the Secret Service keyring.** When it is missing, they go to an encrypted file, never plaintext.
+- **Secrets live in the Secret Service keyring.** When it is missing, they go to an encrypted file, never plaintext. *v0.1 exception:* the encrypted-file fallback is a stub that refuses to store (clear error) until an unlock step with a user passphrase exists (M1b); a machine-derived key would be plaintext in disguise. See `docs/planning/briefs/engine-notes.md`.
 - **A rotated refresh token is persisted atomically before it is used.** Todoist revokes every token on a replay after 60 s.
 
 ## Git
