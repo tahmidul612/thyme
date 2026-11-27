@@ -34,7 +34,12 @@ Item {
             return false
         snapshot = parsed
         lastOkMs = Date.now()
+        // The daemon's clock and zone are the reference (contract: now_epoch,
+        // utc_offset_min); without them, fall back to the system clock.
+        skewMs = typeof parsed.now_epoch === "number" ? parsed.now_epoch * 1000 - lastOkMs : 0
+        offsetMin = typeof parsed.utc_offset_min === "number" ? parsed.utc_offset_min : NaN
         ready = true
+        tick()
         return true
     }
 
@@ -78,14 +83,26 @@ Item {
 
     // ── Clock (local; the snapshot's `now` goes stale between pulls) ─────
     property string clock: Qt.formatTime(new Date(), "HH:mm")
+    // Minutes since local midnight in the daemon's zone.
     property int nowMin: 0
     property double epochS: Date.now() / 1000
 
+    property double skewMs: 0
+    property real offsetMin: NaN
+
     function tick() {
-        const d = new Date()
-        clock = Qt.formatTime(d, "HH:mm")
-        nowMin = d.getHours() * 60 + d.getMinutes()
-        epochS = d.getTime() / 1000
+        const t = Date.now() + skewMs
+        let min
+        if (isNaN(offsetMin)) {
+            const d = new Date(t)
+            min = d.getHours() * 60 + d.getMinutes()
+        } else {
+            const wall = Math.floor(t / 60000) + offsetMin
+            min = ((wall % 1440) + 1440) % 1440
+        }
+        nowMin = min
+        clock = String(Math.floor(min / 60)).padStart(2, "0") + ":" + String(min % 60).padStart(2, "0")
+        epochS = t / 1000
     }
 
     Timer {

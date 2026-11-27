@@ -41,6 +41,11 @@ mutate "XHR file read"         Agenda.qml         's/^(\s*)function fetch\(\) \{
 mutate "Loader of other file"  lock/LockView.qml  's/^(\s*)property real dx: 0/\1Loader { source: "\/tmp\/x.qml" }\n\1property real dx: 0/'
 mutate "network url"           lock/Theme.qml     's#"\.\./\.\./fonts/BricolageGrotesque\.ttf"#"https://example.invalid/f.ttf"#'
 mutate "dbus Properties"       Agenda.qml         's/^(\s*)DBus\.SignalWatcher \{/\1DBus.Properties { }\n\1DBus.SignalWatcher {/'
+mutate "new Window"            lock/LockView.qml  's/^(\s*)property real dx: 0/\1Window { visible: true }\n\1property real dx: 0/'
+mutate "dynamic Qt member"     Agenda.qml         's/^(\s*)function fetch\(\) \{/\1function fetch() { Qt["qu" + "it"]()/'
+mutate "numeric textFormat"    lock/QuietView.qml 's/^(\s*)PlainText \{/\1PlainText { textFormat: 2/'
+mutate "unpinned PlainText"    lock/PlainText.qml '/onTextFormatChanged/d'
+mutate "Popup"                 lock/LockView.qml  's/^(\s*)property real dx: 0/\1Popup { }\n\1property real dx: 0/'
 mutate "SystemBus"             Agenda.qml         's/DBus\.SessionBus\.asyncCall/DBus.SystemBus.asyncCall/'
 
 rm -rf "$work/pkg"; cp -r "$root/plasma/lockscreen" "$work/pkg"; : > "$work/pkg/contents/ui/libplugin.so"

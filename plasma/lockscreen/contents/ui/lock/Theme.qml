@@ -84,10 +84,47 @@ QtObject {
         return /^#[0-9a-fA-F]{6}$/.test(String(c)) ? String(c) : fallback
     }
 
-    // "HH:MM" → minutes after midnight, or -1.
+    // "HH:MM" → minutes after midnight, or -1. "24:00" (an end at the day's
+    // midnight or later) is 1440.
     function toMin(hhmm) {
         const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm))
-        return m ? Number(m[1]) * 60 + Number(m[2]) : -1
+        if (!m)
+            return -1
+        const v = Number(m[1]) * 60 + Number(m[2])
+        return v <= 1440 ? v : -1
+    }
+
+    // Minutes until the next event, from the daemon's `in_min` (correct across
+    // midnight) less the time since the snapshot's `now`.
+    function minutesUntilNext(snap, nowMin) {
+        const n = snap ? snap.next : null
+        if (!n)
+            return NaN
+        const at = toMin(snap.now)
+        if (typeof n.in_min === "number" && at >= 0) {
+            // Signed, the short way round midnight (23:50 → 00:05 is +15).
+            let since = nowMin - at
+            if (since > 720)
+                since -= 1440
+            else if (since < -720)
+                since += 1440
+            return n.in_min - since
+        }
+        if (typeof n.in_min === "number")
+            return n.in_min
+        const s = toMin(n.start)
+        return s < 0 ? NaN : s - nowMin
+    }
+
+    // "Tomorrow 09:00 – 10:00", "22:00 – 24:00", "22:00 – Tomorrow".
+    function span(item) {
+        if (!item)
+            return ""
+        const start = (item.day_label ? str(item.day_label) + " " : "") + str(item.start)
+        if (!item.end)
+            return start
+        const end = item.end_day_label ? str(item.end_day_label) + (item.end !== "24:00" ? " " + str(item.end) : "") : str(item.end)
+        return start + " – " + end
     }
 
     // Arrays reaching a delegate's modelData arrive as QVariantList, not a JS

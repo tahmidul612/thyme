@@ -4,6 +4,8 @@ import QtQuick
 
 Text {
     textFormat: Text.PlainText
+    // Pinned: any attempt to change the format is undone.
+    onTextFormatChanged: if (textFormat !== Text.PlainText) textFormat = Text.PlainText
     color: Theme.fg
     elide: Text.ElideRight
     maximumLineCount: 3

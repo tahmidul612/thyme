@@ -12,7 +12,12 @@ Item {
     property int endMin: 24 * 60
     readonly property int blockX: 236
 
-    readonly property var routineItems: Theme.list(snapshot.routine ? snapshot.routine.items : [], 16)
+    readonly property var allRoutine: Theme.list(snapshot.routine ? snapshot.routine.items : [], 16)
+    // Missed occurrences carried over from an earlier day (`day_label` set) are
+    // not on today's hour rule; they get their own rows above it.
+    readonly property var carried: allRoutine.filter(r => !!r.day_label).slice(0, 3)
+    readonly property var routineItems: allRoutine.filter(r => !r.day_label)
+    readonly property real carriedHeight: carried.length ? carried.length * 22 + 10 : 0
     readonly property var timeline: Theme.list(snapshot.timeline, 12)
 
     // Start at 08:00, or earlier (on an even hour) when something starts before.
@@ -27,7 +32,7 @@ Item {
 
     function yAt(min) {
         const m = Math.max(startMin, Math.min(endMin, min))
-        return (m - startMin) / (endMin - startMin) * height
+        return carriedHeight + (m - startMin) / (endMin - startMin) * (height - carriedHeight)
     }
 
     // Routine steps grouped by time, so steps at the same minute share a row.
@@ -46,7 +51,7 @@ Item {
         return rows
     }
 
-    readonly property int minBlockMin: Math.ceil(20 / Math.max(1, height) * (endMin - startMin))
+    readonly property int minBlockMin: Math.ceil(20 / Math.max(1, height - carriedHeight) * (endMin - startMin))
 
     // Blocks with a greedy two-column split when they overlap.
     readonly property var blocks: {
@@ -90,7 +95,39 @@ Item {
         }
     }
 
-    Rectangle { x: 40; width: 2; height: lane.height; color: Theme.line }
+    Rectangle { x: 40; y: lane.carriedHeight; width: 2; height: lane.height - lane.carriedHeight; color: Theme.line }
+
+    Repeater {
+        model: lane.carried
+        delegate: Row {
+            id: carriedRow
+            required property var modelData
+            required property int index
+            x: 34
+            y: index * 22
+            height: 18
+            spacing: 7
+            Marker {
+                anchors.verticalCenter: parent.verticalCenter
+                state_: "missed"
+            }
+            PlainText {
+                id: carriedTitle
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, lane.width - 34 - 21 - carriedWhen.implicitWidth)
+                text: Theme.title(lane.snapshot, carriedRow.modelData.title, "routine")
+                font.pixelSize: 15
+                color: Theme.warn
+            }
+            PlainText {
+                id: carriedWhen
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("%1 %2 · missed").arg(Theme.str(carriedRow.modelData.day_label)).arg(Theme.str(carriedRow.modelData.time)).replace("  ", " ")
+                font.pixelSize: 15
+                color: Theme.fg3
+            }
+        }
+    }
 
     Repeater {
         model: lane.routineRows

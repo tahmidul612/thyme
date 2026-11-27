@@ -61,13 +61,14 @@ PlasmoidItem {
         wantAhead: root.onDesktop
     }
 
-    // The clock ticks locally; countdowns derive from it, not from `now` in the payload.
+    // The clock ticks locally on the daemon's clock and zone (Util.daemonNow).
     Timer {
         interval: 1000
         running: true
         repeat: true
+        triggeredOnStart: true
         onTriggered: {
-            const d = new Date()
+            const d = Util.daemonNow(client.day, client.skewMs)
             if (d.getMinutes() !== root.now.getMinutes() || d.getHours() !== root.now.getHours())
                 root.now = d
         }

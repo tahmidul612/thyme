@@ -37,7 +37,7 @@ Use the Qt 6 tools in `/usr/lib/qt6/bin/`: `/usr/bin/qml` on this machine is Qt 
 ## Verification done
 
 - **Tests:** `plasma/tests/run.sh` is green.
-  - Lock suite 37/37, plasmoid suite 27/27.
+  - Lock suite 41/41, plasmoid suite 33/33.
   - `qmllint` is strict: any warning fails except the named allowlist in `plasma/tests/lint.py` (Plasma's `i18n`, the singleton note, dynamic Loader-item and `Qt.application.screens` lookups).
   - The invariant check passes, and its self-test catches 18 violation classes.
   - Lock tests: the Loader fallback with a broken `Agenda.qml` (only the root clock shows); no daemon keeps the fallback; every state renders in both roles with any QML warning failing the test; `titles: false` hides titles **even when the snapshot still contains them**; hostile payloads render literally; invalid JSON is rejected and the last good snapshot is kept; drift never repeats the last three offsets; Today and Ahead swap with the period; glide and fade drift land on the offset with content visible; a `uiVisible` ancestor drives the prompt fade to 0 and back.
@@ -86,6 +86,14 @@ Use the Qt 6 tools in `/usr/lib/qt6/bin/`: `/usr/bin/qml` on this machine is Qt 
 - `morning.top3` items are `{title, detail}`, and the detail is the sub-line. Bare strings still render, and with `titles: false` the detail is hidden.
 - `needs_signin` shows "Run `thyme account add <provider>` to sign in again" (no method until M2).
 - No weekly-review card unless data is present, and no move-all-overdue button in v0.1.
+
+## Pass-1 review fixes (plasma-owned)
+
+- **H1:** routine items with `day_label` (missed and carried over from an earlier day) render above the lock lane's hour rule as "Water the plants  Wed 18:00 · missed". They are not placed at their old time, and they stay off the plasmoid's vertical rail.
+- **H4:** countdowns use the daemon's `in_min` less the signed minutes since the payload's `now`, so they are right across midnight. A next event with `day_label` is never "now": it shows "Tomorrow 18:30 – 20:00" and "in 20 h 56" (lock), or "Tomorrow 18:30" (desktop, tooltip), and the panel pill doesn't treat it as due.
+- **H5:** `Util.minutes` and `Theme.toMin` accept "24:00" as 1440, so blocks draw to the end of the day; `end_day_label` shows as "22:00 – Tomorrow".
+- **L2:** `check-lockscreen.sh` also bans `Window {`, `ApplicationWindow`, `Popup`, `Dialog`, `Drawer`, `Menu`, `Qt[…]`, and any `textFormat` other than the PlainText pin. `PlainText.qml` re-asserts `Text.PlainText` in `onTextFormatChanged`. The self-test covers each case.
+- **L6:** "now" comes from the daemon's clock and zone: the skew `now_epoch` − system clock, applied together with `utc_offset_min`. Without those fields it falls back to the system clock. The plasmoid builds a Date whose local fields read the daemon's wall time (`Util.daemonNow`).
 
 ## Things to know
 

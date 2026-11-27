@@ -187,6 +187,85 @@ TestCase {
         compare(findAll(over, "join").filter(j => j.visible).length, 0)
     }
 
+    function textsOf(item, out) {
+        out = out || []
+        if (!item || item.visible === false)
+            return out
+        if (typeof item.text === "string" && item.text.length)
+            out.push(item.text)
+        for (let i = 0; i < item.children.length; ++i)
+            textsOf(item.children[i], out)
+        return out
+    }
+
+    // Pass-1 H5: "24:00" is the end of the day.
+    function test_util_minutes_accepts_24_00() {
+        compare(Util.minutes("24:00"), 1440)
+        verify(isNaN(Util.minutes("24:01")))
+        verify(isNaN(Util.minutes("25:00")))
+    }
+
+    // Pass-1 H4: the countdown comes from in_min, correct across midnight.
+    function test_next_in_across_midnight() {
+        const payload = { now: "23:50" }
+        compare(Util.nextIn({ start: "00:10", in_min: 20 }, payload, new Date(2026, 10, 28, 0, 5)), 5)
+        compare(Util.nextIn({ start: "09:00", in_min: 550, day_label: "Tomorrow" }, payload, new Date(2026, 10, 27, 23, 55)), 545)
+        compare(Util.nextIn({ start: "14:00" }, null, new Date(2026, 10, 27, 13, 42)), 18)
+    }
+
+    // Pass-1 L6: now follows the daemon's zone, not the system's.
+    function test_daemon_now_uses_daemon_zone() {
+        const epoch = Math.floor(Date.now() / 1000)
+        const d = Util.daemonNow({ now_epoch: epoch, utc_offset_min: 345 }, 0)
+        const wall = ((Math.floor(epoch / 60) + 345) % 1440 + 1440) % 1440
+        verify(Math.abs(d.getHours() * 60 + d.getMinutes() - wall) <= 1, "daemon wall clock")
+        const sys = Util.daemonNow(null, 0)
+        verify(Math.abs(sys.getTime() - Date.now()) < 2000, "falls back to the system clock")
+        const skewed = Util.daemonNow({ utc_offset_min: -new Date().getTimezoneOffset() }, 3600 * 1000)
+        verify(Math.abs(skewed.getTime() - Date.now() - 3600 * 1000) < 2000, "applies the daemon's clock skew")
+    }
+
+    // Pass-1 H4: a next event on another day shows its day, never "now".
+    function test_next_tomorrow_is_not_now() {
+        const d = clone(dayFixture)
+        d.now = "21:34"
+        d.next = { event_id: "e9", title: "Climbing session", start: "18:30", end: "20:00", in_min: 1256,
+                   joinable: false, day_label: "Tomorrow", end_day_label: null }
+        const late = new Date(2026, 10, 27, 21, 34)
+        const desk = make(deskC, { tokens: tokensFor("walnut"), day: d, ahead: clone(aheadFixture), now: late })
+        const shown = textsOf(desk)
+        verify(shown.indexOf("Tomorrow 18:30") >= 0, shown.join("|"))
+        verify(shown.indexOf("now") < 0, "not now")
+        const tip = make(tipC, { tokens: tokensFor("walnut"), day: clone(d), now: late })
+        verify(textsOf(tip).join("|").indexOf("Climbing session Tomorrow 18:30") >= 0)
+        const h = make(hC, { tokens: tokensFor("walnut"), day: clone(d), now: late })
+        compare(h.eventDue, false)
+        compare(h.progress, -1)
+    }
+
+    // Pass-1 H5: a block ending at "24:00" draws to the end of the day.
+    function test_block_to_midnight() {
+        const d = clone(dayFixture)
+        d.timeline = [{ id: "late", kind: "event", title: "Late film", start: "22:00", end: "24:00",
+                        color: "#669ca9", past: false, joinable: false, end_day_label: null }]
+        const p = make(popupC, { tokens: tokensFor("walnut"), day: d, now: lunchSoon })
+        const blocks = findAll(p, "timelineBlock")
+        compare(blocks.length, 1)
+        const tl = blocks[0].parent
+        const perHour = tl.height / (tl.endHour - tl.startHour)
+        compare(tl.endHour, 24)
+        verify(Math.abs(blocks[0].height - 2 * perHour) <= 3, "two hours tall: " + blocks[0].height + " vs " + 2 * perHour)
+    }
+
+    // Pass-1 H1: carried-over routine items stay off today's rail.
+    function test_carried_routine_off_the_rail() {
+        const d = clone(dayFixture)
+        const before = make(vC, { tokens: tokensFor("walnut"), day: clone(d), now: lunchSoon }).segments.length
+        d.routine.items.unshift({ id: "rx", title: "Water the plants", time: "18:00", state: "missed", day_label: "Wed" })
+        const after = make(vC, { tokens: tokensFor("walnut"), day: d, now: lunchSoon }).segments.length
+        compare(after, before)
+    }
+
     function test_short_back_to_back_blocks_do_not_overlap() {
         const d = clone(dayFixture)
         d.timeline = [

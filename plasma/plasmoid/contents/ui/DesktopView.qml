@@ -16,7 +16,7 @@ Card {
     property bool running: true
 
     readonly property var next: day ? day.next : null
-    readonly property int inMin: next ? Util.minutesUntil(next.start, now) : NaN
+    readonly property int inMin: Util.nextIn(next, day, now)
     readonly property var routine: day && day.routine ? day.routine : null
     readonly property var days: ahead && ahead.days ? ahead.days.slice(0, 3) : []
     readonly property bool lightAhead: days.some(d => d.load_pct < 40)
@@ -80,7 +80,9 @@ Card {
                 }
                 Num {
                     tokens: desk.tokens
-                    text: isNaN(desk.inMin) ? "" : (desk.inMin > 0 ? i18n("in %1 min", desk.inMin) : i18n("now"))
+                    // A next event on another day shows its day and time, never "now".
+                    text: desk.next && desk.next.day_label ? Util.nextWhen(desk.next)
+                          : (isNaN(desk.inMin) ? "" : (desk.inMin > 0 ? i18n("in %1 min", desk.inMin) : i18n("now")))
                     size: 13.5
                     color: desk.tokens.accent
                 }
