@@ -21,7 +21,7 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
 | `CatchUp()` | `→ u` | Moves missed routine occurrences to their next occurrence; returns how many moved |
 | `Join(s event_id)` | `→ b` | The daemon opens the meeting link with the account-aware handler; clients never see the URL |
 | `Refresh()` | `→ ()` | Requests an immediate sync |
-| `Changed(u generation)` | signal | Emitted after any change to the views |
+| `Changed(u generation)` | signal | Emitted after any change to the views: new data, an action, or a rollover (the next event or a routine item changes, the lock state changes, the day changes). **Not** emitted per minute; clients compute countdowns locally from `now` |
 
 ### `DayView`
 
@@ -39,9 +39,14 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
   "ranked": [{"task_id": "t1", "rank": 1, "title": "Call a friend", "reason": "Quick 15 min, do it before lunch",
               "meta": "due Wed", "overdue": true, "priority": 4, "duration_min": 15}],
   "folded": 4,
-  "drift_alerts": [{"title": "Morning stretch", "late": "5 h 42"}]
+  "drift_alerts": [{"title": "Morning stretch", "late": "5 h 42"}],
+  "month": {"year": 2026, "month": 11, "busy": ["2026-11-27", "2026-11-28"]}
 }
 ```
+
+- `priority` is the user-facing Todoist number: 1 is most urgent, 4 is none (the API's 4 maps to 1).
+- `month.busy` lists the days of the current month with any event or task, for the popup's mini-month dots.
+- Optional values (`next`, `free_until`, `sync.message`, `duration_min`, `someday_pick`, …) are `null`, never omitted.
 
 ### `AheadView`
 
@@ -79,6 +84,7 @@ The daemon fills these from `DayView` and `AheadView` **after** sanitising:
   "timeline": [{"kind": "event|task|suggested|busy", "title": "Lunch", "start": "14:00", "end": "15:00", "color": "#87b188"}],
   "routine": {"done": 3, "total": 9, "missed": 1, "items": [{"title": "Breakfast", "time": "08:00", "state": "done"}]},
   "ranked": [{"rank": 1, "title": "Call a friend", "reason": "Quick 15 min, do it before lunch", "warn": true}],
+  "folded": 4,
   "drift_alert": "Morning stretch not checked · 5 h 42 late",
   "ahead": {"range_label": "Sat 28 – Mon 30", "summary": "…", "days": [{"label": "Tomorrow", "short": "Sat 28", "load_pct": 60,
              "load_label": "3 chores", "items": [{"time": "10:00", "title": "Fridge clean-out", "kind": "task"}], "routine_summary": "…"}]},
