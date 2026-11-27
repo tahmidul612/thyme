@@ -36,7 +36,7 @@ Verified on 2026-11-27 against the installed packages (kscreenlocker, plasma-wor
   - Not unlock paths: QML `Qt.quit()` is gated on `m_authenticators->isUnlocked()` (`greeterapp.cpp:316-326`), and SIGTERM exits with code 1.
 - **PARTLY: start failure.** Only a process that fails to start unlocks.
   - If the lock-screen QML fails to load, the greeter falls back to `qrc:/fallbacktheme/LockScreen.qml` and stays locked. If the fallback fails too, it calls `std::terminate()`, which counts as a crash (`greeterapp.cpp:363-384`).
-- **UNVERIFIED: a broken wallpaper crashes the greeter.** `loadWallpaperPlugin` never checks the component for errors. On a QML error, `beginCreate()` returns null and `obj->setParent()` dereferences it. That would crash the greeter into the restart path and the emergency window, not unlock it. DrKonqi is disabled (`main.cpp:76`).
+- **CONFIRMED (spike): a broken wallpaper root crashes the greeter.** `loadWallpaperPlugin` never checks the component for errors. On a QML error, `beginCreate()` returns null and `obj->setParent()` dereferences it. In the spike the greeter segfaulted (exit 139, top frame `QObject::setParent`). In a real lock this goes down the restart path and then the emergency window, so it stays locked but breaks the lock screen. DrKonqi is disabled (`main.cpp:76`).
 - **PARTLY: input.**
   - **Clicks:** `LockScreenUi`'s full-size `MouseArea` (`lockScreenRoot`) accepts presses above the wallpaper, so the wallpaper gets no clicks.
   - **Keys:** key handlers set `event.accepted = false`, so keys propagate. The wallpaper receives keys only if it takes focus, and taking focus would steal them from the password field.
@@ -63,11 +63,20 @@ Verified on 2026-11-27 against the installed packages (kscreenlocker, plasma-wor
   - No CVE involves wallpaper plugins.
 - **Do not use `kde_lockscreen_overlay_v1`.** It lets surfaces sit above the lock and take input ([protocol](https://invent.kde.org/libraries/plasma-wayland-protocols/-/blob/master/src/protocols/kde-lockscreen-overlay-v1.xml)). KWin implements it (`lockscreen_overlay_v1.cpp`).
 
+### Lock-screen spike results
+
+The spike ran on 2026-11-27 with two monitors. Code is on branch `chore/spike-lockscreen-wallpaper`, under `spikes/lockscreen-wallpaper/`.
+
+- **CONFIRMED: Loader containment.** The root imports only `QtQuick` and `org.kde.plasma.plasmoid` (for `WallpaperItem`, as every stock wallpaper does). A child `Loader` with a missing import reached `Loader.Error` and logged `module … is not installed`. The greeter kept running, and the gradient and clock stayed on screen.
+- **CONFIRMED: D-Bus from a wallpaper.** Each screen instance received the reply to `SessionBus.asyncCall({service, path, iface, member})` as `reply.value`. A `SignalWatcher` called its `dbus<Member>()` handler on every signal from a dummy session-bus service; that service logged 18 `Snapshot` calls in 25 s across two screens.
+- **CONFIRMED: logging goes to the journal.** QML `console.*` from the greeter lands in the user journal, not on stderr or stdout. The only stdout line was the greeter's own `Locked at <ts>`.
+- **PARTLY: prompt detection.** A read-only walk up to the `QQuickRootItem`, then down through `children`, finds `lockScreenRoot`, the `MouseArea` whose `uiVisible` property drives `WallpaperFader`. So the prompt state is readable. **UNVERIFIED:** that changes are observed while the prompt opens; that run was skipped. The walk depends on internal structure, so the prompt fade must be optional and degrade to doing nothing.
+
 ### What follows for our lock-screen component
 
 - Ship **pure QML**: no compiled plugin of ours, nothing written to stdout, no file reads, no focus, no input handlers.
 - Read data only from the daemon's read-only D-Bus interface, through `org.kde.plasma.workspace.dbus`. Data arrives as a JSON string and never as code.
-- Keep the root `main.qml` on QtQuick imports only: a gradient plus a clock. Put everything else behind a `Loader`, so a load error leaves the fallback on screen. The spike confirms this contains errors.
+- Keep the root `main.qml` on the `QtQuick` and `org.kde.plasma.plasmoid` imports only: a gradient plus a clock. Put everything else behind a `Loader`, so a load error leaves the fallback on screen. The spike confirmed this; a broken root crashes the greeter.
 - Make every failure degrade to the gradient, the clock or stale data. Keep memory bounded and the GUI thread free of blocking calls.
 
 ## Panel and desktop widgets

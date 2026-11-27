@@ -30,7 +30,7 @@ Rust daemon plus KDE Plasma 6 front-ends showing Todoist tasks and calendar even
 - Nothing on the lock screen can bypass, weaken or end the lock.
 - Credentials (OAuth client secrets, tokens, ICS URLs) never enter the repo, logs or committed fixtures.
 - **The greeter runs only our pure QML.** The greeter process unlocks on exit code 0, on a stdout line `Unlocked`, or when it fails to start. So the lock-screen package ships no compiled plugin, writes nothing to stdout, reads no files, and takes no focus. Evidence: `docs/research/kde-integration.md` § Security model.
-- **Lock-screen failures degrade to the fallback.** The root QML uses only QtQuick and draws the gradient and clock. Everything else loads behind a `Loader`, so any error shows a blank or stale view.
+- **Lock-screen failures degrade to the fallback.** The root QML imports only `QtQuick` and `org.kde.plasma.plasmoid` and draws the gradient and clock; a broken root crashes the greeter. Everything else loads behind a `Loader`, so any error shows a blank or stale view.
 - **The lock screen reads one sanitized, read-only snapshot** over D-Bus and makes no network calls. The daemon does all filtering, privacy exclusions and length caps. The QML renders text as `Text.PlainText`, because event titles come from untrusted senders.
 - **Lock-screen control verbs change only what is displayed** (on, off, night mode, schedule). The state reaches the greeter as a field of the snapshot; the greeter registers no D-Bus object.
 - **Secrets live in the Secret Service keyring.** When it is missing, they go to an encrypted file, never plaintext.
