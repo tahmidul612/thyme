@@ -1,6 +1,6 @@
 # Planning kickoff prompt
 
-> History: written when the project used the working title `plasma-agenda`; it is now **tideglass**.
+> History: written when the project used the working title `plasma-agenda`, then `tideglass`; it is now **Thyme**.
 
 Start a fresh Claude Code session in the repo root, then paste everything below the line, or run `claude "$(sed '1,/^---$/d' docs/planning/kickoff-prompt.md)"`.
 

@@ -1,12 +1,15 @@
-# tideglass
+# Thyme
 
-A calm, animated clock and agenda for KDE Plasma 6. It shows your **Todoist** tasks and **calendar** events in three places:
+Tend your time. Thyme keeps your day in view so you don't have to remember to check it. It reads your **Todoist** tasks, your **calendars** and your routines, decides what matters now, and shows it wherever you already look.
 
-- **Panel:** replaces the stock Digital Clock widget.
-- **Desktop:** a widget that sits on top of your wallpaper.
-- **Lock screen / screensaver:** a display-only view. It moves to a new spot at set intervals so static pixels don't burn into LCD or OLED panels, and it can never be used to get past the lock.
+The first front-ends are for KDE Plasma 6:
 
-The always-on core is written in Rust for a small, steady memory footprint.
+- **Panel:** replaces the Digital Clock, with the next event and your top task.
+- **Popup:** today's agenda, with complete, snooze and join.
+- **Desktop:** the next few days and the week at a glance.
+- **Lock screen:** Today and Ahead across your monitors. It is display-only, drifts to avoid burn-in, and can never be used to get past the lock.
+
+The always-on engine is written in Rust for a small, steady memory footprint. A desktop planning app, a phone companion and a CLI are planned on the same engine.
 
 > **Status:** pre-alpha, in planning. Nothing to install yet.
 

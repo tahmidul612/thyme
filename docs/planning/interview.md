@@ -103,6 +103,8 @@ Interview held on 2026-11-27. Each row records the question, the user's answer a
 | --- | --- | --- |
 | Project name | **tideglass** | "Tide" is the day flowing past (the timeline, the drifting lock view); "glass" is a calm surface you glance at. Checked free on 2026-11-27 on crates.io, the AUR and the KDE Store, with no app of that name. Rejected: dayglass and dayloom (existing calm journal and planner apps), daywell, dayspring |
 | IDs | `io.github.<owner>.tideglass…` | `<owner>` is a placeholder until the GitHub owner is chosen |
+| Scope (round 3) | **Engine + front-ends**: a "personal day system". The Rust engine (sync, ranking, routines, review, nudges) has a stable local API. KDE surfaces are front-end #1 (MVP). Later: a desktop planning app (weekly review, routine setup, catch-up triage, settings), a phone companion (sync of engine-only state through user-owned storage, no server of ours), and a CLI/TUI | The product outgrew "calendar display" |
+| Renamed (round 3) | **Thyme**, a working name: a herb you tend, pronounced "time". Identifiers: `thymed`, `thyme` CLI, `thyme-*` crates, `io.github.<owner>.thyme`. **Open:** the crate `thyme` is taken (a GUI library), and sourcegraph/thyme (a time tracker, AUR `thyme-bin`) overlaps in category; revisit before public release. Rejected in naming rounds: nautical, path, plain-word, stone and coined batches | User chose "Thyme for now" after many rounds |
 
 ## Round 2: lock screen as the main reminder (2026-11-27)
 
