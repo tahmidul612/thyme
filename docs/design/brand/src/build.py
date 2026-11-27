@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""Build every Thyme brand asset from source.
+
+Usage (from the repo root):
+    python3 docs/design/brand/src/build.py --font /path/to/BricolageGrotesque-variable.ttf
+
+Needs: Python 3, fontTools, PyQt6 (QtSvg), rsvg-convert and ImageMagick (`magick`).
+The font is not committed; brand.md says where to get it. Outputs land next to this
+folder (mark/, wordmark/, icons/, glyphs/, art/) and raster exports under export/.
+"""
+import argparse
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)  # docs/design/brand
+sys.path.insert(0, HERE)
+
+from colors import oklch_hex  # noqa: E402
+from geo import f  # noqa: E402
+import mark  # noqa: E402
+
+APP_ID = "io.github.OWNER.thyme"  # OWNER is a placeholder until the GitHub owner is chosen
+
+
+def H(L, C, h):
+    return oklch_hex(L, C, h)[0]
+
+
+# ---------------------------------------------------------------- tokens
+TOK = {
+    "terracotta": H(0.55, 0.14, 42), "terracotta_dark": H(0.73, 0.13, 45),
+    "sage": H(0.72, 0.075, 145), "sage_deep": H(0.52, 0.08, 145),
+    "teal": H(0.66, 0.06, 215), "walnut": H(0.24, 0.028, 50),
+    "paper": H(0.95, 0.025, 86), "ink": H(0.16, 0.02, 45), "paper_text": H(0.94, 0.022, 85),
+    "ember": H(0.55, 0.13, 35),
+}
+THEME = {
+    "paper": dict(tile=(H(.97, .018, 86), H(.915, .032, 80)), edge=TOK["ink"],
+                  day=(H(.62, .14, 48), H(.50, .14, 38)), leaf=(H(.62, .085, 140), H(.46, .08, 150))),
+    "walnut": dict(tile=(H(.29, .032, 52), H(.18, .024, 45)), edge=None,
+                   day=(H(.80, .11, 58), H(.66, .14, 40)), leaf=(H(.82, .07, 140), H(.66, .08, 150))),
+}
+
+
+def out(rel, text):
+    path = os.path.join(ROOT, rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fh:
+        fh.write(text)
+    return path
+
+
+def svg(inner, w, h=None, title="Thyme"):
+    h = h or w
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {f(w)} {f(h)}" width="{f(w)}" height="{f(h)}">'
+            f'<title>{title}</title>{inner}</svg>\n')
+
+
+def grads(theme, pre, x1=300, y1=180, x2=760, y2=860):
+    th = THEME[theme]
+    g = []
+    for role in ("day", "leaf"):
+        a, b = th[role]
+        g.append(f'<linearGradient id="{pre}{role}" gradientUnits="userSpaceOnUse" x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}">'
+                 f'<stop offset="0" stop-color="{a}"/><stop offset="1" stop-color="{b}"/></linearGradient>')
+    a, b = th["tile"]
+    g.append(f'<linearGradient id="{pre}tile" gradientUnits="userSpaceOnUse" x1="512" y1="64" x2="512" y2="960">'
+             f'<stop offset="0" stop-color="{a}"/><stop offset="1" stop-color="{b}"/></linearGradient>')
+    return "<defs>" + "".join(g) + "</defs>"
+
+
+def mark_group(small=False, fill=0.86, box=1024, day="currentColor", leaf="currentColor", nudge=-8):
+    p = mark.parts(small)
+    return (f'<g transform="{mark.centred(small, box, fill, nudge)}">'
+            f'<path fill="{day}" d="{p["day"]}"/><path fill="{leaf}" d="{p["leaf"]}"/></g>')
+
+
+# ---------------------------------------------------------------- mark
+def build_mark():
+    pre = "m-"
+    out("mark/thyme-mark.svg", svg(grads("paper", pre) + mark_group(day=f"url(#{pre}day)", leaf=f"url(#{pre}leaf)"), 1024,
+                                   title="Thyme mark, full colour"))
+    out("mark/thyme-mark-flat.svg", svg(mark_group(day=TOK["terracotta"], leaf=TOK["sage_deep"]), 1024,
+                                        title="Thyme mark, flat colour"))
+    out("mark/thyme-mark-mono-dark.svg", svg(mark_group(day=TOK["ink"], leaf=TOK["ink"]), 1024, title="Thyme mark, ink"))
+    out("mark/thyme-mark-mono-light.svg", svg(mark_group(day=TOK["paper"], leaf=TOK["paper"]), 1024, title="Thyme mark, paper"))
+    out("mark/thyme-mark-currentcolor.svg", svg(mark_group(), 1024, title="Thyme mark, currentColor"))
+    pre = "r-"
+    out("mark/thyme-mark-reversed.svg", svg(
+        grads("walnut", pre) + f'<rect width="1024" height="1024" fill="{TOK["walnut"]}"/>'
+        + mark_group(fill=0.70, day=f"url(#{pre}day)", leaf=f"url(#{pre}leaf)"), 1024, title="Thyme mark, reversed on walnut"))
+    pre = "s-"
+    out("mark/thyme-mark-small.svg", svg(grads("paper", pre) + mark_group(True, 0.94, day=f"url(#{pre}day)", leaf=f"url(#{pre}leaf)", nudge=0),
+                                         1024, title="Thyme mark, small-size cut"))
+    out("mark/thyme-mark-small-mono.svg", svg(mark_group(True, 0.94, nudge=0), 1024, title="Thyme mark, small-size cut, currentColor"))
+
+
+# ---------------------------------------------------------------- wordmark and lockups
+def build_wordmark(font):
+    from qtpath import instance_font, path_to_d, text_path
+    fam = instance_font(font, 500, 96)
+    p = text_path(fam, "Thyme", 400, -1.5)
+    r = p.boundingRect()
+    d = path_to_d(p)
+    x0, y0, w, hgt = r.x(), r.y(), r.width(), r.height()
+    cap = -y0  # cap/ascender height of "T" above the baseline
+    W = dict(d=d, x0=x0, y0=y0, w=w, h=hgt, cap=cap)
+    pad = 24
+    wm = f'<path fill="{{c}}" transform="translate({f(pad - x0)} {f(pad - y0)})" d="{d}"/>'
+    vw, vh = w + 2 * pad, hgt + 2 * pad
+    out("wordmark/thyme-wordmark.svg", svg(wm.format(c=TOK["ink"]), vw, vh, "Thyme wordmark, ink"))
+    out("wordmark/thyme-wordmark-light.svg", svg(wm.format(c=TOK["paper"]), vw, vh, "Thyme wordmark, paper"))
+    out("wordmark/thyme-wordmark-currentcolor.svg", svg(wm.format(c="currentColor"), vw, vh, "Thyme wordmark, currentColor"))
+    build_lockups(W)
+    return W
+
+
+def lockup(W, theme, stacked=False):
+    """Mark + wordmark. Spacing is a multiple of the mark's gap width (the 'now' line)."""
+    x0b, y0b, x1b, y1b = mark.bbox_points(False)
+    mw, mh = x1b - x0b, y1b - y0b
+    cap = W["cap"]
+    s = (cap * 1.32) / mh if not stacked else (cap * 2.2) / mh  # mark height relative to cap height
+    gap = mark.params(False)["gap"] * s
+    th = THEME[theme]
+    pre = f"l{theme[0]}{'s' if stacked else 'h'}-"
+    p = mark.parts(False)
+    ink = TOK["ink"] if theme == "paper" else TOK["paper_text"]
+    mark_svg = (f'<path fill="url(#{pre}day)" d="{p["day"]}"/><path fill="url(#{pre}leaf)" d="{p["leaf"]}"/>')
+    defs = grads(theme, pre)
+    pad = 6 * gap
+    if not stacked:
+        space = 5 * gap
+        width = pad + mw * s + space + W["w"] + pad
+        height = pad + max(mh * s, W["h"]) + pad
+        base_y = pad + (max(mh * s, W["h"]) - W["h"]) / 2 - W["y0"]
+        mark_ty = base_y - cap / 2 - (mh * s) / 2  # mark centred on the cap height
+        g_mark = f'<g transform="translate({f(pad)} {f(mark_ty)}) scale({s:.5f}) translate({f(-x0b)} {f(-y0b)})">{mark_svg}</g>'
+        g_word = f'<path fill="{ink}" transform="translate({f(pad + mw * s + space - W["x0"])} {f(base_y)})" d="{W["d"]}"/>'
+    else:
+        space = 4 * gap
+        width = pad + max(mw * s, W["w"]) + pad
+        height = pad + mh * s + space + W["h"] + pad
+        g_mark = (f'<g transform="translate({f((width - mw * s) / 2)} {f(pad)}) scale({s:.5f}) translate({f(-x0b)} {f(-y0b)})">'
+                  f'{mark_svg}</g>')
+        g_word = (f'<path fill="{ink}" transform="translate({f((width - W["w"]) / 2 - W["x0"])} {f(pad + mh * s + space - W["y0"])})" '
+                  f'd="{W["d"]}"/>')
+    bg = "" if theme == "paper" else f'<rect width="{f(width)}" height="{f(height)}" fill="{TOK["walnut"]}"/>'
+    _ = th
+    return svg(defs + bg + g_mark + g_word, width, height, f"Thyme lockup, {'stacked' if stacked else 'horizontal'}, {theme}")
+
+
+def build_lockups(W):
+    out("wordmark/thyme-lockup-horizontal.svg", lockup(W, "paper"))
+    out("wordmark/thyme-lockup-horizontal-reversed.svg", lockup(W, "walnut"))
+    out("wordmark/thyme-lockup-stacked.svg", lockup(W, "paper", True))
+    out("wordmark/thyme-lockup-stacked-reversed.svg", lockup(W, "walnut", True))
+
+
+# ---------------------------------------------------------------- app icons
+def app_tile(theme="paper", small=False, edge_w=14, fill=0.60):
+    pre = f"a{theme[0]}{'s' if small else ''}-"
+    th = THEME[theme]
+    edge = f' stroke="{th["edge"]}" stroke-width="{edge_w}"' if th["edge"] else ""
+    tile = f'<rect x="72" y="72" width="880" height="880" rx="208" fill="url(#{pre}tile)"{edge}/>'
+    return grads(theme, pre) + tile + mark_group(small, fill, day=f"url(#{pre}day)", leaf=f"url(#{pre}leaf)", nudge=0)
+
+
+def small_colour(size):
+    """Hand-tuned colour app icon for 16-24 px: the small-cut mark alone, flat colours, no tile."""
+    return svg(mark_group(True, 0.98 if size <= 16 else 0.94, box=1024, day=TOK["terracotta"], leaf=TOK["sage_deep"], nudge=0)
+               .replace('<g transform="', '<g transform="scale(' + f"{size / 1024:.6f}" + ') ', 1), size, size,
+               "Thyme")
+
+
+def symbolic(size):
+    """Breeze-style symbolic icon: 1 px margin at 16, 3 px at 22, 22 drawing shifted 1 px at 24."""
+    content, margin = {16: (14, 1), 22: (16, 3), 24: (16, 4)}[size]
+    k = content / 1024
+    g = mark_group(True, 1.0, nudge=0).replace('fill="currentColor"', 'fill="currentColor" class="ColorScheme-Text"')
+    g = g.replace('<g transform="', f'<g transform="translate({margin} {margin}) scale({k:.6f}) ', 1)
+    style = ('<defs id="defs3051"><style type="text/css" id="current-color-scheme">'
+             '.ColorScheme-Text { color:#232629; }</style></defs>')
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}" width="{size}" height="{size}">{style}{g}</svg>\n'
+
+
+def build_icons():
+    out(f"icons/hicolor/scalable/apps/{APP_ID}.svg", svg(app_tile("paper"), 1024, title="Thyme"))
+    out(f"icons/hicolor/scalable/apps/{APP_ID}-dark.svg", svg(app_tile("walnut"), 1024, title="Thyme"))
+    for s in (16, 22, 24):
+        out(f"icons/hicolor/{s}x{s}/apps/{APP_ID}.svg", small_colour(s))
+    # 32 px: the tile survives, with the small cut and a thinner edge.
+    out(f"icons/hicolor/32x32/apps/{APP_ID}.svg", svg(app_tile("paper", True, edge_w=30, fill=0.66), 1024, title="Thyme")
+        .replace('width="1024" height="1024"', 'width="32" height="32"', 1))
+    out(f"icons/hicolor/symbolic/apps/{APP_ID}-symbolic.svg", symbolic(16))
+    for s in (16, 22, 24):
+        out(f"icons/breeze/{s}/{APP_ID}-symbolic.svg", symbolic(s))
+    # Plasma integration icons: the plasmoid and KCM reuse the app icon, notifications use the symbolic mark.
+    out(f"icons/plasma/{APP_ID}.plasmoid.svg", svg(app_tile("paper"), 1024, title="Thyme widget"))
+    out(f"icons/plasma/{APP_ID}.kcm.svg", svg(app_tile("paper"), 1024, title="Thyme settings"))
+    out(f"icons/plasma/{APP_ID}-notification-symbolic.svg", symbolic(16))
+
+
+# ---------------------------------------------------------------- raster exports
+def rsvg(src_rel, dst_rel, w, h=None):
+    src, dst = os.path.join(ROOT, src_rel), os.path.join(ROOT, dst_rel)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    cmd = ["rsvg-convert", "-w", str(w)] + (["-h", str(h)] if h else []) + [src, "-o", dst]
+    subprocess.run(cmd, check=True)
+    return dst
+
+
+def optimise(dst):
+    subprocess.run(["magick", dst, "-strip", "-define", "png:compression-level=9", dst], check=True)
+
+
+def build_exports():
+    for s in (16, 22, 24, 32, 48, 64, 96, 128, 256, 512, 1024):
+        src = f"icons/hicolor/{s}x{s}/apps/{APP_ID}.svg" if s <= 32 else f"icons/hicolor/scalable/apps/{APP_ID}.svg"
+        optimise(rsvg(src, f"export/icons/hicolor/{s}x{s}/apps/{APP_ID}.png", s, s))
+    for name in ("thyme-mark", "thyme-mark-reversed", "thyme-mark-mono-dark", "thyme-mark-mono-light"):
+        optimise(rsvg(f"mark/{name}.svg", f"export/mark/{name}-512.png", 512, 512))
+    for name in ("thyme-lockup-horizontal", "thyme-lockup-horizontal-reversed", "thyme-lockup-stacked", "thyme-lockup-stacked-reversed"):
+        optimise(rsvg(f"wordmark/{name}.svg", f"export/wordmark/{name}.png", 1200))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--font", required=True, help="Bricolage Grotesque variable TTF (OFL)")
+    ap.add_argument("--only", nargs="*", help="stages to run: mark wordmark icons glyphs art exports")
+    a = ap.parse_args()
+    stages = a.only or ["mark", "wordmark", "icons", "glyphs", "art", "exports"]
+    if "mark" in stages:
+        build_mark()
+    if "wordmark" in stages:
+        build_wordmark(a.font)
+    if "icons" in stages:
+        build_icons()
+    if "glyphs" in stages:
+        import glyphs
+        glyphs.build(out)
+    if "art" in stages:
+        import art
+        art.build(out, a.font, ROOT)
+    if "exports" in stages:
+        build_exports()
+
+
+if __name__ == "__main__":
+    main()
