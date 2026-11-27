@@ -103,3 +103,18 @@ Interview held on 2026-11-27. Each row records the question, the user's answer a
 | --- | --- | --- |
 | Project name | **tideglass** | "Tide" is the day flowing past (the timeline, the drifting lock view); "glass" is a calm surface you glance at. Checked free on 2026-11-27 on crates.io, the AUR and the KDE Store, with no app of that name. Rejected: dayglass and dayloom (existing calm journal and planner apps), daywell, dayspring |
 | IDs | `io.github.<owner>.tideglass…` | `<owner>` is a placeholder until the GitHub owner is chosen |
+
+## Round 2: lock screen as the main reminder (2026-11-27)
+
+The user's core problem: they forget to check their to-do list and calendar, so their routine and days drift. The lock screen is the surface they see most often without asking for it, so it becomes the **primary, detailed reminder**, not a minimal glance.
+
+| Question | Answer | Rationale |
+| --- | --- | --- |
+| Lock layout | **Today \| Ahead.** Primary monitor shows Today: a big now/next card with a countdown, today's vertical timeline (events and timed tasks), a routine checklist (done, missed, next, upcoming), and the ranked "Do next" list (top 5, each with a one-line reason). Secondary shows Ahead: a large clock, then the next 3 days as columns (tasks, plans, bin days, a load bar, routine collapsed to one line) | User wants detail on the lock screen, split across two monitors |
+| Single monitor | Today and Ahead alternate | Follows from the hourly swap |
+| Burn-in | The whole layout drifts ±40 px every 2 min; the two monitors swap layouts every hour; text never exceeds L≈0.88; the ambient background keeps moving; night mode still applies | Dense static text is riskier than a small moving block |
+| Routine sources | Configurable and auto-detected: recurring Todoist tasks, a chosen Todoist project, section or label, and recurring calendar events (from chosen calendars). Missed instances of a recurring item collapse to "missed", never "overdue by N days" | Users keep routines in different places; the maintainer uses both Todoist and calendar |
+| Duplicates | Detect and hide a Todoist→Google calendar sync (or skip that calendar by default) so tasks don't show twice | Common setup |
+| Ranking signals | Must work when priorities are unused (all P4): time of day, lateness, duration, fit into free gaps, recurrence. Late weekly chores get spread into future free slots ("tomorrow 10:00 is free") | Observed: nearly all tasks are P4 |
+| Nudges | Panel pill alternates between the next event and the #1 ranked task; a morning briefing card on the first unlock of the day; gentle drift alerts for unchecked routine or P1 items (a notification after 15 min, and a line on the lock screen) | User picked all three |
+| Login screen | Idea for later: an SDDM theme showing the day at login. **Open question:** SDDM runs before login as its own user, so it can't use the user's session daemon or tokens. It would need a separate, sanitized, world-readable snapshot, which is a privacy trade-off | User suggestion |
