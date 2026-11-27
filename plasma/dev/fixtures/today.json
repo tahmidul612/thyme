@@ -1,39 +1,245 @@
 {
-  "v": 1, "generation": 42, "now": "13:42", "date": "2026-11-27", "weekday": "Friday",
-  "sync": {"state": "ok", "updated_min_ago": 1, "message": null},
-  "all_day": [{"title": "Long weekend away", "detail": "day 3 of 7", "calendar_color": "#87b188"}],
-  "next": {"event_id": "e3", "title": "Lunch with Sam", "start": "14:00", "end": "15:00", "in_min": 18, "joinable": false},
-  "free_until": "14:00",
-  "timeline": [
-    {"id": "e1", "kind": "event", "title": "Standup", "start": "09:00", "end": "09:30", "color": "#669ca9", "past": true},
-    {"id": "e2", "kind": "event", "title": "Design review", "start": "11:00", "end": "11:45", "color": "#669ca9", "past": true},
-    {"id": "s1", "kind": "suggested", "title": "Call a friend", "start": "13:45", "end": "14:00", "color": "#ea8b60", "past": false},
-    {"id": "e3", "kind": "event", "title": "Lunch with Sam", "start": "14:00", "end": "15:00", "color": "#87b188", "past": false},
-    {"id": "s2", "kind": "suggested", "title": "Desk reset", "start": "15:00", "end": "15:45", "color": "#ea8b60", "past": false},
-    {"id": "e4", "kind": "event", "title": "1:1 with Priya", "start": "15:30", "end": "16:30", "color": "#669ca9", "past": false},
-    {"id": "t5", "kind": "task", "title": "Guitar practice", "start": "16:30", "end": "17:30", "color": "#e3966a", "past": false},
-    {"id": "b1", "kind": "busy", "title": "Busy", "start": "17:30", "end": "18:00", "color": "#b3a593", "past": false},
-    {"id": "e5", "kind": "event", "title": "Climbing", "start": "18:30", "end": "20:00", "color": "#87b188", "past": false}
-  ],
-  "routine": {"done": 3, "total": 9, "missed": 1,
-    "items": [
-      {"id": "r1", "title": "Breakfast", "time": "08:00", "state": "done"},
-      {"id": "r2", "title": "Morning stretch", "time": "08:00", "state": "missed"},
-      {"id": "r3", "title": "Walk", "time": "13:30", "state": "done"},
-      {"id": "r4", "title": "Lunch", "time": "14:00", "state": "next"},
-      {"id": "r5", "title": "Dinner", "time": "20:00", "state": "upcoming"},
-      {"id": "r6", "title": "Dishes", "time": "21:00", "state": "upcoming"},
-      {"id": "r7", "title": "Wind down", "time": "21:30", "state": "upcoming"},
-      {"id": "r8", "title": "Journal", "time": "22:00", "state": "upcoming"},
-      {"id": "r9", "title": "Read", "time": "22:00", "state": "upcoming"}
-    ]},
-  "ranked": [
-    {"task_id": "t1", "rank": 1, "title": "Reply to landlord about the lease", "reason": "Overdue by 2 days, do it before lunch", "meta": "Overdue by 2 days · P1", "overdue": true, "priority": 4, "duration_min": 15},
-    {"task_id": "t2", "rank": 2, "title": "Review PR #214", "reason": "Fits the gap before 14:00", "meta": "Today · 20 min", "overdue": false, "priority": 3, "duration_min": 20},
-    {"task_id": "t3", "rank": 3, "title": "Renew passport photos", "reason": "Due today", "meta": "Today · P3", "overdue": false, "priority": 2, "duration_min": 30},
-    {"task_id": "t4", "rank": 4, "title": "Draft Q1 plan outline", "reason": "Due tomorrow, an hour of focus", "meta": "Tomorrow · 1 h", "overdue": false, "priority": 2, "duration_min": 60},
-    {"task_id": "t5", "rank": 5, "title": "Guitar practice", "reason": "Every 2 days, missed the last 4", "meta": "Every 2 days · 1 h", "overdue": true, "priority": 1, "duration_min": 60}
-  ],
-  "folded": 4,
-  "drift_alerts": [{"title": "Morning stretch", "late": "5 h 42"}]
+ "v": 1,
+ "generation": 42,
+ "now": "13:42",
+ "date": "2026-11-27",
+ "weekday": "Friday",
+ "sync": {
+  "state": "ok",
+  "updated_min_ago": 1,
+  "message": null
+ },
+ "all_day": [
+  {
+   "title": "Long weekend away",
+   "detail": "day 3 of 7",
+   "calendar_color": "#87b188"
+  }
+ ],
+ "next": {
+  "event_id": "e3",
+  "title": "Lunch with Sam",
+  "start": "14:00",
+  "end": "15:00",
+  "in_min": 18,
+  "joinable": false
+ },
+ "free_until": "14:00",
+ "timeline": [
+  {
+   "id": "e1",
+   "kind": "event",
+   "title": "Standup",
+   "start": "09:00",
+   "end": "09:30",
+   "color": "#669ca9",
+   "past": true
+  },
+  {
+   "id": "e2",
+   "kind": "event",
+   "title": "Design review",
+   "start": "11:00",
+   "end": "11:45",
+   "color": "#669ca9",
+   "past": true
+  },
+  {
+   "id": "s1",
+   "kind": "suggested",
+   "title": "Call a friend",
+   "start": "13:45",
+   "end": "14:00",
+   "color": "#ea8b60",
+   "past": false
+  },
+  {
+   "id": "e3",
+   "kind": "event",
+   "title": "Lunch with Sam",
+   "start": "14:00",
+   "end": "15:00",
+   "color": "#87b188",
+   "past": false
+  },
+  {
+   "id": "s2",
+   "kind": "suggested",
+   "title": "Desk reset",
+   "start": "15:00",
+   "end": "15:45",
+   "color": "#ea8b60",
+   "past": false
+  },
+  {
+   "id": "e4",
+   "kind": "event",
+   "title": "1:1 with Priya",
+   "start": "15:30",
+   "end": "16:30",
+   "color": "#669ca9",
+   "past": false
+  },
+  {
+   "id": "t5",
+   "kind": "task",
+   "title": "Guitar practice",
+   "start": "16:30",
+   "end": "17:30",
+   "color": "#e3966a",
+   "past": false
+  },
+  {
+   "id": "b1",
+   "kind": "busy",
+   "title": "Busy",
+   "start": "17:30",
+   "end": "18:00",
+   "color": "#b3a593",
+   "past": false
+  },
+  {
+   "id": "e5",
+   "kind": "event",
+   "title": "Climbing",
+   "start": "18:30",
+   "end": "20:00",
+   "color": "#87b188",
+   "past": false
+  }
+ ],
+ "routine": {
+  "done": 3,
+  "total": 9,
+  "missed": 1,
+  "items": [
+   {
+    "id": "r1",
+    "title": "Breakfast",
+    "time": "08:00",
+    "state": "done"
+   },
+   {
+    "id": "r2",
+    "title": "Morning stretch",
+    "time": "08:00",
+    "state": "missed"
+   },
+   {
+    "id": "r3",
+    "title": "Walk",
+    "time": "13:30",
+    "state": "done"
+   },
+   {
+    "id": "r4",
+    "title": "Lunch",
+    "time": "14:00",
+    "state": "next"
+   },
+   {
+    "id": "r5",
+    "title": "Dinner",
+    "time": "20:00",
+    "state": "upcoming"
+   },
+   {
+    "id": "r6",
+    "title": "Dishes",
+    "time": "21:00",
+    "state": "upcoming"
+   },
+   {
+    "id": "r7",
+    "title": "Wind down",
+    "time": "21:30",
+    "state": "upcoming"
+   },
+   {
+    "id": "r8",
+    "title": "Journal",
+    "time": "22:00",
+    "state": "upcoming"
+   },
+   {
+    "id": "r9",
+    "title": "Read",
+    "time": "22:00",
+    "state": "upcoming"
+   }
+  ]
+ },
+ "ranked": [
+  {
+   "task_id": "t1",
+   "rank": 1,
+   "title": "Reply to landlord about the lease",
+   "reason": "Overdue by 2 days, do it before lunch",
+   "meta": "Overdue by 2 days · P1",
+   "overdue": true,
+   "priority": 4,
+   "duration_min": 15
+  },
+  {
+   "task_id": "t2",
+   "rank": 2,
+   "title": "Review PR #214",
+   "reason": "Fits the gap before 14:00",
+   "meta": "Today · 20 min",
+   "overdue": false,
+   "priority": 3,
+   "duration_min": 20
+  },
+  {
+   "task_id": "t3",
+   "rank": 3,
+   "title": "Renew passport photos",
+   "reason": "Due today",
+   "meta": "Today · P3",
+   "overdue": false,
+   "priority": 2,
+   "duration_min": 30
+  },
+  {
+   "task_id": "t4",
+   "rank": 4,
+   "title": "Draft Q1 plan outline",
+   "reason": "Due tomorrow, an hour of focus",
+   "meta": "Tomorrow · 1 h",
+   "overdue": false,
+   "priority": 2,
+   "duration_min": 60
+  },
+  {
+   "task_id": "t5",
+   "rank": 5,
+   "title": "Guitar practice",
+   "reason": "Every 2 days, missed the last 4",
+   "meta": "Every 2 days · 1 h",
+   "overdue": true,
+   "priority": 1,
+   "duration_min": 60
+  }
+ ],
+ "folded": 4,
+ "drift_alerts": [
+  {
+   "title": "Morning stretch",
+   "late": "5 h 42"
+  }
+ ],
+ "month": {
+  "year": 2026,
+  "month": 11,
+  "busy": [
+   "2026-11-03",
+   "2026-11-05",
+   "2026-11-11",
+   "2026-11-12",
+   "2026-11-18",
+   "2026-11-24",
+   "2026-11-27",
+   "2026-11-28"
+  ]
+ }
 }

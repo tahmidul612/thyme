@@ -232,5 +232,6 @@
   "swap_every_s": 3600,
   "move_style": "glide",
   "reduce_motion": false
- }
+ },
+ "folded": 4
 }
