@@ -167,6 +167,7 @@ fn free_gap(
 impl RuleRanker {
     // Day and minute counts are small, so the f64 casts are exact.
     #[expect(clippy::cast_precision_loss, reason = "small day and minute counts")]
+    #[expect(clippy::too_many_lines, reason = "one block per scoring term")]
     fn score(
         t: &Task,
         day: &DayContext<'_>,
