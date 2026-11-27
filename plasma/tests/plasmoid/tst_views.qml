@@ -182,6 +182,16 @@ TestCase {
         verify(v.lightAhead)
     }
 
+    function test_desktop_late_payload() {
+        const v = make(deskC, { tokens: tokensFor("walnut"), day: null, ahead: null, running: false, now: lunchSoon })
+        const before = v.implicitHeight
+        v.running = true
+        v.day = clone(dayFixture)
+        v.ahead = clone(aheadFixture)
+        waitForRendering(v)
+        tryVerify(() => v.implicitHeight > before + 300, 2000, "the card grows to fit the week and days")
+    }
+
     function test_compact_horizontal_pill() {
         const h = make(hC, { tokens: tokensFor("walnut"), day: clone(dayFixture), now: lunchSoon })
         compare(h.pill, "event")

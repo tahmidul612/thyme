@@ -96,8 +96,10 @@ PlasmoidItem {
     compactRepresentation: MouseArea {
         id: compactArea
 
-        Layout.minimumWidth: root.vertical ? -1 : horizontal.implicitWidth
-        Layout.preferredWidth: root.vertical ? -1 : horizontal.implicitWidth
+        readonly property Item view: compactLoader.item as Item
+
+        Layout.minimumWidth: root.vertical || !view ? -1 : view.implicitWidth
+        Layout.preferredWidth: root.vertical || !view ? -1 : view.implicitWidth
         Layout.minimumHeight: root.vertical ? 120 : -1
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton
@@ -111,65 +113,90 @@ PlasmoidItem {
             opacity: root.expanded ? 0.12 : (compactArea.containsMouse ? 0.07 : 0)
         }
 
-        CompactHorizontal {
-            id: horizontal
-            visible: !root.vertical
+        // Created once placed in the panel window (see fullRepresentation).
+        Loader {
+            id: compactLoader
             anchors.fill: parent
-            tokens: root.tokens
-            day: client.day
-            now: root.now
-            running: client.running
-            showDate: root.cfg.showDate
-            showPill: root.cfg.showPill
-            panelFg: Kirigami.Theme.textColor
-            panelFg2: Qt.alpha(Kirigami.Theme.textColor, 0.72)
+            active: compactArea.Window.window !== null
+            sourceComponent: root.vertical ? verticalComponent : horizontalComponent
         }
-        CompactVertical {
-            visible: root.vertical
-            anchors.fill: parent
-            tokens: root.tokens
-            day: client.day
-            now: root.now
-            running: client.running
-            showRail: root.cfg.showRail
-            showCount: root.cfg.showCount
-            panelFg: Kirigami.Theme.textColor
-            railTrack: Qt.alpha(Kirigami.Theme.textColor, 0.16)
+
+        Component {
+            id: horizontalComponent
+            CompactHorizontal {
+                tokens: root.tokens
+                day: client.day
+                now: root.now
+                running: client.running
+                showDate: root.cfg.showDate
+                showPill: root.cfg.showPill
+                panelFg: Kirigami.Theme.textColor
+                panelFg2: Qt.alpha(Kirigami.Theme.textColor, 0.72)
+            }
+        }
+        Component {
+            id: verticalComponent
+            CompactVertical {
+                tokens: root.tokens
+                day: client.day
+                now: root.now
+                running: client.running
+                showRail: root.cfg.showRail
+                showCount: root.cfg.showCount
+                panelFg: Kirigami.Theme.textColor
+                railTrack: Qt.alpha(Kirigami.Theme.textColor, 0.16)
+            }
         }
     }
 
     fullRepresentation: Item {
-        Layout.preferredWidth: root.onDesktop ? desk.implicitWidth + 24 : popup.implicitWidth
-        Layout.preferredHeight: root.onDesktop ? desk.implicitHeight + 36 : popup.implicitHeight
+        id: full
+
+        // Build the view only once this item sits in its final window: items
+        // created earlier keep a stale polish request and their positioners
+        // never lay out again (seen under plasmawindowed, Plasma 6.8).
+        readonly property bool placed: Window.window !== null
+        readonly property Item view: viewLoader.item as Item
+
+        Layout.preferredWidth: view ? view.implicitWidth + (root.onDesktop ? 24 : 0) : 500
+        Layout.preferredHeight: view ? view.implicitHeight + (root.onDesktop ? 36 : 0) : 300
         Layout.minimumWidth: root.onDesktop ? 380 : 620
         Layout.minimumHeight: root.onDesktop ? 200 : 420
 
-        PopupView {
-            id: popup
-            visible: !root.onDesktop
-            anchors.fill: parent
-            tokens: root.tokens
-            day: client.day
-            now: root.now
-            actions: client
-            running: client.running
-            onConfigureRequested: Plasmoid.internalAction("configure").trigger()
+        Loader {
+            id: viewLoader
+            active: full.placed
+            x: root.onDesktop ? 12 : 0
+            y: root.onDesktop ? 14 : 0
+            width: parent.width - (root.onDesktop ? 24 : 0)
+            height: root.onDesktop ? (full.view ? full.view.implicitHeight : 0) : parent.height
+            sourceComponent: root.onDesktop ? deskComponent : popupComponent
         }
 
-        DesktopView {
-            id: desk
-            visible: root.onDesktop
-            x: 12
-            y: 14
-            width: parent.width - 24
-            tokens: root.tokens
-            day: client.day
-            ahead: client.ahead
-            now: root.now
-            actions: client
-            running: client.running
+        Component {
+            id: popupComponent
+            PopupView {
+                tokens: root.tokens
+                day: client.day
+                now: root.now
+                actions: client
+                running: client.running
+                onConfigureRequested: Plasmoid.internalAction("configure").trigger()
+            }
+        }
+
+        Component {
+            id: deskComponent
+            DesktopView {
+                tokens: root.tokens
+                day: client.day
+                ahead: client.ahead
+                now: root.now
+                actions: client
+                running: client.running
+            }
         }
     }
 
-    onExpandedChanged: if (expanded) client.refresh()
+    onExpandedChanged: if (root.expanded) client.refresh()
 }

@@ -21,6 +21,8 @@ Item {
 
     signal actionFailed(string member, string message)
 
+    onWantAheadChanged: if (wantAhead) refresh()
+
     function call(member, args, onReply) {
         DBus.SessionBus.asyncCall({
             service: Ids.SERVICE,
