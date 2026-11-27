@@ -78,6 +78,37 @@ fn month_name(m: i8) -> &'static str {
     M[usize::try_from(m - 1).unwrap_or(0).min(11)]
 }
 
+/// Label for a day relative to today: `None` for today, then `Tomorrow`,
+/// `Yesterday`, a weekday within a week (`Sat`), else `20 Nov`.
+pub fn day_label(d: Date, today: Date) -> Option<String> {
+    let delta = today.until(d).map_or(0, |s| i64::from(s.get_days()));
+    match delta {
+        0 => None,
+        1 => Some("Tomorrow".to_owned()),
+        -1 => Some("Yesterday".to_owned()),
+        -6..=6 => Some(weekday_name(d.weekday())[..3].to_owned()),
+        _ => Some(format!("{} {}", d.day(), &month_name(d.month())[..3])),
+    }
+}
+
+/// The end of a block that starts on `start_day`: `"24:00"` when it runs to
+/// or past that day's midnight, with the real end day's label when later.
+fn end_parts(
+    end: Timestamp,
+    start_day: Date,
+    today: Date,
+    tz: &TimeZone,
+) -> (String, Option<String>) {
+    let (_, midnight) = day_bounds(start_day, tz);
+    if end < midnight {
+        return (hhmm(end, tz), None);
+    }
+    let label = (end > midnight)
+        .then(|| day_label(end.to_zoned_datetime(tz.clone()).date(), today))
+        .flatten();
+    ("24:00".to_owned(), label)
+}
+
 fn short(d: Date) -> String {
     format!("{} {}", &weekday_name(d.weekday())[..3], d.day())
 }
@@ -212,13 +243,17 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
         } else {
             s.duration_since(now).as_mins().max(0)
         };
+        let start_day = s.to_zoned_datetime(tz.clone()).date();
+        let (end, end_day_label) = end_parts(en, start_day, today, tz);
         NextEvent {
             event_id: e.id.clone(),
             title: e.title.clone(),
             start: hhmm(s, tz),
-            end: hhmm(en, tz),
+            end,
             in_min,
             joinable: e.url.is_some() && in_min <= 10,
+            day_label: day_label(start_day, today),
+            end_day_label,
         }
     });
     let running = busy.iter().any(|(s, e)| *s <= now && now < *e);
@@ -237,6 +272,7 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
         .iter()
         .filter_map(|e| {
             let (s, en) = e.timed_range()?;
+            let (end, end_day_label) = end_parts(en, today, today, tz);
             Some(TimelineItem {
                 id: e.id.clone(),
                 kind: if e.busy_only {
@@ -246,7 +282,8 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                 },
                 title: e.title.clone(),
                 start: hhmm(s.max(ds), tz),
-                end: hhmm(en.min(de), tz),
+                end,
+                end_day_label,
                 color: e.color.clone(),
                 past: en <= now,
                 joinable: e.url.is_some()
@@ -273,12 +310,14 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                         .unwrap_or(inp.cfg.ranking.default_duration_min),
                 )),
             );
+            let (end_s, end_day_label) = end_parts(end, today, today, tz);
             timeline.push(TimelineItem {
                 id: t.id.clone(),
                 kind: TimelineKind::Task,
                 title: t.title.clone(),
                 start: hhmm(ts, tz),
-                end: hhmm(end.min(de), tz),
+                end: end_s,
+                end_day_label,
                 color: None,
                 past: end <= now,
                 joinable: false,
@@ -286,12 +325,11 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
         }
     }
 
-    // Rank on a quarter-hour clock so the order cannot churn every minute.
-    let secs = now.as_second();
-    let rank_now = Timestamp::from_second(secs - secs.rem_euclid(900)).unwrap_or(now);
+    // The ranker orders on a quarter-hour clock itself (stable order) and
+    // writes reasons against the real time.
     let ranking = RuleRanker.rank(&DayContext {
         tasks: &candidates,
-        now: rank_now,
+        now,
         tz,
         busy: &busy,
         cfg: &inp.cfg.ranking,
@@ -304,6 +342,7 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                 title: t.title.clone(),
                 start: hhmm(s.start, tz),
                 end: hhmm(s.end, tz),
+                end_day_label: None,
                 color: Some(SUGGESTED_COLOR.to_owned()),
                 past: false,
                 joinable: false,
@@ -354,13 +393,16 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
             });
         }
     }
-    let routine = routine_view(&occ);
+    let routine = routine_view(&occ, today);
 
     let month = month_view(inp, today);
     DayView {
         v: PAYLOAD_VERSION,
         generation: inp.generation,
         now: format!("{:02}:{:02}", z.hour(), z.minute()),
+        now_epoch: now.as_second(),
+        tz: zone_name(tz),
+        utc_offset_min: z.offset().seconds() / 60,
         date: today.to_string(),
         weekday: weekday_name(today.weekday()).to_owned(),
         sync: inp.sync.clone(),
@@ -376,7 +418,12 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
     }
 }
 
-fn routine_view(occ: &[Occurrence]) -> RoutineView {
+/// IANA name of the zone; `UTC` when the system zone has no name.
+pub fn zone_name(tz: &TimeZone) -> String {
+    tz.iana_name().unwrap_or("UTC").to_owned()
+}
+
+fn routine_view(occ: &[Occurrence], today: Date) -> RoutineView {
     let count = |s: RoutineState| {
         u32::try_from(occ.iter().filter(|o| o.state == s).count()).unwrap_or(u32::MAX)
     };
@@ -391,6 +438,10 @@ fn routine_view(occ: &[Occurrence]) -> RoutineView {
                 title: o.title.clone(),
                 time: o.time.map(|t| t.to_string()).unwrap_or_default(),
                 state: o.state,
+                day_label: o
+                    .from_earlier_day
+                    .then(|| day_label(o.date, today))
+                    .flatten(),
             })
             .collect(),
     }
@@ -664,6 +715,34 @@ fn ahead_kind_title(kind: AheadKind) -> &'static str {
     }
 }
 
+/// The lock lane shows what is still relevant: blocks that ended more than
+/// an hour ago go first, then the oldest past ones, so the next
+/// [`crate::sanitize::MAX_TIMELINE`] blocks always fit.
+fn lock_timeline<'a>(items: &'a [TimelineItem], now: &str) -> Vec<&'a TimelineItem> {
+    let cutoff = now
+        .split_once(':')
+        .and_then(|(h, m)| Some(h.parse::<i32>().ok()? * 60 + m.parse::<i32>().ok()? - 60))
+        .filter(|c| *c > 0)
+        .map(|c| format!("{:02}:{:02}", c / 60, c % 60));
+    let mut out: Vec<&TimelineItem> = items
+        .iter()
+        .filter(|i| {
+            !(i.past
+                && cutoff
+                    .as_ref()
+                    .is_some_and(|c| i.end.as_str() <= c.as_str()))
+        })
+        .collect();
+    while out.len() > crate::sanitize::MAX_TIMELINE {
+        let Some(idx) = out.iter().position(|i| i.past) else {
+            break;
+        };
+        out.remove(idx);
+    }
+    out.truncate(crate::sanitize::MAX_TIMELINE);
+    out
+}
+
 /// Build the lock snapshot from views already filtered for the lock screen.
 /// The caller sanitises the result.
 #[expect(clippy::too_many_lines, reason = "one block per snapshot field")]
@@ -701,16 +780,18 @@ pub fn lock_snapshot(
         start: n.start.clone(),
         end: n.end.clone(),
         in_min: n.in_min,
+        day_label: n.day_label.clone(),
+        end_day_label: n.end_day_label.clone(),
     });
-    let timeline = day
-        .timeline
-        .iter()
+    let timeline = lock_timeline(&day.timeline, &day.now)
+        .into_iter()
         .map(|i| LockTimelineItem {
             kind: i.kind,
             title: t(&i.title, kind_title(i.kind)),
             start: i.start.clone(),
             end: i.end.clone(),
             color: i.color.clone(),
+            end_day_label: i.end_day_label.clone(),
         })
         .collect();
     let routine = LockRoutine {
@@ -725,6 +806,7 @@ pub fn lock_snapshot(
                 title: t(&r.title, "Routine"),
                 time: r.time.clone(),
                 state: r.state,
+                day_label: r.day_label.clone(),
             })
             .collect(),
     };
@@ -784,8 +866,13 @@ pub fn lock_snapshot(
     .to_owned();
     let mut lines = Vec::new();
     if let Some(n) = &day.next {
+        let when = match n.day_label.as_deref() {
+            None => String::new(),
+            Some("Tomorrow") => " tomorrow".to_owned(),
+            Some(d) => format!(" on {d}"),
+        };
         lines.push(format!(
-            "First up: {} at {}.",
+            "First up{when}: {} at {}.",
             t(&n.title, "Event"),
             n.start
         ));
@@ -837,6 +924,9 @@ pub fn lock_snapshot(
         titles,
         stale: inp.sync.state != SyncState::Ok,
         now: day.now.clone(),
+        now_epoch: day.now_epoch,
+        tz: day.tz.clone(),
+        utc_offset_min: day.utc_offset_min,
         date_label: format!(
             "{} {} {}",
             weekday_name(today.weekday()),
@@ -897,6 +987,187 @@ pub fn boundaries(inp: &ViewInput<'_>) -> Vec<Timestamp> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ev(id: &str, start: &str, end: &str, url: bool) -> Event {
+        Event {
+            id: id.into(),
+            account: "a".into(),
+            calendar: "c".into(),
+            uid: id.into(),
+            title: id.into(),
+            when: EventWhen::Timed {
+                start: start.parse().unwrap(),
+                end: end.parse().unwrap(),
+            },
+            color: None,
+            url: url.then(|| "https://meet.google.com/x".to_owned()),
+            busy_only: false,
+            recurring: false,
+        }
+    }
+
+    fn build(now: &str, tz: &str, events: &[Event]) -> (DayView, LockSnapshot) {
+        let tz = TimeZone::get(tz).unwrap();
+        let cfg = Config::default();
+        let sync = SyncInfo::default();
+        let inp = ViewInput {
+            now: now.parse().unwrap(),
+            tz: &tz,
+            cfg: &cfg,
+            tasks: &[],
+            events,
+            done: &[],
+            log: &[],
+            sync: &sync,
+            generation: 1,
+        };
+        let day = day_view(&inp);
+        let ahead = ahead_view(&inp, 3);
+        let lock = lock_snapshot(
+            &inp,
+            &day,
+            &ahead,
+            LockInput {
+                state: LockState::Day,
+            },
+        );
+        (day, lock)
+    }
+
+    #[test]
+    fn h4_next_event_tomorrow_carries_a_day_label() {
+        // 21:34 in Kathmandu; the next event is tomorrow 18:30.
+        let events = [ev(
+            "climb",
+            "2026-11-28T12:45:00Z",
+            "2026-11-28T14:15:00Z",
+            false,
+        )];
+        let (day, lock) = build("2026-11-27T15:49:00Z", "Asia/Kathmandu", &events);
+        let n = day.next.unwrap();
+        assert_eq!(n.start, "18:30");
+        assert_eq!(n.day_label.as_deref(), Some("Tomorrow"));
+        assert_eq!(
+            n.in_min, 1256,
+            "minutes until tomorrow 18:30, across midnight"
+        );
+        assert_eq!(lock.next.unwrap().day_label.as_deref(), Some("Tomorrow"));
+        assert!(
+            lock.morning.lines[0].starts_with("First up tomorrow:"),
+            "{:?}",
+            lock.morning.lines
+        );
+        assert_eq!(day.free_until, None, "free for the rest of the day");
+    }
+
+    #[test]
+    fn h4_next_event_today_has_no_day_label() {
+        let events = [ev(
+            "lunch",
+            "2026-11-27T12:00:00Z",
+            "2026-11-27T13:00:00Z",
+            false,
+        )];
+        let (day, _) = build("2026-11-27T10:00:00Z", "Europe/London", &events);
+        assert_eq!(day.next.unwrap().day_label, None);
+    }
+
+    #[test]
+    fn h5_events_ending_at_or_after_midnight_end_at_24_00() {
+        let events = [
+            ev(
+                "late",
+                "2026-11-27T22:00:00Z",
+                "2026-11-28T00:00:00Z",
+                false,
+            ),
+            ev(
+                "over",
+                "2026-11-27T23:00:00Z",
+                "2026-11-28T01:00:00Z",
+                false,
+            ),
+        ];
+        let (day, lock) = build("2026-11-27T20:00:00Z", "Europe/London", &events);
+        let late = day.timeline.iter().find(|t| t.id == "late").unwrap();
+        assert_eq!(
+            (late.end.as_str(), late.end_day_label.as_deref()),
+            ("24:00", None)
+        );
+        let over = day.timeline.iter().find(|t| t.id == "over").unwrap();
+        assert_eq!(
+            (over.end.as_str(), over.end_day_label.as_deref()),
+            ("24:00", Some("Tomorrow"))
+        );
+        let n = day.next.unwrap();
+        assert_eq!((n.start.as_str(), n.end.as_str()), ("22:00", "24:00"));
+        assert!(
+            lock.timeline
+                .iter()
+                .any(|t| t.end == "24:00" && t.end_day_label.as_deref() == Some("Tomorrow"))
+        );
+    }
+
+    #[test]
+    fn l1_lock_timeline_keeps_the_next_blocks_not_the_first() {
+        // Fourteen half-hour blocks from 06:00 to 13:00, then two evening events.
+        let mut events: Vec<Event> = (0..14)
+            .map(|i| {
+                let s = jiff::Timestamp::from_second(1_795_759_200 + i * 1800).unwrap(); // 2026-11-27T06:00Z
+                Event {
+                    id: format!("m{i}"),
+                    ..ev(
+                        "m",
+                        &s.to_string(),
+                        &(s + SignedDuration::from_mins(30)).to_string(),
+                        false,
+                    )
+                }
+            })
+            .collect();
+        events.push(ev(
+            "dinner",
+            "2026-11-27T19:00:00Z",
+            "2026-11-27T20:00:00Z",
+            false,
+        ));
+        events.push(ev(
+            "film",
+            "2026-11-27T20:30:00Z",
+            "2026-11-27T22:00:00Z",
+            false,
+        ));
+        let (day, lock) = build("2026-11-27T15:00:00Z", "Europe/London", &events);
+        assert_eq!(day.timeline.len(), 16);
+        let starts: Vec<&str> = lock.timeline.iter().map(|t| t.start.as_str()).collect();
+        assert!(
+            starts.contains(&"19:00") && starts.contains(&"20:30"),
+            "{starts:?}"
+        );
+        assert!(lock.timeline.len() <= crate::sanitize::MAX_TIMELINE);
+    }
+
+    #[test]
+    fn day_labels() {
+        let d = jiff::civil::date(2026, 11, 27);
+        assert_eq!(day_label(d, d), None);
+        assert_eq!(
+            day_label(jiff::civil::date(2026, 11, 28), d).as_deref(),
+            Some("Tomorrow")
+        );
+        assert_eq!(
+            day_label(jiff::civil::date(2026, 11, 26), d).as_deref(),
+            Some("Yesterday")
+        );
+        assert_eq!(
+            day_label(jiff::civil::date(2026, 11, 25), d).as_deref(),
+            Some("Wed")
+        );
+        assert_eq!(
+            day_label(jiff::civil::date(2026, 11, 13), d).as_deref(),
+            Some("13 Nov")
+        );
+    }
 
     #[test]
     fn extreme_event_and_task_times_never_panic() {

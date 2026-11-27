@@ -109,6 +109,9 @@ fn due_factor(days_until: f64) -> f64 {
 struct Term {
     score: f64,
     reason: Option<String>,
+    // The "fits your free gap" term: its reason is only shown for a task
+    // that actually got a slot in that gap.
+    gap: bool,
 }
 
 fn in_context(
@@ -168,12 +171,13 @@ impl RuleRanker {
     // Day and minute counts are small, so the f64 casts are exact.
     #[expect(clippy::cast_precision_loss, reason = "small day and minute counts")]
     #[expect(clippy::too_many_lines, reason = "one block per scoring term")]
-    fn score(
+    fn terms(
         t: &Task,
         day: &DayContext<'_>,
+        now: Timestamp,
         today: Date,
         gap: Option<(i64, Option<Timestamp>)>,
-    ) -> (f64, String, bool) {
+    ) -> (Vec<Term>, bool) {
         let tz = day.tz;
         let dur = i64::from(t.duration_min.unwrap_or(day.cfg.default_duration_min));
         let mut terms: Vec<Term> = Vec::new();
@@ -183,8 +187,8 @@ impl RuleRanker {
             let days = days_between(today, d);
             let mut frac = days as f64;
             if let Some(Due::At(ts)) = t.due {
-                frac = ts.duration_since(day.now).as_secs_f64() / 86_400.0;
-                overdue = ts < day.now;
+                frac = ts.duration_since(now).as_secs_f64() / 86_400.0;
+                overdue = ts < now;
             } else {
                 overdue = d < today;
             }
@@ -202,6 +206,7 @@ impl RuleRanker {
             terms.push(Term {
                 score: 12.0 * due_factor(frac),
                 reason,
+                gap: false,
             });
         }
         if let Some(dl) = t.deadline {
@@ -214,12 +219,13 @@ impl RuleRanker {
             terms.push(Term {
                 score: 8.0 * due_factor(days as f64),
                 reason,
+                gap: false,
             });
         }
         if let Some(Due::At(ts)) = t.due
             && !overdue
         {
-            let left = ts.duration_since(day.now).as_mins();
+            let left = ts.duration_since(now).as_mins();
             let slack = left - dur;
             if (0..120).contains(&slack) || slack < 0 {
                 let s = if slack < 0 {
@@ -231,6 +237,7 @@ impl RuleRanker {
                 terms.push(Term {
                     score: s,
                     reason: Some(format!("Due at {at}, start soon")),
+                    gap: false,
                 });
             }
         }
@@ -248,12 +255,14 @@ impl RuleRanker {
             terms.push(Term {
                 score: 2.0,
                 reason: Some(reason),
+                gap: true,
             });
         }
-        if let Some((boost, reason)) = in_context(t, day.now, tz, day.cfg) {
+        if let Some((boost, reason)) = in_context(t, now, tz, day.cfg) {
             terms.push(Term {
                 score: boost,
                 reason: Some(reason),
+                gap: false,
             });
         }
         if t.recurring && overdue {
@@ -264,6 +273,7 @@ impl RuleRanker {
             terms.push(Term {
                 score: 1.5,
                 reason: Some(r),
+                gap: false,
             });
         }
         let prio = match t.priority {
@@ -276,23 +286,18 @@ impl RuleRanker {
             terms.push(Term {
                 score: prio,
                 reason: Some(format!("Priority {}", t.priority)),
+                gap: false,
             });
         }
         if dur <= 15 {
             terms.push(Term {
                 score: 1.0,
                 reason: Some(format!("Quick {dur} min")),
+                gap: false,
             });
         }
 
-        let score: f64 = terms.iter().map(|t| t.score).sum();
-        let reason = terms
-            .iter()
-            .filter(|t| t.reason.is_some())
-            .max_by(|a, b| a.score.total_cmp(&b.score))
-            .and_then(|t| t.reason.clone())
-            .unwrap_or_else(|| "No date, pick it up when free".to_owned());
-        (score, reason, overdue)
+        (terms, overdue)
     }
 }
 
@@ -344,44 +349,76 @@ pub fn meta(t: &Task, now: Timestamp, tz: &TimeZone) -> String {
 
 impl Ranker for RuleRanker {
     fn rank(&self, day: &DayContext<'_>) -> Ranking {
-        let today = day.now.to_zoned_datetime(day.tz.clone()).date();
+        let now = day.now;
+        let today = now.to_zoned_datetime(day.tz.clone()).date();
         let horizon = i64::from(day.cfg.horizon_days);
-        let gap = free_gap(day.now, day.busy, day.tz);
-        let mut folded_extra = 0u32;
-        let mut scored: Vec<(f64, &Task, String, bool)> = Vec::new();
+        // Order on a quarter-hour clock so it cannot churn every minute;
+        // reasons and `overdue` use the real time. The free gap starts where
+        // suggestions start: the next quarter hour.
+        let secs = now.as_second();
+        let quarter = Timestamp::from_second(secs - secs.rem_euclid(900)).unwrap_or(now);
+        let cursor = thyme_model::clock::plus(quarter, SignedDuration::from_mins(15));
+        let gap = free_gap(cursor, day.busy, day.tz);
+        let gap_end =
+            gap.map(|(mins, _)| thyme_model::clock::plus(cursor, SignedDuration::from_mins(mins)));
+        let mut scored: Vec<(f64, &Task, Vec<Term>, bool)> = Vec::new();
         for t in day.tasks {
             let due = due_date(t, day.tz);
             let in_window = due.is_some_and(|d| days_between(today, d) <= horizon)
                 || t.deadline
                     .is_some_and(|d| days_between(today, d) <= horizon);
             let urgent_undated = due.is_none() && t.priority < 4;
-            if !(in_window || urgent_undated) {
-                continue; // someday pool, not counted
-            }
-            // Recurring chores not due yet fold away.
-            if t.recurring && due.is_some_and(|d| d > today) {
-                folded_extra += 1;
+            // Someday tasks, tasks beyond the horizon and recurring chores not
+            // due yet are folded (counted, never hidden silently).
+            if !(in_window || urgent_undated) || (t.recurring && due.is_some_and(|d| d > today)) {
                 continue;
             }
-            let (score, reason, overdue) = Self::score(t, day, today, gap);
-            scored.push((score, t, reason, overdue));
+            let (order_terms, _) = Self::terms(t, day, quarter, today, gap);
+            let score: f64 = order_terms.iter().map(|x| x.score).sum();
+            let (terms, overdue) = Self::terms(t, day, now, today, gap);
+            scored.push((score, t, terms, overdue));
         }
         scored.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.title.cmp(&b.1.title)));
         let top_n = usize::try_from(day.cfg.top_n).unwrap_or(usize::MAX);
-        let folded =
-            u32::try_from(scored.len().saturating_sub(top_n)).unwrap_or(u32::MAX) + folded_extra;
+        scored.truncate(top_n);
+        let ids: Vec<&str> = scored.iter().map(|(_, t, _, _)| t.id.as_str()).collect();
+        let suggestions = suggest(&ids, day, cursor);
+        let tz = day.tz;
         let ranked: Vec<Ranked> = scored
             .into_iter()
-            .take(top_n)
-            .map(|(score, t, reason, overdue)| Ranked {
-                task_id: t.id.clone(),
-                score,
-                reason,
-                meta: meta(t, day.now, day.tz),
-                overdue,
+            .map(|(score, t, terms, overdue)| {
+                let slot = suggestions
+                    .iter()
+                    .find(|s| s.task_id == t.id)
+                    .filter(|s| gap_end.is_some_and(|g| s.end <= g));
+                let reason = terms
+                    .iter()
+                    .filter(|x| x.reason.is_some() && (!x.gap || slot.is_some()))
+                    .max_by(|a, b| a.score.total_cmp(&b.score))
+                    .and_then(|x| {
+                        if x.gap {
+                            slot.map(|s| {
+                                let hm = |ts: Timestamp| {
+                                    ClockTime(ts.to_zoned_datetime(tz.clone()).time()).to_string()
+                                };
+                                format!("Fits your free slot {}–{}", hm(s.start), hm(s.end))
+                            })
+                        } else {
+                            x.reason.clone()
+                        }
+                    })
+                    .unwrap_or_else(|| "No date, pick it up when free".to_owned());
+                Ranked {
+                    task_id: t.id.clone(),
+                    score,
+                    reason,
+                    meta: meta(t, now, tz),
+                    overdue,
+                }
             })
             .collect();
-        let suggestions = suggest(&ranked, day);
+        let folded =
+            u32::try_from(day.tasks.len().saturating_sub(ranked.len())).unwrap_or(u32::MAX);
         Ranking {
             ranked,
             folded,
@@ -391,7 +428,7 @@ impl Ranker for RuleRanker {
 }
 
 /// Place up to three untimed top tasks into today's free gaps.
-fn suggest(ranked: &[Ranked], day: &DayContext<'_>) -> Vec<Suggestion> {
+fn suggest(ranked: &[&str], day: &DayContext<'_>, start_at: Timestamp) -> Vec<Suggestion> {
     let Ok(end_of_day) = day
         .now
         .to_zoned_datetime(day.tz.clone())
@@ -404,15 +441,13 @@ fn suggest(ranked: &[Ranked], day: &DayContext<'_>) -> Vec<Suggestion> {
     };
     let mut busy: Vec<(Timestamp, Timestamp)> = day.busy.to_vec();
     busy.sort();
-    // Start at the next quarter hour.
-    let secs = day.now.as_second();
-    let mut cursor = Timestamp::from_second(secs + (900 - secs.rem_euclid(900))).unwrap_or(day.now);
+    let mut cursor = start_at;
     let mut out = Vec::new();
     for r in ranked {
         if out.len() >= 3 {
             break;
         }
-        let Some(t) = day.tasks.iter().find(|t| t.id == r.task_id) else {
+        let Some(t) = day.tasks.iter().find(|t| t.id == *r) else {
             continue;
         };
         if matches!(t.due, Some(Due::At(_))) {
@@ -517,7 +552,10 @@ mod tests {
         tasks.push(task("someday", None));
         let r = rank(&tasks, &[], &RankingConfig::default());
         assert_eq!(r.ranked.len(), 5);
-        assert_eq!(r.folded, 3, "2 beyond top 5 plus 1 recurring chore");
+        assert_eq!(
+            r.folded, 4,
+            "2 beyond top 5, 1 recurring chore, 1 someday task"
+        );
     }
 
     #[test]
@@ -527,7 +565,90 @@ mod tests {
         quick.duration_min = Some(45);
         let busy = [(at(11, 0), at(12, 0))];
         let r = rank(&[quick], &busy, &RankingConfig::default());
-        assert_eq!(r.ranked[0].reason, "Fits your free 1 h before 11:00");
+        // The gap starts at the next quarter hour, like the suggestions.
+        assert_eq!(r.ranked[0].reason, "Fits your free slot 10:15–11:00");
+    }
+
+    fn rank_at(now: Timestamp, tasks: &[Task], busy: &[(Timestamp, Timestamp)]) -> Ranking {
+        let cfg = RankingConfig::default();
+        RuleRanker.rank(&DayContext {
+            tasks,
+            now,
+            tz: &tz(),
+            busy,
+            cfg: &cfg,
+        })
+    }
+
+    #[test]
+    fn only_the_task_placed_in_the_gap_claims_it() {
+        // M1: a 15 min gap (10:45–11:00) cannot hold two 10 min tasks.
+        // Undated P3: the gap is each task's strongest reason.
+        let mut a = task("a", None);
+        a.priority = 3;
+        a.duration_min = Some(10);
+        let mut b = task("b", None);
+        b.priority = 3;
+        b.duration_min = Some(10);
+        let busy = [(at(11, 0), at(11, 30))];
+        let r = rank_at(at(10, 31), &[a, b], &busy);
+        let gap_claims: Vec<&str> = r
+            .ranked
+            .iter()
+            .filter(|x| x.reason.starts_with("Fits"))
+            .map(|x| x.reason.as_str())
+            .collect();
+        assert_eq!(gap_claims, vec!["Fits your free slot 10:45–10:55"]);
+        let placed = r
+            .suggestions
+            .iter()
+            .find(|s| s.start == at(10, 45))
+            .unwrap();
+        assert!(
+            r.ranked
+                .iter()
+                .any(|x| x.task_id == placed.task_id && x.reason.starts_with("Fits"))
+        );
+    }
+
+    #[test]
+    fn no_gap_reason_when_the_next_quarter_is_busy() {
+        let mut a = task("a", None);
+        a.priority = 3;
+        a.duration_min = Some(10);
+        let r = rank_at(at(10, 45), &[a], &[(at(11, 0), at(11, 30))]);
+        assert!(
+            !r.ranked[0].reason.starts_with("Fits"),
+            "{}",
+            r.ranked[0].reason
+        );
+    }
+
+    #[test]
+    fn overdue_uses_the_real_clock_not_the_quarter_hour() {
+        let t = task("t", Some(Due::At(at(10, 5))));
+        let r = rank_at(at(10, 10), &[t], &[]);
+        assert!(r.ranked[0].overdue);
+    }
+
+    #[test]
+    fn order_is_stable_within_a_quarter_hour() {
+        let tasks: Vec<Task> = (0..6)
+            .map(|i| {
+                let mut t = task(&format!("t{i}"), Some(Due::Date(D)));
+                t.duration_min = Some(15 * (i + 1));
+                t
+            })
+            .collect();
+        let busy = [(at(11, 0), at(12, 0))];
+        let order = |now| {
+            rank_at(now, &tasks, &busy)
+                .ranked
+                .into_iter()
+                .map(|r| r.task_id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(order(at(10, 0)), order(at(10, 14)));
     }
 
     #[test]
