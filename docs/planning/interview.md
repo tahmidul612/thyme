@@ -118,3 +118,27 @@ The user's core problem: they forget to check their to-do list and calendar, so 
 | Ranking signals | Must work when priorities are unused (all P4): time of day, lateness, duration, fit into free gaps, recurrence. Late weekly chores get spread into future free slots ("tomorrow 10:00 is free") | Observed: nearly all tasks are P4 |
 | Nudges | Panel pill alternates between the next event and the #1 ranked task; a morning briefing card on the first unlock of the day; gentle drift alerts for unchecked routine or P1 items (a notification after 15 min, and a line on the lock screen) | User picked all three |
 | Login screen | Idea for later: an SDDM theme showing the day at login. **Open question:** SDDM runs before login as its own user, so it can't use the user's session daemon or tokens. It would need a separate, sanitized, world-readable snapshot, which is a privacy trade-off | User suggestion |
+
+## Round 3: whole-product review against how the user actually works (2026-11-27)
+
+Observations that drove this round:
+- Face unlock dismisses the lock screen within about 3 s at the desk. The lock screen is mostly read from across the room or away from the keyboard.
+- Two 4K monitors are usually covered by windows, so the side panel is the always-visible surface.
+- Routine items pile up during busy weeks.
+- Most tasks are P4.
+- Work and personal Google accounts are separate.
+- RAM is tight.
+
+| Question | Answer | Rationale |
+| --- | --- | --- |
+| Night view | Dim clock plus the next evening routine item, until the sleep automation turns the lock view off | Keeps the evening routine in view |
+| Morning view | When `lockscreen on --at <alarm>` fires, the first view is a large "Good morning" briefing: first event, routine start, top 3 tasks, bin day | The phone automation already knows the wake time |
+| Work calendars | Both the personal and the work Google accounts are connected, so work events show with titles. Free/busy-only calendars still render as "Busy · work" blocks when that is all there is. The same event seen through two accounts is de-duplicated | Multi-account is the real setup |
+| Join | Join opens the right app and account for the calendar the event came from: Google Meet with `authuser=<account email>`, Zoom and Teams through their URI schemes, and an optional per-account browser profile or command template | User requirement |
+| Away mode | Not adopted | |
+| Catch-up reset | One action moves every missed routine instance to its next occurrence | Overdue walls are noise |
+| Time-of-day contexts | Configurable hours: work hours rank the work project higher, evenings favour chores and personal tasks, weekends favour catch-up | Priorities are unused, so context must carry the ranking |
+| Weekly review | On the review day, the Ahead view shows a weekly-review card: done vs missed, overdue to triage, unscheduled count, next week's load | The user keeps a Weekly Review project |
+| Someday pick | On a light day, surface one unscheduled item | Moves the backlog slowly |
+| Surface split | Panel = now/next + top task (always on); popup = Today with actions (on demand); **desktop widget = Ahead + the week**; lock = Today \| Ahead | Each surface adds something; desktop is rarely visible |
+| Trims | The workday bar becomes routine progress; Join appears only within 10 min of an event that has a link; only the user's own calendars show on the lock screen by default; a Todoist-mirror calendar is detected and skipped | |
