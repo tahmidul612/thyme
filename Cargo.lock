@@ -2105,10 +2105,20 @@ dependencies = [
 [[package]]
 name = "thyme-rank"
 version = "0.1.0"
+dependencies = [
+ "jiff",
+ "proptest",
+ "thyme-model",
+]
 
 [[package]]
 name = "thyme-routine"
 version = "0.1.0"
+dependencies = [
+ "jiff",
+ "proptest",
+ "thyme-model",
+]
 
 [[package]]
 name = "thymed"
