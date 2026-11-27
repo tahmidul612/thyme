@@ -1,0 +1,95 @@
+# Planning interview: decision log
+
+Interview held on 2026-11-27. Each row records the question, the user's answer and the reasoning. Where the answer differs from the option we recommended, the Rationale column says so. The user confirmed the feature list and the MVP cut at the end.
+
+## Content per surface
+
+| Question | Answer | Rationale |
+| --- | --- | --- |
+| Which tasks to show | Today, overdue and the next 3 days, ranked and folded by a decision model | User asked for a model that picks what comes first and hides the rest |
+| Desktop hero | Timeline of the day | User's choice over the recommended now/next card |
+| Desktop extras | Day-progress indicator; "Free until…" gap hint | Both are computed locally and need no extra API |
+| All-day / multi-day events | Chips above the list ("Conference · day 2 of 3") | They don't compete with timed events |
+| Empty or finished day | Calm "clear" state plus a one-line peek at tomorrow | |
+| Compact panel clock | Time · date, plus a next-event pill 30 min before an event and a progress underline during it | Quiet the rest of the time |
+| Panel popup | Day timeline, ranked tasks and a mini month with event dots; replaces the stock popup | |
+| Calendars | Chosen per calendar and per surface; each keeps its own colour, softened; declined events hidden | |
+
+## Ranking (decision model)
+
+| Question | Answer | Rationale |
+| --- | --- | --- |
+| Ranking design | A core of rules and a personal learner, plus an optional AI layer | See `docs/research/accounts-and-apis.md` § Task ranking |
+| Rule core | Taskwarrior-style urgency, deadline slack, and fit into the next free gap | Explainable, works offline, drives the lock screen |
+| Learner | Logistic regression on completions and snoozes; on after about 50 events | Learns from this user's own behaviour |
+| AI layer | Behind one trait, both off by default. Jev (hosted) or Kev-0.8B (local) produces cached per-task signals from titles; Claude Haiku 5.5 re-ranks the whole list with one-line reasons, only when data changes | User asked to include routing and decision models such as Jev. Research found Jev best for typed per-item signals and weak as the main ranker |
+
+## Interaction (panel and desktop only)
+
+| Question | Answer | Rationale |
+| --- | --- | --- |
+| Actions | Complete a task, snooze or reschedule, join a meeting link | Needs the `data:read_write` Todoist scope |
+| Open in app | Not chosen | |
+| Quick-add | None | User wants a viewer, not an input surface |
+| Proactive extras | Do Not Disturb during busy meetings; heads-up notification with Join; end-of-day summary | All opt-in |
+
+## Lock screen
+
+| Question | Answer | Rationale |
+| --- | --- | --- |
+| Privacy | **Titles shown by default**, with per-calendar and per-project exclusions and a privacy toggle | User overrode the proposed "titles hidden by default" invariant. The daemon applies the filtering |
+| Movement | Interval (30 s–15 min) and style (glide or fade) are configurable. Default: hold 2 min, glide about 1.2 s to a random safe spot that avoids the prompt zone and recent spots | Burn-in protection |
+| Dimming | Night-only, within configurable hours; off until the user sets them | |
+| Multi-monitor | Full view on the primary; a small clock on the others | |
+| Background | Slow ambient gradient | Burn-in safe and suits OLED. The wallpaper slot is ours, so we draw the background |
+| Password prompt | Fade our agenda out when the prompt shows | Depends on the spike: can the wallpaper detect the fader state? |
+| Stock clock | Already hidden on this machine (`alwaysShowClock=false`) | |
+| Remote control | CLI over the session D-Bus: `lockscreen on`, `off`, `status`, `on --at HH:MM` (one-shot), and recurring quiet hours. The daemon owns the timers | For an iPhone Sleep Focus automation over SSH: off at bedtime, on at the alarm time |
+| "Off" state | Clock-only night mode: a tiny, dim, drifting clock | |
+| Control surface | The CLI's verbs change only what is *displayed*. The greeter registers no D-Bus object and reads the state from its read-only snapshot | Keeps the lock screen display-only |
+
+## Look and motion
+
+| Question | Answer | Rationale |
+| --- | --- | --- |
+| Clock style | Several faces: digital by default, with analog-with-ring and typographic faces later | |
+| Typography | We suggest the best fonts (a bundled OFL display face for the clock, plus a UI face). The user can pick any font, use the system defaults, or mix the two | Chosen in Phase 4 |
+| Colour | Follow the Plasma colour scheme and accent, with an optional curated palette | User runs a Nord theme |
+| Light/dark | Follows the colour scheme | |
+| Motion | Calm and fluid: soft ease-out decelerations of 200–400 ms, no bounce | |
+| Reduced motion | Follow Plasma's animation speed, plus our own toggle | User chose both |
+
+## Accounts and sync
+
+| Question | Answer | Rationale |
+| --- | --- | --- |
+| Todoist | Personal API token for the MVP; OAuth later, after the loopback spike | Third-party loopback is unverified |
+| Google | Bring your own client ID now, in Personal or In-production mode, with a guided setup; optional build-time verified client ID later | Google's terms forbid embedding credentials in open source; the cap is 100 lifetime users |
+| Other sources | Generic ICS URLs; CalDAV (Nextcloud, Fastmail, iCloud) | Akonadi not chosen |
+| Multiple accounts | Any number per provider | |
+| Sync interval | Adaptive: every 2 min while active, every 10 min while locked, immediately on resume or network-up | |
+| Offline | Disk cache; "updated N min ago"; a stale badge after 15 min | |
+| No Secret Service | Encrypted file (oo7 backend), never plaintext; sync pauses in a "secrets locked" state | |
+
+## Distribution
+
+| Question | Answer | Rationale |
+| --- | --- | --- |
+| Channels | AUR (release and `-git`); KDE Store for the QML packages, pointing to the AUR | Flatpak can't install plasmoids or lock-screen plugins |
+| Settings UI | Plasmoid config for looks and content; a KCM for accounts and the lock screen; every write goes through the daemon | |
+| Licence | GPL-3.0-or-later | Matches the KDE ecosystem |
+| i18n | i18n-ready (KI18n / gettext, locale-aware dates); English only at launch | |
+
+## Feature list and MVP cut (confirmed)
+
+- **M1 (MVP):**
+  - the daemon: Todoist token, Google BYO OAuth plus ICS, the rule ranker, disk cache, D-Bus;
+  - the panel clock and popup;
+  - the desktop widget;
+  - complete, snooze and join;
+  - the lock-screen wallpaper: gradient, movement, night dimming, multi-monitor, and the prompt fade if the spike works;
+  - the `lockscreen` CLI and its schedule;
+  - the accounts KCM.
+- **M2:** CalDAV, the learned ranker, DND, heads-up notifications, the end-of-day summary.
+- **M3:** the AI layer (Jev/Kev and Haiku backends), more clock faces, the curated palette.
+- **M4:** Todoist OAuth, an optional verified Google client ID, the KDE Store listing.
