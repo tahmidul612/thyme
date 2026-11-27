@@ -1,0 +1,234 @@
+{
+ "v": 1,
+ "generation": 42,
+ "state": "day",
+ "titles": false,
+ "stale": false,
+ "now": "13:42",
+ "date_label": "Friday 27 November",
+ "all_day": [
+  "Event"
+ ],
+ "next": {
+  "title": "Event",
+  "start": "14:00",
+  "end": "15:00",
+  "in_min": 18
+ },
+ "timeline": [
+  {
+   "kind": "suggested",
+   "title": "Task",
+   "start": "13:45",
+   "end": "14:00",
+   "color": "#ec915c"
+  },
+  {
+   "kind": "event",
+   "title": "Event",
+   "start": "14:00",
+   "end": "15:00",
+   "color": "#87b188"
+  },
+  {
+   "kind": "suggested",
+   "title": "Task",
+   "start": "15:00",
+   "end": "15:45",
+   "color": "#ec915c"
+  },
+  {
+   "kind": "task",
+   "title": "Task",
+   "start": "16:00",
+   "end": "17:30",
+   "color": "#e3966a"
+  },
+  {
+   "kind": "busy",
+   "title": "Busy",
+   "start": "18:00",
+   "end": "18:30",
+   "color": "#a39684"
+  }
+ ],
+ "routine": {
+  "done": 3,
+  "total": 9,
+  "missed": 1,
+  "items": [
+   {
+    "title": "Routine",
+    "time": "08:00",
+    "state": "done"
+   },
+   {
+    "title": "Routine",
+    "time": "08:00",
+    "state": "missed"
+   },
+   {
+    "title": "Routine",
+    "time": "13:30",
+    "state": "done"
+   },
+   {
+    "title": "Routine",
+    "time": "14:00",
+    "state": "next"
+   },
+   {
+    "title": "Routine",
+    "time": "20:00",
+    "state": "upcoming"
+   },
+   {
+    "title": "Routine",
+    "time": "21:00",
+    "state": "upcoming"
+   },
+   {
+    "title": "Routine",
+    "time": "21:30",
+    "state": "upcoming"
+   },
+   {
+    "title": "Routine",
+    "time": "22:00",
+    "state": "upcoming"
+   },
+   {
+    "title": "Routine",
+    "time": "22:00",
+    "state": "upcoming"
+   }
+  ]
+ },
+ "ranked": [
+  {
+   "rank": 1,
+   "title": "Task",
+   "reason": "",
+   "warn": true
+  },
+  {
+   "rank": 2,
+   "title": "Task",
+   "reason": "",
+   "warn": false
+  },
+  {
+   "rank": 3,
+   "title": "Task",
+   "reason": "",
+   "warn": true
+  },
+  {
+   "rank": 4,
+   "title": "Task",
+   "reason": "",
+   "warn": false
+  },
+  {
+   "rank": 5,
+   "title": "Task",
+   "reason": "",
+   "warn": false
+  }
+ ],
+ "drift_alert": "Routine not checked · 5 h 42 late",
+ "ahead": {
+  "range_label": "Sat 28 – Mon 30",
+  "summary": "Catch-up chores Saturday, a light Sunday, Monday before travelling home.",
+  "days": [
+   {
+    "label": "Tomorrow",
+    "short": "Sat 28",
+    "load_pct": 60,
+    "load_label": "3 chores · 2 h 30",
+    "items": [
+     {
+      "time": "10:00",
+      "title": "Task",
+      "kind": "task"
+     },
+     {
+      "time": "10:00",
+      "title": "Task",
+      "kind": "task"
+     },
+     {
+      "time": "11:00",
+      "title": "Task",
+      "kind": "task"
+     }
+    ],
+    "routine_summary": "Routine as usual"
+   },
+   {
+    "label": "Sunday",
+    "short": "Sun 29",
+    "load_pct": 30,
+    "load_label": "Light · 1 chore",
+    "items": [
+     {
+      "time": "10:00",
+      "title": "Task",
+      "kind": "task"
+     },
+     {
+      "time": "19:00",
+      "title": "Task",
+      "kind": "bin"
+     }
+    ],
+    "routine_summary": "Routine as usual"
+   },
+   {
+    "label": "Monday",
+    "short": "Mon 30",
+    "load_pct": 45,
+    "load_label": "2 tasks · 2 h",
+    "items": [
+     {
+      "time": "",
+      "title": "Task",
+      "kind": "bin"
+     },
+     {
+      "time": "16:00",
+      "title": "Task",
+      "kind": "task"
+     },
+     {
+      "time": "",
+      "title": "Event",
+      "kind": "allday"
+     }
+    ],
+    "routine_summary": "Routine as usual"
+   }
+  ]
+ },
+ "night": {
+  "next_routine": "Routine",
+  "next_routine_time": "22:00"
+ },
+ "morning": {
+  "greeting": "Good morning",
+  "lines": [
+   "Routine starts at 08:00."
+  ],
+  "top3": [
+   "Task",
+   "Task",
+   "Task"
+  ]
+ },
+ "layout": {
+  "drift_every_s": 120,
+  "swap_every_s": 3600,
+  "move_style": "glide",
+  "reduce_motion": false
+ }
+}
