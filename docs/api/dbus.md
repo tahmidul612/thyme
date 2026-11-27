@@ -1,0 +1,99 @@
+# D-Bus API v1 (contract for v0.1)
+
+`thymed` and every front-end build against this contract. If you change it, change this file in the same commit and bump nothing silently.
+
+- **Bus:** session bus.
+- **Well-known name:** `io.github.OWNER.Thyme`.
+- **Object path:** `/io/github/OWNER/Thyme`.
+
+`OWNER` is a literal placeholder until the GitHub owner is chosen. Every identifier comes from one constants module (`thyme-model::ids`) and one QML file (`plasma/common/Ids.js`), so the rename is scripted.
+
+Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. Every payload has `"v": 1`. Times are local wall-clock strings `"HH:MM"`; dates are `"YYYY-MM-DD"`. `now` is the daemon's view of the current time, so clients render consistently.
+
+## `io.github.OWNER.Thyme.Agenda1` (panel, popup, desktop, CLI)
+
+| Member | Signature | Notes |
+| --- | --- | --- |
+| `Today()` | `→ s` | A `DayView` (below) |
+| `Ahead(u days)` | `→ s` | An `AheadView`; `days` is clamped to 1–7 |
+| `Complete(s task_id)` | `→ b` | Closes the task at the provider; on success the task leaves the views at the next `Changed` |
+| `Snooze(s task_id, s preset)` | `→ b` | `preset` ∈ `later_today`, `tomorrow`, `next_week` |
+| `CatchUp()` | `→ u` | Moves missed routine occurrences to their next occurrence; returns how many moved |
+| `Join(s event_id)` | `→ b` | The daemon opens the meeting link with the account-aware handler; clients never see the URL |
+| `Refresh()` | `→ ()` | Requests an immediate sync |
+| `Changed(u generation)` | signal | Emitted after any change to the views |
+
+### `DayView`
+
+```json
+{
+  "v": 1, "generation": 42, "now": "13:42", "date": "2026-11-27", "weekday": "Friday",
+  "sync": {"state": "ok|stale|offline|secrets_locked|needs_signin", "updated_min_ago": 1, "message": null},
+  "all_day": [{"title": "Long weekend away", "detail": "day 3 of 7", "calendar_color": "#87b188"}],
+  "next": {"event_id": "e1", "title": "Lunch", "start": "14:00", "end": "15:00", "in_min": 18, "joinable": false},
+  "free_until": "14:00",
+  "timeline": [{"id": "e1", "kind": "event|task|suggested|busy", "title": "Lunch", "start": "14:00", "end": "15:00",
+                "color": "#87b188", "past": false}],
+  "routine": {"done": 3, "total": 9, "missed": 1,
+              "items": [{"id": "r1", "title": "Breakfast", "time": "08:00", "state": "done|missed|next|upcoming"}]},
+  "ranked": [{"task_id": "t1", "rank": 1, "title": "Call a friend", "reason": "Quick 15 min, do it before lunch",
+              "meta": "due Wed", "overdue": true, "priority": 4, "duration_min": 15}],
+  "folded": 4,
+  "drift_alerts": [{"title": "Morning stretch", "late": "5 h 42"}]
+}
+```
+
+### `AheadView`
+
+```json
+{
+  "v": 1, "generation": 42, "range_label": "Sat 28 – Mon 30", "summary": "Catch-up chores Saturday, a light Sunday.",
+  "days": [{"date": "2026-11-28", "label": "Tomorrow", "short": "Sat 28", "load_pct": 60, "load_label": "3 chores · 2 h 30",
+            "items": [{"time": "10:00", "title": "Fridge clean-out", "kind": "task|event|bin|allday"}],
+            "routine_summary": "Routine as usual"}],
+  "week": [{"date": "2026-11-23", "dow": "Mon", "day": 23, "load_pct": 70, "done": 5, "missed": 0, "is_today": false}],
+  "someday_pick": {"task_id": "t9", "title": "Build a shelf"}
+}
+```
+
+## `io.github.OWNER.Thyme.LockView1` (lock screen: read-only, no write methods, ever)
+
+| Member | Signature | Notes |
+| --- | --- | --- |
+| `Snapshot()` | `→ s` | A `LockSnapshot`. Sanitised and bounded (≤ 16 KiB) |
+| `Changed()` | signal | Pull `Snapshot()` again |
+
+### `LockSnapshot`
+
+The daemon fills these from `DayView` and `AheadView` **after** sanitising:
+- lock exclusions applied;
+- strings ≤ 80 chars;
+- control and bidi characters stripped;
+- no ids, URLs, locations or descriptions.
+
+```json
+{
+  "v": 1, "generation": 42, "state": "day|night|off|morning", "titles": true, "stale": false, "now": "13:42",
+  "date_label": "Friday 27 November", "all_day": ["Long weekend away · day 3 of 7"],
+  "next": {"title": "Lunch", "start": "14:00", "end": "15:00", "in_min": 18},
+  "timeline": [{"kind": "event|task|suggested|busy", "title": "Lunch", "start": "14:00", "end": "15:00", "color": "#87b188"}],
+  "routine": {"done": 3, "total": 9, "missed": 1, "items": [{"title": "Breakfast", "time": "08:00", "state": "done"}]},
+  "ranked": [{"rank": 1, "title": "Call a friend", "reason": "Quick 15 min, do it before lunch", "warn": true}],
+  "drift_alert": "Morning stretch not checked · 5 h 42 late",
+  "ahead": {"range_label": "Sat 28 – Mon 30", "summary": "…", "days": [{"label": "Tomorrow", "short": "Sat 28", "load_pct": 60,
+             "load_label": "3 chores", "items": [{"time": "10:00", "title": "Fridge clean-out", "kind": "task"}], "routine_summary": "…"}]},
+  "night": {"next_routine": "Read", "next_routine_time": "22:00"},
+  "morning": {"greeting": "Good morning", "lines": ["Routine starts at 08:00 with breakfast."], "top3": ["…"]},
+  "layout": {"drift_every_s": 120, "swap_every_s": 3600, "move_style": "glide|fade", "reduce_motion": false}
+}
+```
+
+When `titles` is false, every title is replaced by its kind ("Event", "Task", "Routine"), and times stay.
+
+## `io.github.OWNER.Thyme.Control1` (display control; affects only what the lock screen shows)
+
+| Member | Signature | Notes |
+| --- | --- | --- |
+| `SetLockscreen(s state)` | `→ ()` | `state` ∈ `on`, `off` |
+| `SetLockscreenAt(s state, s at)` | `→ ()` | One-shot; `at` is `"HH:MM"` (next occurrence). It replaces any pending one-shot for that state |
+| `Status()` | `→ s` | `{"v":1,"lock_state":"day","pending":[{"state":"on","at":"06:45"}],"sync":{…},"accounts":[…]}` |
