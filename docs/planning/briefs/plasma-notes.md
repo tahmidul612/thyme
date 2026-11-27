@@ -27,17 +27,22 @@ plasma/tests/run.sh                       # everything; exit 0 = green
 scripts/install-plasma-dev.sh             # install or upgrade (user-local)
 python3 -I plasma/dev/mock_thymed.py &    # until `thymed --demo` lands
 plasmawindowed io.github.OWNER.thyme.clock
-plasma/dev/greeter-smoke.sh 34 -- --cycle 8   # greeter, all four lock states
+plasma/dev/greeter-smoke.sh 25 -- --cycle 5   # greeter, all four lock states (25 s cap)
 PRIMARY=DP-2 plasma/dev/greeter-smoke.sh 12   # PrimaryOutput honoured
+THYMED=path/to/thymed plasma/dev/greeter-smoke.sh 12   # against `thymed --demo`
 ```
 
 Use the Qt 6 tools in `/usr/lib/qt6/bin/`: `/usr/bin/qml` on this machine is Qt 5.15.
 
 ## Verification done
 
-- **Tests:** `plasma/tests/run.sh` is green: lock suite 24/24, plasmoid suite 25/25. `qmllint` reports no errors, the invariant check passes, and its self-test catches 18 violation classes.
-  - Lock tests: the Loader fallback with a broken `Agenda.qml` (only the root clock shows); no daemon keeps the fallback; every state renders in both roles with any QML warning failing the test; `titles: false` hides titles **even when the snapshot still contains them**; hostile payloads render literally; invalid JSON is rejected and the last good snapshot is kept; drift never repeats the last three offsets; Today and Ahead swap with the period.
-- **Greeter run (real `kscreenlocker_greet --testing`, two monitors, private bus):**
+- **Tests:** `plasma/tests/run.sh` is green.
+  - Lock suite 36/36, plasmoid suite 26/26.
+  - `qmllint` is strict: any warning fails except the named allowlist in `plasma/tests/lint.py` (Plasma's `i18n`, the singleton note, dynamic Loader-item and `Qt.application.screens` lookups).
+  - The invariant check passes, and its self-test catches 18 violation classes.
+  - Lock tests: the Loader fallback with a broken `Agenda.qml` (only the root clock shows); no daemon keeps the fallback; every state renders in both roles with any QML warning failing the test; `titles: false` hides titles **even when the snapshot still contains them**; hostile payloads render literally; invalid JSON is rejected and the last good snapshot is kept; drift never repeats the last three offsets; Today and Ahead swap with the period; glide and fade drift land on the offset with content visible; a `uiVisible` ancestor drives the prompt fade to 0 and back.
+  - `titles: false` is tested in all four states and both roles; it caught morning briefing lines leaking titles (fixed).
+- **Greeter run (real `kscreenlocker_greet --testing`, two 2560×1440 monitors, private bus, 25 s, against the mock and against `thymed --demo` from `feature/engine`):**
   - It runs to the timeout (exit 124).
   - Its stdout holds only its own `Locked at …` line.
   - The wallpaper calls nothing but `Snapshot`.
@@ -45,6 +50,8 @@ Use the Qt 6 tools in `/usr/lib/qt6/bin/`: `/usr/bin/qml` on this machine is Qt 
   - Both screens rendered day, night, off and morning, with Today on one screen and Ahead on the other.
   - No QML warnings came from our package.
 - **Plasmoid in Plasma:** `plasmawindowed` against the mock shows the full Ahead and week card. With the mock stopped it shows "Thyme isn't running" with both commands.
+- **Real daemon:** `thymed --demo` (built from an export of `feature/engine`) serves payloads that both front-ends render. Rendering them found overlapping short blocks in the plasmoid popup, fixed in `7e4c01a` with a test that no two block rects intersect.
+- **Real scale:** the lock views rendered at 2560×1440 (1.78× canvas scale) stay sharp.
 - **Renders vs mockups:** lock views via `plasma/dev/render-lock.qml`, plasmoid views via `plasma/tests/plasmoid/render.sh`, walnut and paper. All are close to the Hearth mockups.
 
 ## Decisions taken without the owner (conservative defaults)
@@ -75,8 +82,9 @@ Use the Qt 6 tools in `/usr/lib/qt6/bin/`: `/usr/bin/qml` on this machine is Qt 
 
 ## Things to know
 
-- **Screenshots can't prove the lock screen.** KWin blanks lock surfaces in screenshots (all-black or white captures). `greeter-smoke.sh` therefore injects a 2 s journal probe into **its own staged copy only**; the committed package never logs (`console.*` is banned). The probe reports screen, role, state and view.
+- **Screenshots can't prove the lock screen.** KWin blanks lock surfaces in screenshots (all-black or white captures), and `grabToImage` inside the greeter never calls back. `greeter-smoke.sh` therefore injects a 2 s journal probe into **its own staged copy only**; the committed package never logs (`console.*` is banned). The probe reports screen, role, state and view.
 - **The greeter activates helpers on the bus.** `xdg-desktop-portal` and `ksecretd` start on the smoke test's private bus and outlive it. The script kills every process carrying that bus address.
+- **An installed copy shadows the test copy.** A package in `~/.local/share` (XDG_DATA_HOME) wins over XDG_DATA_DIRS, so the smoke test points XDG_DATA_HOME at its own directory.
 - **Model arrays are `QVariantList`s, not JS `Array`s.** Arrays reaching a delegate's `modelData` fail `Array.isArray`, so `Theme.list()` accepts anything list-like.
 - **Plasmoid layout under `plasmawindowed`.** Items built before reaching their final window never laid out again, so views are created through Loaders once `Window.window` exists.
 - **The fallback is guarded twice.** `main.qml` hides its fallback clock only once the agenda has parsed a valid snapshot (`ready`). A missing daemon therefore shows the gradient and clock, not an empty agenda.
