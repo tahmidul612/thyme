@@ -2,6 +2,8 @@
 //
 // The `#[interface]` macro generates undocumented signal helpers.
 #![allow(missing_docs)]
+// D-Bus method arguments arrive owned.
+#![allow(clippy::needless_pass_by_value)]
 
 use std::sync::Arc;
 

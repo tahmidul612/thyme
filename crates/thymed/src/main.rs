@@ -17,7 +17,7 @@ struct Args {
     /// Serve invented demo data; no network, keyring or cache is used.
     #[arg(long)]
     demo: bool,
-    /// Config file (default: $XDG_CONFIG_HOME/thyme/config.toml).
+    /// Config file (default: `$XDG_CONFIG_HOME/thyme/config.toml`).
     #[arg(long, value_name = "PATH")]
     config: Option<PathBuf>,
     /// Do not watch logind (use the fixed sync interval).

@@ -26,6 +26,7 @@ fn sync_line(sync: &Value) -> String {
 }
 
 /// `thyme today`.
+#[expect(clippy::too_many_lines, reason = "one block per section")]
 pub fn today(v: &Value) -> String {
     let mut o = String::new();
     let _ = writeln!(

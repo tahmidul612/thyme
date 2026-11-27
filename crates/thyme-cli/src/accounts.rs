@@ -161,6 +161,7 @@ fn valid_color(c: &str) -> bool {
     c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit())
 }
 
+#[expect(clippy::too_many_lines, reason = "one arm per subcommand")]
 pub async fn run(cmd: AccountCmd) -> Result<()> {
     let path = config_path()?;
     match cmd {

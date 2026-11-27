@@ -653,6 +653,7 @@ fn ahead_kind_title(kind: AheadKind) -> &'static str {
 
 /// Build the lock snapshot from views already filtered for the lock screen.
 /// The caller sanitises the result.
+#[expect(clippy::too_many_lines, reason = "one block per snapshot field")]
 pub fn lock_snapshot(
     inp: &ViewInput<'_>,
     day: &DayView,
