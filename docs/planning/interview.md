@@ -12,6 +12,8 @@ Interview held on 2026-11-27. Each row records the question, the user's answer a
 | All-day / multi-day events | Chips above the list ("Conference · day 2 of 3") | They don't compete with timed events |
 | Empty or finished day | Calm "clear" state plus a one-line peek at tomorrow | |
 | Compact panel clock | Time · date, plus a next-event pill 30 min before an event and a progress underline during it | Quiet the rest of the time |
+| Surface roles | Panel-first: panels are the always-visible glance; the popup (click or global shortcut) is the full agenda for actions; the desktop widget carries the richer glanceable view for when few windows are open | User: windows usually cover the desktop; Win+D reveals it |
+| Panel orientation | One applet adapts to its panel. Horizontal: time · date + next-event pill. Vertical: stacked clock (HH over MM), a live day rail down the spare height, task count with an overdue dot. Each instance can toggle its parts | User runs a top panel and a vertical right-hand panel, both with clocks to replace |
 | Panel popup | Day timeline, ranked tasks and a mini month with event dots; replaces the stock popup | |
 | Calendars | Chosen per calendar and per surface; each keeps its own colour, softened; declined events hidden | |
 
