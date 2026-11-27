@@ -1,0 +1,341 @@
+//! Todoist over the unified API v1 with a personal token.
+//!
+//! - Reads: `POST /api/v1/sync` with `sync_token` (`*` for a full sync) and
+//!   `resource_types=["items","projects"]`. The sync token lives in memory,
+//!   so each daemon start does one full sync.
+//! - Writes: sync `commands` (`item_close`, `item_update`), which are
+//!   idempotent by uuid and report per-command `sync_status`.
+//! - `item_close` on a recurring task schedules its next occurrence (API
+//!   docs), which is how catch-up advances missed routine items.
+//! - Rescheduling a recurring task is refused: the docs do not say whether a
+//!   due update keeps the recurrence, and losing it would be destructive.
+
+use std::collections::HashMap;
+
+use jiff::civil::{Date, DateTime};
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, ZonedDateTime};
+use serde::Deserialize;
+use serde_json::json;
+use thyme_auth::Secret;
+use thyme_model::domain::global_id;
+use thyme_model::{Due, Task};
+
+use crate::net::{client, net_err, status_err};
+use crate::{Action, Delta, ProviderError, SyncContext, TaskDelta};
+
+/// Production API base.
+pub const API_BASE: &str = "https://api.todoist.com/api/v1";
+
+/// Todoist provider for one account.
+#[derive(Debug)]
+pub struct TodoistProvider {
+    account: String,
+    base: String,
+    token: Secret,
+    http: reqwest::Client,
+    sync_token: Option<String>,
+    projects: HashMap<String, String>,
+    // Recurring flag per native id, to refuse destructive reschedules.
+    recurring: HashMap<String, bool>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SyncResponse {
+    sync_token: String,
+    #[serde(default)]
+    full_sync: bool,
+    #[serde(default)]
+    items: Vec<RawItem>,
+    #[serde(default)]
+    projects: Vec<RawProject>,
+    #[serde(default)]
+    sync_status: HashMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawProject {
+    id: String,
+    name: String,
+    #[serde(default)]
+    is_deleted: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawDue {
+    date: String,
+    #[serde(default)]
+    timezone: Option<String>,
+    #[serde(default)]
+    string: Option<String>,
+    #[serde(default)]
+    is_recurring: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawDuration {
+    amount: u32,
+    unit: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawDeadline {
+    date: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawItem {
+    id: String,
+    content: String,
+    #[serde(default)]
+    project_id: Option<String>,
+    #[serde(default)]
+    labels: Vec<String>,
+    #[serde(default = "one")]
+    priority: u8,
+    #[serde(default)]
+    due: Option<RawDue>,
+    #[serde(default)]
+    deadline: Option<RawDeadline>,
+    #[serde(default)]
+    duration: Option<RawDuration>,
+    #[serde(default)]
+    checked: bool,
+    #[serde(default)]
+    is_deleted: bool,
+}
+
+fn one() -> u8 {
+    1
+}
+
+/// Parse a Todoist due date: `YYYY-MM-DD` (all day), a floating
+/// `YYYY-MM-DDTHH:MM:SS[.ffffff]` (local wall time), or a UTC `…Z`.
+pub fn parse_due(date: &str, tz: &TimeZone) -> Option<Due> {
+    if date.len() == 10 {
+        return date.parse::<Date>().ok().map(Due::Date);
+    }
+    if date.ends_with('Z') {
+        return date.parse::<Timestamp>().ok().map(Due::At);
+    }
+    let dt: DateTime = date.parse().ok()?;
+    dt.to_zoned_datetime(tz.clone())
+        .ok()
+        .map(|z| Due::At(z.timestamp()))
+}
+
+impl RawItem {
+    fn into_task(self, account: &str, projects: &HashMap<String, String>, tz: &TimeZone) -> Task {
+        let (due, recurring, recurrence) = match self.due {
+            Some(d) => {
+                let tz = d
+                    .timezone
+                    .as_deref()
+                    .and_then(|n| TimeZone::get(n).ok())
+                    .unwrap_or_else(|| tz.clone());
+                (parse_due(&d.date, &tz), d.is_recurring, d.string)
+            }
+            None => (None, false, None),
+        };
+        let duration_min = self.duration.and_then(|d| match d.unit.as_str() {
+            "minute" => Some(d.amount),
+            _ => None,
+        });
+        Task {
+            id: global_id(account, &self.id),
+            account: account.to_owned(),
+            native_id: self.id,
+            title: self.content,
+            project: self.project_id.and_then(|p| projects.get(&p).cloned()),
+            labels: self.labels,
+            // API priority 4 is the most urgent (p1 in the apps).
+            priority: 5u8.saturating_sub(self.priority.clamp(1, 4)),
+            due,
+            deadline: self.deadline.and_then(|d| d.date.get(..10)?.parse().ok()),
+            duration_min,
+            recurring,
+            recurrence: if recurring { recurrence } else { None },
+        }
+    }
+}
+
+impl TodoistProvider {
+    /// Provider against the production API.
+    ///
+    /// # Errors
+    /// Fails if the HTTP client cannot be built.
+    pub fn new(account: impl Into<String>, token: Secret) -> Result<Self, ProviderError> {
+        Self::with_base(account, token, API_BASE)
+    }
+
+    /// Provider against another base URL (tests).
+    ///
+    /// # Errors
+    /// Fails if the HTTP client cannot be built.
+    pub fn with_base(
+        account: impl Into<String>,
+        token: Secret,
+        base: impl Into<String>,
+    ) -> Result<Self, ProviderError> {
+        Ok(Self {
+            account: account.into(),
+            base: base.into(),
+            token,
+            http: client()?,
+            sync_token: None,
+            projects: HashMap::new(),
+            recurring: HashMap::new(),
+        })
+    }
+
+    /// Account id.
+    pub fn account(&self) -> &str {
+        &self.account
+    }
+
+    async fn post_sync(&self, form: &[(&str, String)]) -> Result<SyncResponse, ProviderError> {
+        let resp = self
+            .http
+            .post(format!("{}/sync", self.base))
+            .bearer_auth(self.token.expose())
+            .form(form)
+            .send()
+            .await
+            .map_err(net_err)?;
+        if !resp.status().is_success() {
+            return Err(status_err(resp.status()));
+        }
+        resp.json::<SyncResponse>()
+            .await
+            .map_err(|e| ProviderError::Parse(e.without_url().to_string()))
+    }
+
+    /// Incremental sync; the first call is a full sync.
+    ///
+    /// # Errors
+    /// See [`ProviderError`].
+    pub async fn sync(&mut self, ctx: &SyncContext) -> Result<Delta, ProviderError> {
+        let token = self.sync_token.clone().unwrap_or_else(|| "*".to_owned());
+        let resp = self
+            .post_sync(&[
+                ("sync_token", token),
+                ("resource_types", r#"["items","projects"]"#.to_owned()),
+            ])
+            .await?;
+        if resp.full_sync {
+            self.projects.clear();
+            self.recurring.clear();
+        }
+        for p in resp.projects {
+            if p.is_deleted {
+                self.projects.remove(&p.id);
+            } else {
+                self.projects.insert(p.id, p.name);
+            }
+        }
+        let mut upsert = Vec::new();
+        let mut remove = Vec::new();
+        for item in resp.items {
+            if item.checked || item.is_deleted {
+                self.recurring.remove(&item.id);
+                remove.push(global_id(&self.account, &item.id));
+            } else {
+                let task = item.into_task(&self.account, &self.projects, &ctx.tz);
+                self.recurring
+                    .insert(task.native_id.clone(), task.recurring);
+                upsert.push(task);
+            }
+        }
+        self.sync_token = Some(resp.sync_token);
+        let tasks = if resp.full_sync {
+            TaskDelta::Full(upsert)
+        } else {
+            TaskDelta::Partial { upsert, remove }
+        };
+        Ok(Delta {
+            tasks: Some(tasks),
+            events: None,
+            done: Vec::new(),
+        })
+    }
+
+    /// Close or reschedule a task.
+    ///
+    /// # Errors
+    /// [`ProviderError::Unsupported`] for rescheduling a recurring task;
+    /// [`ProviderError::Rejected`] when the command fails.
+    pub async fn act(&mut self, action: &Action, tz: &TimeZone) -> Result<(), ProviderError> {
+        let uuid = uuid::Uuid::new_v4().to_string();
+        let command = match action {
+            Action::Close { native_id } => {
+                json!({"type": "item_close", "uuid": uuid, "args": {"id": native_id}})
+            }
+            Action::Reschedule { native_id, due } => {
+                if self.recurring.get(native_id).copied().unwrap_or(false) {
+                    return Err(ProviderError::Unsupported(
+                        "rescheduling a recurring Todoist task could drop its recurrence",
+                    ));
+                }
+                let date = match due {
+                    Due::Date(d) => d.to_string(),
+                    // Floating local wall time, as the apps create it.
+                    Due::At(ts) => ZonedDateTime::new(*ts, tz.clone())
+                        .datetime()
+                        .strftime("%Y-%m-%dT%H:%M:%S")
+                        .to_string(),
+                };
+                json!({"type": "item_update", "uuid": uuid, "args": {"id": native_id, "due": {"date": date}}})
+            }
+        };
+        let resp = self
+            .post_sync(&[("commands", json!([command]).to_string())])
+            .await?;
+        match resp.sync_status.get(&uuid) {
+            Some(serde_json::Value::String(s)) if s == "ok" => Ok(()),
+            Some(other) => Err(ProviderError::Rejected(
+                other
+                    .get("error")
+                    .and_then(|e| e.as_str())
+                    .unwrap_or("command failed")
+                    .to_owned(),
+            )),
+            None => Err(ProviderError::Rejected("no sync_status".to_owned())),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_all_day_floating_and_utc_dues() {
+        let tz = TimeZone::get("Europe/Berlin").unwrap();
+        assert_eq!(
+            parse_due("2026-11-27", &tz),
+            Some(Due::Date(jiff::civil::date(2026, 11, 27)))
+        );
+        let floating = parse_due("2026-11-27T08:00:00.000000", &tz).unwrap();
+        assert_eq!(
+            floating,
+            Due::At("2026-11-27T07:00:00Z".parse().unwrap()),
+            "floating time is local wall time"
+        );
+        assert_eq!(
+            parse_due("2026-11-27T13:00:00.000000Z", &tz),
+            Some(Due::At("2026-11-27T13:00:00Z".parse().unwrap()))
+        );
+        assert_eq!(parse_due("garbage", &tz), None);
+    }
+
+    #[test]
+    fn maps_api_priority_to_user_facing_numbers() {
+        let tz = TimeZone::UTC;
+        let raw: RawItem =
+            serde_json::from_str(r#"{"id":"1","content":"x","priority":4}"#).unwrap();
+        assert_eq!(raw.into_task("a", &HashMap::new(), &tz).priority, 1);
+        let raw: RawItem =
+            serde_json::from_str(r#"{"id":"1","content":"x","priority":1}"#).unwrap();
+        assert_eq!(raw.into_task("a", &HashMap::new(), &tz).priority, 4);
+    }
+}

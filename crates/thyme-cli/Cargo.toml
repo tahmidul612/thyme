@@ -1,0 +1,29 @@
+[package]
+name = "thyme-cli"
+description = "Thyme command-line client (binary `thyme`)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "thyme"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+rpassword.workspace = true
+serde_json.workspace = true
+thyme-auth.workspace = true
+thyme-model.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }
+toml_edit.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,17 @@
+//! The Thyme engine: one scheduler, the SQLite cache, dedupe, the view
+//! builders, the lock-screen sanitiser and the lock display state.
+//!
+//! `thymed` wraps an [`Engine`] in D-Bus interfaces; nothing here knows
+//! about D-Bus.
+#![deny(missing_docs)]
+
+pub mod dedupe;
+mod engine;
+pub mod join;
+pub mod lockctl;
+pub mod paths;
+pub mod sanitize;
+pub mod store;
+pub mod views;
+
+pub use engine::{Clock, Engine, EngineError, EngineOptions, SnoozePreset};

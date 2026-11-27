@@ -17,11 +17,11 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
 | `Today()` | `→ s` | A `DayView` (below) |
 | `Ahead(u days)` | `→ s` | An `AheadView`; `days` is clamped to 1–7 |
 | `Complete(s task_id)` | `→ b` | Closes the task at the provider; on success the task leaves the views at the next `Changed` |
-| `Snooze(s task_id, s preset)` | `→ b` | `preset` ∈ `later_today`, `tomorrow`, `next_week` |
+| `Snooze(s task_id, s preset)` | `→ b` | `preset` ∈ `later_today`, `tomorrow`, `next_week`; another preset is an `InvalidArgs` error. Returns `false` for a recurring Todoist task (v0.1 does not reschedule those, to keep their recurrence) |
 | `CatchUp()` | `→ u` | Moves missed routine occurrences to their next occurrence; returns how many moved |
-| `Join(s event_id)` | `→ b` | The daemon opens the meeting link with the account-aware handler; clients never see the URL |
+| `Join(s event_id)` | `→ b` | Opens the meeting link of any event (the `next` one or any timeline event) with the account-aware handler; clients never see the URL. `false` when the event has no `https` link |
 | `Refresh()` | `→ ()` | Requests an immediate sync |
-| `Changed(u generation)` | signal | Emitted after any change to the views |
+| `Changed(u generation)` | signal | Emitted after any change to the views: new data, an action, or a rollover (the next event or a routine item changes, the lock state changes, the day changes). **Not** emitted per minute; clients compute countdowns locally from `now` |
 
 ### `DayView`
 
@@ -33,15 +33,23 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
   "next": {"event_id": "e1", "title": "Lunch", "start": "14:00", "end": "15:00", "in_min": 18, "joinable": false},
   "free_until": "14:00",
   "timeline": [{"id": "e1", "kind": "event|task|suggested|busy", "title": "Lunch", "start": "14:00", "end": "15:00",
-                "color": "#87b188", "past": false}],
+                "color": "#87b188", "past": false, "joinable": false}],
   "routine": {"done": 3, "total": 9, "missed": 1,
               "items": [{"id": "r1", "title": "Breakfast", "time": "08:00", "state": "done|missed|next|upcoming"}]},
   "ranked": [{"task_id": "t1", "rank": 1, "title": "Call a friend", "reason": "Quick 15 min, do it before lunch",
               "meta": "due Wed", "overdue": true, "priority": 4, "duration_min": 15}],
   "folded": 4,
-  "drift_alerts": [{"title": "Morning stretch", "late": "5 h 42"}]
+  "drift_alerts": [{"title": "Morning stretch", "late": "5 h 42"}],
+  "month": {"year": 2026, "month": 11, "busy": ["2026-11-27", "2026-11-28"]}
 }
 ```
+
+- `priority` is the user-facing Todoist number: 1 is most urgent, 4 is none (the API's 4 maps to 1).
+- `timeline[].joinable` is `true` for an event with a meeting link that starts within 10 min or is running; it is `false` for every other item.
+- `timeline[]` items of kind `suggested` carry the Hearth accent `#ea8b60` as `color`.
+- `routine.items[].time` and Ahead `items[].time` are `""` for untimed items.
+- `month.busy` lists the days of the current month with any event or task, for the popup's mini-month dots.
+- Optional values (`next`, `free_until`, `sync.message`, `duration_min`, `someday_pick`, …) are `null`, never omitted.
 
 ### `AheadView`
 
@@ -79,14 +87,17 @@ The daemon fills these from `DayView` and `AheadView` **after** sanitising:
   "timeline": [{"kind": "event|task|suggested|busy", "title": "Lunch", "start": "14:00", "end": "15:00", "color": "#87b188"}],
   "routine": {"done": 3, "total": 9, "missed": 1, "items": [{"title": "Breakfast", "time": "08:00", "state": "done"}]},
   "ranked": [{"rank": 1, "title": "Call a friend", "reason": "Quick 15 min, do it before lunch", "warn": true}],
+  "folded": 4,
   "drift_alert": "Morning stretch not checked · 5 h 42 late",
   "ahead": {"range_label": "Sat 28 – Mon 30", "summary": "…", "days": [{"label": "Tomorrow", "short": "Sat 28", "load_pct": 60,
              "load_label": "3 chores", "items": [{"time": "10:00", "title": "Fridge clean-out", "kind": "task"}], "routine_summary": "…"}]},
   "night": {"next_routine": "Read", "next_routine_time": "22:00"},
-  "morning": {"greeting": "Good morning", "lines": ["Routine starts at 08:00 with breakfast."], "top3": ["…"]},
+  "morning": {"greeting": "Good morning", "lines": ["Routine starts at 08:00 with breakfast."], "top3": [{"title": "Call a friend", "detail": "10:00 · 15 min"}]},
   "layout": {"drift_every_s": 120, "swap_every_s": 3600, "move_style": "glide|fade", "reduce_motion": false}
 }
 ```
+
+`morning.top3[].detail` is the task's time today and its duration, joined by " · ", or `""`.
 
 When `titles` is false, every title is replaced by its kind ("Event", "Task", "Routine"), and times stay.
 
@@ -94,6 +105,6 @@ When `titles` is false, every title is replaced by its kind ("Event", "Task", "R
 
 | Member | Signature | Notes |
 | --- | --- | --- |
-| `SetLockscreen(s state)` | `→ ()` | `state` ∈ `on`, `off` |
-| `SetLockscreenAt(s state, s at)` | `→ ()` | One-shot; `at` is `"HH:MM"` (next occurrence). It replaces any pending one-shot for that state |
-| `Status()` | `→ s` | `{"v":1,"lock_state":"day","pending":[{"state":"on","at":"06:45"}],"sync":{…},"accounts":[…]}` |
+| `SetLockscreen(s state)` | `→ ()` | `state` ∈ `on`, `off`; anything else is an `InvalidArgs` error |
+| `SetLockscreenAt(s state, s at)` | `→ ()` | One-shot; `at` is `"HH:MM"` (next occurrence). It replaces any pending one-shot for that state. A bad state or time is an `InvalidArgs` error |
+| `Status()` | `→ s` | `{"v":1,"lock_state":"day","pending":[{"state":"on","at":"06:45"}],"sync":{…},"accounts":[{"id":"todoist","kind":"todoist","name":"Todoist","state":"ok","updated_min_ago":1}],"demo":false}` |

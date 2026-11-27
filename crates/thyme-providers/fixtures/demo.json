@@ -1,0 +1,36 @@
+{
+  "_comment": "Invented demo data for `thymed --demo`. Days are offsets from today; times are local wall-clock.",
+  "tasks": [
+    {"id": "r-stretch", "title": "Morning stretch", "project": "Routine", "day": 0, "time": "07:30", "duration": 10, "recurring": true, "recurrence": "every day"},
+    {"id": "r-breakfast", "title": "Breakfast", "project": "Routine", "day": 1, "time": "08:00", "duration": 20, "recurring": true, "recurrence": "every day", "done_today": "08:00"},
+    {"id": "r-vitamins", "title": "Take vitamins", "project": "Routine", "day": 1, "time": "08:30", "duration": 5, "recurring": true, "recurrence": "every day", "done_today": "08:30"},
+    {"id": "r-walk", "title": "Lunch walk", "project": "Routine", "day": 0, "time": "13:00", "duration": 20, "recurring": true, "recurrence": "every weekday"},
+    {"id": "r-plants", "title": "Water the plants", "project": "Routine", "day": -2, "time": "18:00", "duration": 10, "recurring": true, "recurrence": "every 3 days"},
+    {"id": "r-tidy", "title": "Ten-minute tidy", "project": "Routine", "day": 0, "time": "19:30", "duration": 10, "recurring": true, "recurrence": "every day"},
+    {"id": "r-read", "title": "Read", "project": "Routine", "day": 0, "time": "22:00", "duration": 30, "recurring": true, "recurrence": "every day"},
+    {"id": "t-call", "title": "Call a friend", "project": "Personal", "day": -2, "duration": 15},
+    {"id": "t-invoice", "title": "Send the sample invoice", "project": "Work", "day": 0, "time": "16:00", "duration": 30, "priority": 2},
+    {"id": "t-review", "title": "Review the draft outline", "project": "Work", "day": 0, "duration": 45},
+    {"id": "t-fridge", "title": "Fridge clean-out", "project": "Home", "day": 1, "time": "10:00", "duration": 40, "recurring": true, "recurrence": "every 2 weeks"},
+    {"id": "t-laundry", "title": "Laundry", "project": "Home", "day": -1, "duration": 60, "recurring": true, "recurrence": "every week"},
+    {"id": "t-bins", "title": "Put the bins out", "project": "Home", "day": 2, "time": "19:00", "duration": 5, "recurring": true, "recurrence": "every week"},
+    {"id": "t-library", "title": "Return library books", "project": "Errands", "day": 2, "duration": 20},
+    {"id": "t-bike", "title": "Pump the bike tyres", "project": "Errands", "day": 3, "duration": 10},
+    {"id": "t-gift", "title": "Order a birthday card", "project": "Personal", "day": 1, "duration": 10, "priority": 3},
+    {"id": "t-shelf", "title": "Build a shelf", "project": "Someday"},
+    {"id": "t-recipe", "title": "Try a new soup recipe", "project": "Someday"}
+  ],
+  "events": [
+    {"id": "e-away", "title": "Long weekend away", "calendar": "Personal", "color": "#87b188", "day": -2, "all_day_days": 5},
+    {"id": "e-standup", "title": "Team sync", "calendar": "Work", "color": "#7aa2c8", "day": 0, "start": "09:30", "end": "09:45", "url": "https://meet.google.com/aaa-bbbb-ccc", "recurring": true},
+    {"id": "e-dentist", "title": "Dentist check-up", "calendar": "Personal", "color": "#87b188", "day": 0, "start": "11:00", "end": "11:30"},
+    {"id": "e-lunch", "title": "Lunch with Sam", "calendar": "Personal", "color": "#87b188", "day": 0, "start": "12:30", "end": "13:30"},
+    {"id": "e-busy", "title": "Busy", "calendar": "Work", "color": "#7aa2c8", "day": 0, "start": "14:30", "end": "15:30", "busy": true},
+    {"id": "e-design", "title": "Design review", "calendar": "Work", "color": "#7aa2c8", "day": 0, "start": "17:00", "end": "17:45", "url": "https://meet.google.com/ddd-eeee-fff"},
+    {"id": "e-climb", "title": "Climbing session", "calendar": "Personal", "color": "#87b188", "day": 1, "start": "18:30", "end": "20:00"},
+    {"id": "e-market", "title": "Farmers market", "calendar": "Personal", "color": "#87b188", "day": 2, "start": "09:00", "end": "10:30"},
+    {"id": "e-family", "title": "Family video call", "calendar": "Personal", "color": "#87b188", "day": 3, "start": "17:00", "end": "18:00", "url": "https://meet.google.com/ggg-hhhh-iii"},
+    {"id": "e-yoga", "title": "Yoga class", "calendar": "Personal", "color": "#87b188", "day": -3, "start": "18:00", "end": "19:00"},
+    {"id": "e-planning", "title": "Quarterly planning", "calendar": "Work", "color": "#7aa2c8", "day": 4, "start": "10:00", "end": "12:00"}
+  ]
+}
