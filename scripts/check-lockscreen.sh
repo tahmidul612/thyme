@@ -82,7 +82,7 @@ banned=(
     '\bTextInput\b' '\bTextEdit\b' '\bTextField\b' '\bTextArea\b' 'Text\.RichText' 'Text\.StyledText'
     'Text\.MarkdownText' 'Text\.AutoText' 'onLinkActivated' '\bImage\b' '\bAnimatedImage\b' '\bWebEngine' '\bWebView\b'
     'file:' 'https?:' '\bSystemBus\b' 'DBus\.Properties' '\bProperties[[:space:]]*\{' 'registerObject' 'registerService'
-    'Bus\.call\(' 'Bus\.[A-Za-z]*[Ss]ync\(' 'Qt\.application\.(quit|exit)'
+    'grabToImage' 'saveToFile' 'Bus\.call\(' 'Bus\.[A-Za-z]*[Ss]ync\(' 'Qt\.application\.(quit|exit)'
 )
 for pat in "${banned[@]}"; do
     while IFS= read -r hit; do

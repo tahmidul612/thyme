@@ -11,7 +11,8 @@ import "lock"
 Item {
     id: agenda
 
-    property Item wallpaperRoot: null
+    // The WallpaperItem (its `configuration` map is read below).
+    property var wallpaperRoot: null
     readonly property var config: wallpaperRoot && wallpaperRoot.configuration ? wallpaperRoot.configuration : ({})
 
     // ── Snapshot ───────────────────────────────────────────────

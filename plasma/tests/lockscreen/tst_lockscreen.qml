@@ -135,18 +135,25 @@ Item {
             }
         }
 
-        function test_titles_false_hides_titles() {
-            const snap = stage.fixture("lock-day")
+        function test_titles_false_hides_titles_data() {
+            const rows = []
+            for (const f of ["lock-day", "lock-night", "lock-off", "lock-morning"])
+                for (const v of ["today", "ahead"])
+                    rows.push({ tag: f + "/" + v, fixture: f, view: v })
+            return rows
+        }
+
+        function test_titles_false_hides_titles(data) {
+            const snap = stage.fixture(data.fixture)
             snap.titles = false // titles still present: the view must hide them itself
-            for (const view of ["today", "ahead"]) {
-                const v = createTemporaryObject(lockViewComp, stage, { view: view })
-                v.snapshot = snap
-                wait(50)
-                const shown = stage.texts(v).join("\n")
-                for (const t of stage.titles)
-                    verify(shown.indexOf(t) < 0, view + " leaked title '" + t + "'")
-                verify(shown.indexOf("Task") >= 0 || shown.indexOf("Event") >= 0, view)
-            }
+            const v = createTemporaryObject(lockViewComp, stage, { view: data.view })
+            v.snapshot = snap
+            wait(50)
+            const shown = stage.texts(v).join("\n")
+            for (const t of stage.titles)
+                verify(shown.indexOf(t) < 0, data.tag + " leaked title '" + t + "'")
+            if (snap.state === "day")
+                verify(shown.indexOf("Task") >= 0 || shown.indexOf("Event") >= 0, data.tag)
         }
 
         function test_hostile_snapshot_renders() {
@@ -202,6 +209,45 @@ Item {
             const first = a.view
             a.epochS = a.swapEveryS + 1
             verify(a.view !== first, "the view swaps each period")
+        }
+    }
+
+    Item {
+        id: promptHost
+        property bool uiVisible: false
+        width: 1440; height: 810
+    }
+
+    TestCase {
+        name: "LockMotion"
+        when: windowShown
+
+        function test_drift_styles_data() {
+            return [{ tag: "glide", style: "glide" }, { tag: "fade", style: "fade" }]
+        }
+
+        function test_drift_styles(data) {
+            const v = createTemporaryObject(lockViewComp, stage, { view: "today", reduceMotion: false, moveStyle: data.style })
+            v.snapshot = stage.fixture("lock-day")
+            v.drift(-36, 22)
+            tryCompare(v, "dx", -36, 4000)
+            tryCompare(v, "dy", 22, 4000)
+            wait(Theme.fade)
+            const mover = v.children[v.children.length - 1].children[0]
+            compare(mover.opacity, 1, "content visible again after the move")
+        }
+
+        function test_prompt_fades_content() {
+            const a = createTemporaryObject(agendaComp, promptHost)
+            a.accept(JSON.stringify(stage.fixture("lock-day")))
+            a.wallpaperRoot = promptHost
+            tryVerify(() => a.promptHolder === promptHost, 3000, "prompt holder found by the walk")
+            const content = a.children[a.children.length - 1].children[a.children[a.children.length - 1].children.length - 1]
+            compare(content.opacity, 1)
+            promptHost.uiVisible = true
+            tryCompare(content, "opacity", 0, 2000)
+            promptHost.uiVisible = false
+            tryCompare(content, "opacity", 1, 2000)
         }
     }
 }

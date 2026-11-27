@@ -41,7 +41,8 @@ Item {
         }
         Item { width: 1; height: 30 }
         Repeater {
-            model: Theme.list(morning.brief.lines, 4)
+            // Briefing lines quote titles, so they hide with `titles: false`.
+            model: morning.snapshot.titles === false ? [] : Theme.list(morning.brief.lines, 4)
             delegate: PlainText {
                 required property var modelData
                 width: parent.width

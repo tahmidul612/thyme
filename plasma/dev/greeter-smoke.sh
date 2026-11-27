@@ -29,7 +29,8 @@ mkdir -p "$out/data/plasma/wallpapers" "$out/config"
 cp -r "$out/build/$lock" "$out/data/plasma/wallpapers/$lock"
 # Probe: the committed package never logs (console.* is banned), so this run's
 # staged copy gets a 2 s timer reporting each screen's state to the journal.
-# KWin blanks lock surfaces in screenshots, so the journal is the evidence.
+# KWin blanks lock surfaces in screenshots, and grabToImage never completes in
+# the greeter, so this log is the evidence; see plasma/dev/render-lock.qml for pixels.
 python3 -I - "$out/data/plasma/wallpapers/$lock/contents/ui/Agenda.qml" <<'PY'
 import sys
 p = sys.argv[1]
@@ -64,7 +65,7 @@ python3 -I "$here/mock_thymed.py" "$@" 2>"$out/mock.log" &
 mock=$!
 sleep 1
 since="$(date '+%Y-%m-%d %H:%M:%S')"
-XDG_CONFIG_HOME="$out/config" XDG_DATA_DIRS="$out/data:/usr/local/share:/usr/share" \
+QT_FORCE_STDERR_LOGGING=1 XDG_CONFIG_HOME="$out/config" XDG_DATA_HOME="$out/data" XDG_DATA_DIRS="$out/data:/usr/local/share:/usr/share" \
     timeout "$secs" /usr/lib/kscreenlocker_greet --testing >"$out/greeter.stdout" 2>"$out/greeter.stderr" &
 greeter=$!
 # Screenshots part-way through (best effort).
@@ -100,15 +101,15 @@ echo "snapshots:  $snapshots Snapshot calls; other calls: $others"
 echo "stdout:     $(tr '\n' ' ' <"$out/greeter.stdout")"
 find "$out" -maxdepth 1 -name 'shot-*.png' | sort | sed 's/^/shot:       /'
 echo "seen (screen, state, view):"
-grep -oE 'THYME-SMOKE .*' "$out/journal.log" | sed -E 's/^THYME-SMOKE //' | sort | uniq -c | sed 's/^/  /'
-ours="$(grep -E "plasma/wallpapers/$lock" "$out/journal.log" | grep -v THYME-SMOKE || true)"
+grep -hoE 'THYME-SMOKE .*' "$out/journal.log" "$out/greeter.stderr" | sed -E 's/^THYME-SMOKE //' | sort | uniq -c | sed 's/^/  /'
+ours="$(grep -hE "plasma/wallpapers/$lock" "$out/journal.log" "$out/greeter.stderr" | grep -v THYME-SMOKE || true)"
 
 fail=0
 [[ "$code" == 124 ]] || { echo "FAIL: greeter exited $code before the timeout"; fail=1; }
 [[ -z "$stdout_extra" ]] || { echo "FAIL: unexpected greeter stdout: $stdout_extra"; fail=1; }
 [[ "$snapshots" -ge 1 ]] || { echo "FAIL: the wallpaper never pulled a Snapshot"; fail=1; }
 [[ "$others" -eq 0 ]] || { echo "FAIL: the greeter called something other than Snapshot"; fail=1; }
-grep -q 'THYME-SMOKE.*ready=true' "$out/journal.log" || { echo "FAIL: the agenda never went live"; fail=1; }
+grep -qh 'THYME-SMOKE.*ready=true' "$out/journal.log" "$out/greeter.stderr" || { echo "FAIL: the agenda never went live"; fail=1; }
 [[ -z "$ours" ]] || { echo "FAIL: QML warnings from the lock package:"; echo "$ours"; fail=1; }
 [[ "$fail" -eq 0 ]] && echo "greeter smoke: ok"
 exit "$fail"

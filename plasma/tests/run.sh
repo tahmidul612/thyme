@@ -19,16 +19,10 @@ printf 'import QtQuick\nimport org.thyme.does.not.exist\nItem { property bool re
 "$root/scripts/check-lockscreen.sh"
 "$here/check-lockscreen-selftest.sh" >/dev/null && echo "check-lockscreen self-test: ok"
 
-lint() { # dir files...
-    local dir="$1"; shift
-    (cd "$dir" && "$qt/qmllint" -I /usr/lib/qt6/qml "$@") 2>&1 | grep -E '^Error' && return 1 || true
-}
-lint "$build/io.github.OWNER.thyme.lock/contents/ui" ./*.qml lock/*.qml
-echo "qmllint lock: no errors"
+# Any qmllint warning fails, except the named allowlist in lint.py.
+python3 -I "$here/lint.py" "$build/io.github.OWNER.thyme.lock/contents/ui"
 if [[ -d "$build/io.github.OWNER.thyme.clock/contents/ui" ]]; then
-    mapfile -t clock_qml < <(cd "$build/io.github.OWNER.thyme.clock/contents/ui" && find . -name '*.qml' | sort)
-    lint "$build/io.github.OWNER.thyme.clock/contents/ui" "${clock_qml[@]}"
-    echo "qmllint plasmoid: no errors"
+    python3 -I "$here/lint.py" "$build/io.github.OWNER.thyme.clock/contents/ui"
 fi
 
 export QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1 QT_FORCE_STDERR_LOGGING=1 QT_NO_XDG_DESKTOP_PORTAL=1
