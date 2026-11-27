@@ -1,0 +1,207 @@
+// Lock-screen tests. Run through plasma/tests/run.sh, which stages the
+// packages, builds the broken-Agenda variant and sets up a private bus.
+import QtQuick
+import QtTest
+import "../../build/io.github.OWNER.thyme.lock/contents/ui"
+import "../../build/io.github.OWNER.thyme.lock/contents/ui/lock"
+
+Item {
+    id: stage
+    width: 1440
+    height: 810
+
+    readonly property string pkg: Qt.resolvedUrl("../../build/io.github.OWNER.thyme.lock/contents/ui/")
+    readonly property string brokenPkg: Qt.resolvedUrl("../../build/lock-broken/contents/ui/")
+    readonly property var titles: ["Call a friend", "Desk reset", "Guitar practice", "Water the plants", "Laundry",
+        "Lunch", "Breakfast", "Morning stretch", "Fridge clean-out", "Sort old mail", "Put the bins out",
+        "Recycling day", "Pack for the trip", "Long weekend away", "Read", "Dinner", "Journal"]
+
+    function fixture(name) {
+        const xhr = new XMLHttpRequest()
+        xhr.open("GET", Qt.resolvedUrl("../../dev/fixtures/" + name + ".json"), false)
+        xhr.send()
+        return JSON.parse(xhr.responseText)
+    }
+
+    // Every visible text string under an item.
+    function texts(item, out) {
+        out = out || []
+        if (!item || item.visible === false || item.opacity === 0)
+            return out
+        if (item.text !== undefined && typeof item.text === "string" && item.text.length)
+            out.push(item.text)
+        for (let i = 0; i < item.children.length; ++i)
+            texts(item.children[i], out)
+        return out
+    }
+
+    function findRoot(item, name) {
+        if (!item) return null
+        if (item.objectName === name) return item
+        for (let i = 0; i < item.children.length; ++i) {
+            const r = findRoot(item.children[i], name)
+            if (r) return r
+        }
+        return null
+    }
+
+    Component {
+        id: lockViewComp
+        LockView { width: 1440; height: 810; reduceMotion: true; clock: "13:42"; nowMin: 822 }
+    }
+
+    Component {
+        id: agendaComp
+        Agenda { width: 1440; height: 810 }
+    }
+
+    TestCase {
+        name: "LockRoot"
+        when: windowShown
+
+        function rootFrom(base) {
+            const c = Qt.createComponent(base + "main.qml")
+            compare(c.status, Component.Ready, c.errorString())
+            const root = c.createObject(stage, { width: 1440, height: 810 })
+            verify(root !== null)
+            return root
+        }
+
+        function loaderOf(root) {
+            for (let i = 0; i < root.children.length; ++i)
+                if (root.children[i].status !== undefined && root.children[i].source !== undefined)
+                    return root.children[i]
+            return null
+        }
+
+        function test_broken_agenda_falls_back() {
+            ignoreWarning(/not installed|Agenda\.qml/)
+            const root = rootFrom(stage.brokenPkg)
+            const loader = loaderOf(root)
+            verify(loader !== null)
+            tryCompare(loader, "status", Loader.Error, 5000)
+            compare(root.agendaLive, false)
+            const shown = stage.texts(root)
+            verify(shown.length === 1 && /^\d\d:\d\d$/.test(shown[0]), "fallback clock only: " + shown)
+            root.destroy()
+        }
+
+        function test_no_daemon_keeps_fallback() {
+            const root = rootFrom(stage.pkg)
+            const loader = loaderOf(root)
+            tryCompare(loader, "status", Loader.Ready, 5000)
+            wait(300)
+            compare(loader.item.ready, false)
+            compare(root.agendaLive, false)
+            verify(/^\d\d:\d\d$/.test(stage.texts(root)[0]))
+            root.destroy()
+        }
+    }
+
+    TestCase {
+        name: "LockStates"
+        when: windowShown
+
+        function init() { failOnWarning(/.*/) }
+
+        function render(fixtureName, view) {
+            const v = createTemporaryObject(lockViewComp, stage, { view: view })
+            v.snapshot = stage.fixture(fixtureName)
+            wait(50)
+            return v
+        }
+
+        function test_states_data() {
+            const rows = []
+            for (const f of ["lock-day", "lock-night", "lock-off", "lock-morning", "lock-notitles"])
+                for (const v of ["today", "ahead"])
+                    rows.push({ tag: f + "/" + v, fixture: f, view: v })
+            return rows
+        }
+
+        function test_states(data) {
+            const v = render(data.fixture, data.view)
+            const shown = stage.texts(v)
+            const state = v.snap.state
+            if (state === "day") {
+                verify(shown.indexOf(data.view === "today" ? "TODAY" : "AHEAD") >= 0, shown.join("|"))
+            } else if (state === "morning" && data.view === "today") {
+                verify(shown.indexOf("TODAY’S TOP 3") >= 0, shown.join("|"))
+            } else if ((state === "night" || state === "off") && data.view === "today") {
+                verify(shown.indexOf("13:42") >= 0, shown.join("|"))
+                verify(shown.indexOf("TODAY") < 0)
+            } else if ((state === "night" || state === "off") && data.view === "ahead") {
+                compare(shown.length, 0, "the Ahead screen is blank at night: " + shown)
+            }
+        }
+
+        function test_titles_false_hides_titles() {
+            const snap = stage.fixture("lock-day")
+            snap.titles = false // titles still present: the view must hide them itself
+            for (const view of ["today", "ahead"]) {
+                const v = createTemporaryObject(lockViewComp, stage, { view: view })
+                v.snapshot = snap
+                wait(50)
+                const shown = stage.texts(v).join("\n")
+                for (const t of stage.titles)
+                    verify(shown.indexOf(t) < 0, view + " leaked title '" + t + "'")
+                verify(shown.indexOf("Task") >= 0 || shown.indexOf("Event") >= 0, view)
+            }
+        }
+
+        function test_hostile_snapshot_renders() {
+            const v = createTemporaryObject(lockViewComp, stage, { view: "today" })
+            v.snapshot = { v: 1, state: "day", titles: true, timeline: [{ kind: "event", title: "<b>x</b>", start: "bad", color: "javascript:1" }],
+                           routine: { items: "nope" }, ranked: [{ title: "<a href='x'>y</a>", rank: "z" }], ahead: null }
+            wait(50)
+            verify(stage.texts(v).indexOf("<a href='x'>y</a>") >= 0, "markup shown literally")
+        }
+
+        function test_empty_snapshot_renders() {
+            const v = createTemporaryObject(lockViewComp, stage, { view: "today" })
+            v.snapshot = { v: 1, state: "day" }
+            wait(50)
+            verify(stage.texts(v).indexOf("Free for the rest of the day") >= 0)
+        }
+    }
+
+    TestCase {
+        name: "LockAgenda"
+        when: windowShown
+
+        function test_accepts_only_valid_snapshots() {
+            const a = createTemporaryObject(agendaComp, stage)
+            verify(!a.accept("not json"))
+            verify(!a.accept(JSON.stringify({ v: 2, state: "day" })))
+            verify(!a.accept(JSON.stringify({ v: 1 })))
+            verify(!a.accept("x".repeat(20000)))
+            compare(a.ready, false)
+            verify(a.accept(JSON.stringify(stage.fixture("lock-day"))))
+            compare(a.ready, true)
+            // A bad payload later keeps the last good snapshot.
+            verify(!a.accept("{"))
+            compare(a.snapshot.state, "day")
+        }
+
+        function test_drift_never_repeats_last_three() {
+            const a = createTemporaryObject(agendaComp, stage)
+            const seen = []
+            for (let i = 0; i < 200; ++i) {
+                const o = a.nextOffset()
+                const k = o.join(",")
+                verify(seen.slice(-3).indexOf(k) < 0, "repeat at " + i + ": " + k)
+                verify(Math.abs(o[0]) <= 40 && Math.abs(o[1]) <= 40)
+                seen.push(k)
+            }
+        }
+
+        function test_view_alternates_with_phase() {
+            const a = createTemporaryObject(agendaComp, stage)
+            a.accept(JSON.stringify(stage.fixture("lock-day")))
+            a.epochS = 0
+            const first = a.view
+            a.epochS = a.swapEveryS + 1
+            verify(a.view !== first, "the view swaps each period")
+        }
+    }
+}
