@@ -6,8 +6,8 @@ import QtQuick.Shapes
 import "Util.js" as Util
 
 // The Today column of the popup: hour grid, event/task/suggested/busy blocks
-// in lanes, and the breathing now line. Join shows on the next event only,
-// from 10 min before its start.
+// in lanes, and the breathing now line. Join shows on any joinable event
+// from 10 min before its start until it ends.
 Item {
     id: timeline
 
@@ -57,11 +57,12 @@ Item {
     }
 
     function joinVisible(b) {
+        // Per-item `joinable` (contract), or `next.joinable` for the next event.
         const n = day ? day.next : null
-        if (!n || !n.joinable || n.event_id !== b.id)
+        const joinable = b.joinable === true || (n && n.joinable === true && n.event_id === b.id)
+        if (!joinable || b.kind !== "event")
             return false
-        const until = Util.minutesUntil(n.start, now)
-        return until <= 10 && nowMin < b.e
+        return b.s - nowMin <= 10 && nowMin < b.e
     }
 
     implicitHeight: 504

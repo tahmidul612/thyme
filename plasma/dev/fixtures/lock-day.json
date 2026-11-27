@@ -222,9 +222,18 @@
    "A light afternoon, free from 15:00."
   ],
   "top3": [
-   "Fridge clean-out",
-   "Water the plants",
-   "Call a friend"
+   {
+    "title": "Fridge clean-out",
+    "detail": "10:00 · 1 h"
+   },
+   {
+    "title": "Water the plants",
+    "detail": "Moved from Wednesday · 11:00"
+   },
+   {
+    "title": "Call a friend",
+    "detail": "15 min, any time"
+   }
   ]
  },
  "layout": {

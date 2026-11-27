@@ -72,14 +72,18 @@ Item {
         Item { width: 1; height: 12 }
         Repeater {
             model: Theme.list(morning.brief.top3, 3)
+            // Items are {title, detail}; bare strings (older daemons) still work.
             delegate: RankRow {
                 required property var modelData
                 required property int index
+                readonly property bool rich: modelData !== null && typeof modelData === "object"
                 width: parent.width
                 rank: String(index + 1).padStart(2, "0")
-                title: Theme.title(morning.snapshot, modelData, "task")
+                title: Theme.title(morning.snapshot, rich ? modelData.title : modelData, "task")
+                reason: rich && morning.snapshot.titles !== false ? Theme.str(modelData.detail) : ""
                 first: index === 0
                 titleSize: 20
+                reasonSize: 16
             }
         }
     }

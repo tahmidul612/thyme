@@ -174,6 +174,19 @@ TestCase {
         compare(findAll(early, "join").filter(j => j.visible).length, 0)
     }
 
+    function test_join_on_any_joinable_event() {
+        const d = clone(dayFixture)
+        d.next.joinable = false
+        // 1:1 with Priya at 15:30 carries its own `joinable`; it is not `next`.
+        d.timeline = d.timeline.map(t => Object.assign({}, t, { joinable: t.id === "e4" }))
+        const soon = make(popupC, { tokens: tokensFor("walnut"), day: d, now: new Date(2026, 10, 27, 15, 24) })
+        compare(findAll(soon, "join").filter(j => j.visible).length, 1)
+        const early = make(popupC, { tokens: tokensFor("walnut"), day: clone(d), now: new Date(2026, 10, 27, 15, 10) })
+        compare(findAll(early, "join").filter(j => j.visible).length, 0)
+        const over = make(popupC, { tokens: tokensFor("walnut"), day: clone(d), now: new Date(2026, 10, 27, 16, 40) })
+        compare(findAll(over, "join").filter(j => j.visible).length, 0)
+    }
+
     function test_short_back_to_back_blocks_do_not_overlap() {
         const d = clone(dayFixture)
         d.timeline = [

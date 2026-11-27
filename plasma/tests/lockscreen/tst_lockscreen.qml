@@ -156,6 +156,20 @@ Item {
                 verify(shown.indexOf("Task") >= 0 || shown.indexOf("Event") >= 0, data.tag)
         }
 
+        function test_morning_top3_detail_and_strings() {
+            const snap = stage.fixture("lock-morning")
+            const v = createTemporaryObject(lockViewComp, stage, { view: "today" })
+            v.snapshot = snap
+            wait(50)
+            verify(stage.texts(v).indexOf("Moved from Wednesday · 11:00") >= 0, "detail is the sub-line")
+            const legacy = stage.fixture("lock-morning")
+            legacy.morning.top3 = ["Fridge clean-out", "Water the plants"]
+            const w = createTemporaryObject(lockViewComp, stage, { view: "today" })
+            w.snapshot = legacy
+            wait(50)
+            verify(stage.texts(w).indexOf("Water the plants") >= 0, "bare strings still render")
+        }
+
         function test_hostile_snapshot_renders() {
             const v = createTemporaryObject(lockViewComp, stage, { view: "today" })
             v.snapshot = { v: 1, state: "day", titles: true, timeline: [{ kind: "event", title: "<b>x</b>", start: "bad", color: "javascript:1" }],
