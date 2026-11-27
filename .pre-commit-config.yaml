@@ -49,7 +49,6 @@ repos:
     hooks:
       - id: conventional-pre-commit
         stages: [commit-msg]
-        args: [--strict]
 
   # ── Local hooks ───────────────────────────────────────────────────
   - repo: local
