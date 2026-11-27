@@ -127,9 +127,9 @@ thyme account list | remove <id>
 
 `thymed --demo` (release build, private bus, after five rounds of `today`, `ahead` and `Snapshot` calls), measured with `ps -o rss,cputime` after 2 min:
 
-- RSS: about 11.5 MB, with and without the logind watcher, within the 25 MB budget;
-- CPU time 0 s over the idle period, in both modes;
-- one OS thread (tokio current-thread) and about 10 open fds;
+- RSS: 11.7 MB (VmHWM 11.7 MB), with and without the logind watcher, within the 25 MB budget;
+- CPU time 0 s over the 2 min, in both modes;
+- one OS thread (tokio current-thread); 10 open fds, or 12 with the logind watcher;
 - one scheduler task, which sleeps until the next boundary.
 
 **A busy loop was found and fixed before hand-off.** Without logind (`--no-logind`, or no system bus), the scheduler polled a closed watch channel and spun at 100 % CPU. The branch is now disabled once the channel closes. `run_loop_sleeps_when_the_lock_watcher_is_gone` measures thread CPU and fails without the fix.
