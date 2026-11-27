@@ -144,3 +144,20 @@ Observations that drove this round:
 | Someday pick | On a light day, surface one unscheduled item | Moves the backlog slowly |
 | Surface split | Panel = now/next + top task (always on); popup = Today with actions (on demand); **desktop widget = Ahead + the week**; lock = Today \| Ahead | Each surface adds something; desktop is rarely visible |
 | Trims | The workday bar becomes routine progress; Join appears only within 10 min of an event that has a link; only the user's own calendars show on the lock screen by default; a Todoist-mirror calendar is detected and skipped | |
+
+## Superseded rows and the current cut (2026-11-27)
+
+Later rounds override earlier rows. When they conflict, these apply:
+
+| Earlier row | Now |
+| --- | --- |
+| Desktop hero: timeline of the day | Desktop widget = Ahead + the week (round 3); the Today timeline lives in the popup and on the lock screen |
+| Lock multi-monitor: full view on primary, small clock on others | Today \| Ahead across two monitors, swapping hourly; a single monitor alternates (round 2) |
+| Lock movement: a small block moves to a random spot | The whole layout drifts ±40 px every 2 min (round 2) |
+| "Off" state: clock-only night mode | Kept: `off` shows the dim clock + next routine step; `night` hours render the same, dimmer; `morning` is new (plan §2) |
+| Feature list and MVP cut (round 1) | Replaced by `docs/plan.md` §9 (v0.1, then M1a–M5) |
+
+**Plan approval.** The owner started an unattended build of v0.1 from `docs/plan.md` on 2026-11-27, which is taken as approval of the drafted plan. These remain open for the owner:
+- Phase 1 items still UNCLEAR/UNVERIFIED: Todoist third-party loopback; Google "In production" expiry, `calendarlist.readonly` class, Personal-mode wording;
+- the name;
+- the uncovered mockup states (lock titles-off/stale/empty, desktop Ahead empty/stale).
