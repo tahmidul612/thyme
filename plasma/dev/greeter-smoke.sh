@@ -7,6 +7,8 @@
 #   plasma/dev/greeter-smoke.sh [SECONDS] [-- MOCK_ARGS…]
 #   plasma/dev/greeter-smoke.sh 30 -- --cycle 6 --swap 60 --drift 30
 #
+# PRIMARY=DP-2 sets the wallpaper's PrimaryOutput config key for the run.
+# SHOTS="5 13 21" takes screenshots then (KWin may blank the lock surface).
 # Results go to $OUT (default: a new temp dir): greeter stdout/stderr, exit
 # code, the mock's call log, screenshots, and the journal's QML warnings.
 # Pass/fail: the greeter must still be running at the timeout (exit 124),
@@ -25,17 +27,39 @@ lock=io.github.OWNER.thyme.lock
 "$plasma/stage.sh" "$out/build" >/dev/null
 mkdir -p "$out/data/plasma/wallpapers" "$out/config"
 cp -r "$out/build/$lock" "$out/data/plasma/wallpapers/$lock"
+# Probe: the committed package never logs (console.* is banned), so this run's
+# staged copy gets a 2 s timer reporting each screen's state to the journal.
+# KWin blanks lock surfaces in screenshots, so the journal is the evidence.
+python3 -I - "$out/data/plasma/wallpapers/$lock/contents/ui/Agenda.qml" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+probe = """
+    Timer {
+        interval: 2000; running: true; repeat: true
+        onTriggered: console.warn("THYME-SMOKE screen=" + agenda.screenName + "@" + agenda.winX + " primary=" + agenda.isPrimary
+            + " ready=" + agenda.ready + " state=" + (agenda.snapshot ? agenda.snapshot.state : "-")
+            + " view=" + agenda.view + " prompt=" + (agenda.promptHolder !== null))
+    }
+"""
+i = s.rindex("Component.onCompleted")
+open(p, "w").write(s[:i] + probe.lstrip("\n") + "\n    " + s[i:])
+PY
 cat >"$out/config/kscreenlockerrc" <<EOF
 [Greeter]
 WallpaperPlugin=$lock
 
 [Greeter][LnF][General]
 alwaysShowClock=false
+
+[Greeter][Wallpaper][$lock][General]
+PrimaryOutput=${PRIMARY:-}
 EOF
 
 # A private session bus, so a real thymed (if running) is never touched.
-dbus-run-session -- bash -s "$out" "$secs" "$here" "${mock_args[@]}" <<'INNER'
-out="$1"; secs="$2"; here="$3"; shift 3
+# Screenshots go through KWin on the real session bus, so pass its address in.
+SHOTS="${SHOTS:-}" dbus-run-session 2>"$out/bus.log" -- bash -s "$out" "$secs" "$here" "${DBUS_SESSION_BUS_ADDRESS:-}" "${mock_args[@]}" <<'INNER'
+out="$1"; secs="$2"; here="$3"; real_bus="$4"; shift 4
 python3 -I "$here/mock_thymed.py" "$@" 2>"$out/mock.log" &
 mock=$!
 sleep 1
@@ -44,13 +68,24 @@ XDG_CONFIG_HOME="$out/config" XDG_DATA_DIRS="$out/data:/usr/local/share:/usr/sha
     timeout "$secs" /usr/lib/kscreenlocker_greet --testing >"$out/greeter.stdout" 2>"$out/greeter.stderr" &
 greeter=$!
 # Screenshots part-way through (best effort).
-for t in 6 $((secs / 2)) $((secs - 4)); do
-    ( sleep "$t"; spectacle -b -n -f -o "$out/shot-${t}s.png" >/dev/null 2>&1 ) &
+# shellcheck disable=SC2086 # SHOTS is a list of seconds
+for t in ${SHOTS:-}; do
+    ( sleep "$t"; DBUS_SESSION_BUS_ADDRESS="$real_bus" timeout 8 spectacle -b -n -f -o "$out/shot-${t}s.png" >/dev/null 2>&1 ) &
 done
 wait "$greeter"
 echo "$?" >"$out/greeter.exit"
 kill "$mock" 2>/dev/null
-wait 2>/dev/null
+wait "$mock" 2>/dev/null
+# The greeter D-Bus-activates helpers (portals, ksecretd) on this private bus;
+# end everything that carries its address so nothing outlives the run.
+for env in /proc/[0-9]*/environ; do
+    pid="${env#/proc/}"; pid="${pid%/environ}"
+    [[ "$pid" == "$$" ]] && continue
+    if { tr '\0' '\n' <"$env"; } 2>/dev/null | grep -qxF "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS"; then
+        kill "$pid" 2>/dev/null
+    fi
+done
+sleep 1
 journalctl --user --since "$since" -o cat 2>/dev/null | grep -iE 'thyme|wallpaper|qml' >"$out/journal.log" || true
 INNER
 
@@ -64,11 +99,16 @@ echo "exit:       $code (124 = still running at the timeout)"
 echo "snapshots:  $snapshots Snapshot calls; other calls: $others"
 echo "stdout:     $(tr '\n' ' ' <"$out/greeter.stdout")"
 find "$out" -maxdepth 1 -name 'shot-*.png' | sort | sed 's/^/shot:       /'
+echo "seen (screen, state, view):"
+grep -oE 'THYME-SMOKE .*' "$out/journal.log" | sed -E 's/^THYME-SMOKE //' | sort | uniq -c | sed 's/^/  /'
+ours="$(grep -E "plasma/wallpapers/$lock" "$out/journal.log" | grep -v THYME-SMOKE || true)"
 
 fail=0
 [[ "$code" == 124 ]] || { echo "FAIL: greeter exited $code before the timeout"; fail=1; }
 [[ -z "$stdout_extra" ]] || { echo "FAIL: unexpected greeter stdout: $stdout_extra"; fail=1; }
 [[ "$snapshots" -ge 1 ]] || { echo "FAIL: the wallpaper never pulled a Snapshot"; fail=1; }
 [[ "$others" -eq 0 ]] || { echo "FAIL: the greeter called something other than Snapshot"; fail=1; }
+grep -q 'THYME-SMOKE.*ready=true' "$out/journal.log" || { echo "FAIL: the agenda never went live"; fail=1; }
+[[ -z "$ours" ]] || { echo "FAIL: QML warnings from the lock package:"; echo "$ours"; fail=1; }
 [[ "$fail" -eq 0 ]] && echo "greeter smoke: ok"
 exit "$fail"

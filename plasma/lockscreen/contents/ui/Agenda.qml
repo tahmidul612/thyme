@@ -114,14 +114,35 @@ Item {
     readonly property bool reduceMotion: layoutCfg.reduce_motion === true
 
     // ── Screen role: primary shows Today, the others Ahead; they swap each period.
+    // In the greeter the attached Screen reports the same output for every
+    // instance, so the screen comes from this window's position instead.
+    readonly property var win: Window.window
+    readonly property real winX: win ? win.x : 0
+    readonly property real winY: win ? win.y : 0
     readonly property bool singleScreen: Qt.application.screens.length <= 1
+    readonly property string screenName: {
+        const all = Qt.application.screens
+        for (let i = 0; i < all.length; ++i) {
+            const s = all[i]
+            if (winX >= s.virtualX && winX < s.virtualX + s.width && winY >= s.virtualY && winY < s.virtualY + s.height)
+                return s.name
+        }
+        return Screen.name
+    }
+    readonly property real leftmostX: {
+        const all = Qt.application.screens
+        let x = all.length ? all[0].virtualX : 0
+        for (let i = 1; i < all.length; ++i)
+            x = Math.min(x, all[i].virtualX)
+        return x
+    }
     readonly property bool isPrimary: {
         const wanted = String(config.PrimaryOutput || "")
         if (singleScreen)
             return true
         if (wanted.length > 0)
-            return Screen.name === wanted
-        return Screen.virtualX === 0
+            return screenName === wanted
+        return winX === leftmostX
     }
     // Wall-clock phase, so screens agree without talking to each other.
     readonly property int phase: Math.floor(epochS / swapEveryS) % 2
