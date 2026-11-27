@@ -1,6 +1,4 @@
-# plasma-agenda (working title)
-
-> The final name will be chosen during the planning interview, and the repository renamed to match.
+# tideglass
 
 A calm, animated clock and agenda for KDE Plasma 6. It shows your **Todoist** tasks and **calendar** events in three places:
 
@@ -30,4 +28,4 @@ cargo build
 
 ## License
 
-To be decided.
+GPL-3.0-or-later.

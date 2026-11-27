@@ -93,3 +93,10 @@ Interview held on 2026-11-27. Each row records the question, the user's answer a
 - **M2:** CalDAV, the learned ranker, DND, heads-up notifications, the end-of-day summary.
 - **M3:** the AI layer (Jev/Kev and Haiku backends), more clock faces, the curated palette.
 - **M4:** Todoist OAuth, an optional verified Google client ID, the KDE Store listing.
+
+## Name
+
+| Question | Answer | Rationale |
+| --- | --- | --- |
+| Project name | **tideglass** | "Tide" is the day flowing past (the timeline, the drifting lock view); "glass" is a calm surface you glance at. Checked free on 2026-11-27 on crates.io, the AUR and the KDE Store, with no app of that name. Rejected: dayglass and dayloom (existing calm journal and planner apps), daywell, dayspring |
+| IDs | `io.github.<owner>.tideglass…` | `<owner>` is a placeholder until the GitHub owner is chosen |

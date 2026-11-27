@@ -1,6 +1,8 @@
 # Agent Instructions
 
-Rust daemon plus KDE Plasma 6 front-ends showing Todoist tasks and calendar events in the panel (replacing the Digital Clock), as a desktop widget, and on the lock screen. `plasma-agenda` is a working title; the planning interview picks the real name.
+**tideglass**: a Rust daemon plus KDE Plasma 6 front-ends showing Todoist tasks and calendar events in the panel (replacing the Digital Clock), as a desktop widget, and on the lock screen.
+
+- Identifiers: crate and binaries `tideglass` / `tideglassd`. D-Bus names and plugin IDs use `io.github.<owner>.tideglass…`, where `<owner>` is a placeholder until the GitHub owner is chosen.
 
 ## Status
 
