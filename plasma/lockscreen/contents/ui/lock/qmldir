@@ -1,0 +1,12 @@
+singleton Theme 1.0 Theme.qml
+PlainText 1.0 PlainText.qml
+Marker 1.0 Marker.qml
+Glows 1.0 Glows.qml
+LockView 1.0 LockView.qml
+TodayView 1.0 TodayView.qml
+TodayLane 1.0 TodayLane.qml
+AheadView 1.0 AheadView.qml
+QuietView 1.0 QuietView.qml
+MorningView 1.0 MorningView.qml
+RankRow 1.0 RankRow.qml
+NumText 1.0 NumText.qml

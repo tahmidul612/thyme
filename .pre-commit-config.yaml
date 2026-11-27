@@ -61,6 +61,21 @@ repos:
         always_run: true
         stages: [pre-commit, pre-push]
 
+      - id: check-lockscreen
+        name: lock-screen invariants (imports, D-Bus calls, banned constructs)
+        entry: scripts/check-lockscreen.sh
+        language: script
+        files: ^(plasma/(lockscreen|common)/|scripts/check-lockscreen\.sh$)
+        pass_filenames: false
+
+      - id: check-lockscreen-selftest
+        name: lock-screen check catches violations
+        entry: plasma/tests/check-lockscreen-selftest.sh
+        language: script
+        files: ^(plasma/(lockscreen|common)/|scripts/check-lockscreen\.sh$|plasma/tests/check-lockscreen-selftest\.sh$)
+        pass_filenames: false
+        stages: [pre-push]
+
       - id: cargo-fmt
         name: cargo fmt
         entry: cargo fmt --all -- --check
