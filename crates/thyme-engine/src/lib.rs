@@ -14,4 +14,4 @@ pub mod sanitize;
 pub mod store;
 pub mod views;
 
-pub use engine::{Clock, Engine, EngineError, EngineOptions, SnoozePreset};
+pub use engine::{Clock, Engine, EngineError, EngineOptions, SecretConnector, SnoozePreset};

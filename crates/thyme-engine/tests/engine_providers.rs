@@ -2,12 +2,13 @@
 //! from an in-memory store; nothing touches the keyring or the network.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use jiff::Timestamp;
 use serde_json::Value;
-use thyme_auth::{AnyStore, MemoryStore, Secret, SecretKey, SecretStore};
-use thyme_engine::{Clock, Engine, EngineOptions};
+use thyme_auth::{AnyStore, MemoryStore, Secret, SecretError, SecretKey, SecretStore};
+use thyme_engine::{Clock, Engine, EngineOptions, SecretConnector};
 use thyme_model::config::Config;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -149,6 +150,79 @@ async fn missing_secrets_report_needs_signin_and_no_store_reports_locked() {
     let e = Engine::new(cfg(""), opts, None).unwrap();
     e.configure().await.unwrap();
     assert_eq!(json(&e.today_json())["sync"]["state"], "secrets_locked");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn secret_service_that_starts_late_is_picked_up_on_the_next_sync() {
+    // The daemon can start before the Secret Service at login. The engine
+    // must keep retrying the connector instead of staying locked for good.
+    let s = server(200).await;
+    let up = Arc::new(AtomicBool::new(false));
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let uri = s.uri();
+    let connector = {
+        let (up, attempts) = (up.clone(), attempts.clone());
+        SecretConnector::new(move || {
+            let (up, attempts, uri) = (up.clone(), attempts.clone(), uri.clone());
+            async move {
+                attempts.fetch_add(1, Ordering::SeqCst);
+                if !up.load(Ordering::SeqCst) {
+                    return Err(SecretError::Unavailable("not running yet".to_owned()));
+                }
+                let store = MemoryStore::new();
+                store
+                    .put(
+                        &SecretKey::new("todoist"),
+                        &Secret::new("test-token-not-real"),
+                    )
+                    .await?;
+                for id in ["ics-a", "ics-b"] {
+                    store
+                        .put(&SecretKey::new(id), &Secret::new(format!("{uri}/cal.ics")))
+                        .await?;
+                }
+                Ok(AnyStore::Memory(store))
+            }
+        })
+    };
+    let opts = EngineOptions {
+        clock: Clock::Manual(Arc::new(Mutex::new(
+            "2026-11-27T12:00:00Z".parse::<Timestamp>().unwrap(),
+        ))),
+        todoist_base: Some(format!("{}/api/v1", s.uri())),
+        allow_http: true,
+        secret_connector: Some(connector),
+        ..EngineOptions::default()
+    };
+    let e = Engine::new(cfg(""), opts, None).unwrap();
+    e.configure().await.unwrap();
+    e.sync_now().await;
+    let v = json(&e.today_json());
+    assert_eq!(v["sync"]["state"], "secrets_locked");
+    assert!(v["ranked"].as_array().unwrap().is_empty());
+    let tried = attempts.load(Ordering::SeqCst);
+    assert!(
+        tried >= 2,
+        "configure and the sync should both try: {tried}"
+    );
+
+    // The Secret Service comes up; the next scheduled sync connects.
+    up.store(true, Ordering::SeqCst);
+    e.sync_now().await;
+    let v = json(&e.today_json());
+    assert_eq!(v["sync"]["state"], "ok");
+    assert!(
+        v["ranked"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["title"] == "Call the plumber")
+    );
+
+    // Once connected, later syncs do not reconnect.
+    let connected_after = attempts.load(Ordering::SeqCst);
+    e.sync_now().await;
+    assert_eq!(attempts.load(Ordering::SeqCst), connected_after);
 }
 
 #[tokio::test(flavor = "current_thread")]

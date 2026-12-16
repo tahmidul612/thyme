@@ -1,7 +1,9 @@
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -9,8 +11,8 @@ use std::time::Duration;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
-use thyme_auth::{AnyStore, SecretError, SecretKey, SecretStore};
-use thyme_model::config::{AccountKind, Config, DEFAULT_OPEN_WITH};
+use thyme_auth::{AnyStore, Secret, SecretError, SecretKey, SecretStore};
+use thyme_model::config::{AccountConfig, AccountKind, Config, DEFAULT_OPEN_WITH};
 use thyme_model::ids::PAYLOAD_VERSION;
 use thyme_model::views::RoutineState;
 use thyme_model::views::{AccountStatus, LockState, Status, SyncInfo, SyncState};
@@ -91,6 +93,35 @@ impl SnoozePreset {
     }
 }
 
+type ConnectFuture = Pin<Box<dyn Future<Output = Result<AnyStore, SecretError>> + Send>>;
+
+/// Opens the secret store. The engine calls it again, before each
+/// configure and each scheduled sync, for as long as it has no store, so
+/// a Secret Service that starts after the daemon (as at login) is picked up.
+#[derive(Clone)]
+pub struct SecretConnector(Arc<dyn Fn() -> ConnectFuture + Send + Sync>);
+
+impl SecretConnector {
+    /// Wrap an async function that opens the store.
+    pub fn new<F, Fut>(f: F) -> Self
+    where
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<AnyStore, SecretError>> + Send + 'static,
+    {
+        Self(Arc::new(move || Box::pin(f())))
+    }
+
+    async fn connect(&self) -> Result<AnyStore, SecretError> {
+        (self.0)().await
+    }
+}
+
+impl std::fmt::Debug for SecretConnector {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretConnector")
+    }
+}
+
 /// Engine options.
 #[derive(Debug, Clone)]
 pub struct EngineOptions {
@@ -108,6 +139,9 @@ pub struct EngineOptions {
     pub allow_http: bool,
     /// Override every account's `open_with` (tests).
     pub open_with_override: Option<String>,
+    /// Opens the secret store when the engine has none: at the first
+    /// configure and again until it succeeds.
+    pub secret_connector: Option<SecretConnector>,
 }
 
 impl Default for EngineOptions {
@@ -120,6 +154,7 @@ impl Default for EngineOptions {
             todoist_base: None,
             allow_http: false,
             open_with_override: None,
+            secret_connector: None,
         }
     }
 }
@@ -162,7 +197,7 @@ pub struct Engine {
     refresh: Notify,
     reconfigure: AtomicBool,
     opts: EngineOptions,
-    secrets: Option<AnyStore>,
+    secrets: tokio::sync::Mutex<Option<AnyStore>>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -487,7 +522,7 @@ impl Engine {
             refresh: Notify::new(),
             reconfigure: AtomicBool::new(false),
             opts,
-            secrets,
+            secrets: tokio::sync::Mutex::new(secrets),
         });
         {
             let mut st = engine.st();
@@ -555,6 +590,12 @@ impl Engine {
                 },
             );
         } else {
+            let mut secrets = self.secrets.lock().await;
+            let unavailable = if accounts.iter().any(|a| !a.disabled) {
+                self.open_secret_store(&mut secrets).await
+            } else {
+                None
+            };
             for a in accounts.iter().filter(|a| !a.disabled) {
                 let mut h = {
                     let st = self.st();
@@ -567,36 +608,16 @@ impl Engine {
                     })
                 };
                 h.name.clone_from(&a.name);
-                let secret = match &self.secrets {
+                let secret = match secrets.as_ref() {
                     Some(s) => s.get(&SecretKey::new(&a.id)).await,
-                    None => Err(SecretError::FallbackUnavailable),
+                    None => Err(match &unavailable {
+                        Some(reason) => SecretError::Unavailable(reason.clone()),
+                        None => SecretError::FallbackUnavailable,
+                    }),
                 };
                 match secret {
                     Ok(Some(secret)) if !secret.is_empty() => {
-                        let p = match a.kind {
-                            AccountKind::Todoist => {
-                                AnyProvider::Todoist(match &self.opts.todoist_base {
-                                    Some(base) => {
-                                        TodoistProvider::with_base(&a.id, secret, base.clone())?
-                                    }
-                                    None => TodoistProvider::new(&a.id, secret)?,
-                                })
-                            }
-                            AccountKind::Ics => {
-                                let p = IcsProvider::new(
-                                    &a.id,
-                                    &a.name,
-                                    a.calendar_color.clone(),
-                                    secret,
-                                )?;
-                                AnyProvider::Ics(if self.opts.allow_http {
-                                    p.allow_http()
-                                } else {
-                                    p
-                                })
-                            }
-                        };
-                        providers.push(p);
+                        providers.push(self.provider(a, secret)?);
                     }
                     Ok(_) => {
                         h.state = SyncState::NeedsSignin;
@@ -605,7 +626,12 @@ impl Engine {
                     Err(e) => {
                         tracing::warn!(account = %a.id, error = %e, "secret unavailable");
                         h.state = SyncState::SecretsLocked;
-                        h.message = Some("Keyring unavailable".to_owned());
+                        let what = if matches!(e, SecretError::Locked) {
+                            "locked"
+                        } else {
+                            "unavailable"
+                        };
+                        h.message = Some(format!("Keyring {what}"));
                     }
                 }
                 health.insert(a.id.clone(), h);
@@ -652,6 +678,11 @@ impl Engine {
 
     /// Sync every provider once.
     pub async fn sync_now(&self) {
+        if self.waiting_for_secret_store().await
+            && let Err(e) = self.configure().await
+        {
+            tracing::warn!(error = %e, "reconfigure failed");
+        }
         let ctx = self.sync_ctx();
         let mut providers = self.providers.lock().await;
         for p in providers.iter_mut() {
@@ -663,6 +694,57 @@ impl Engine {
         let interval = self.interval();
         self.st().next_sync = ctx.now + interval;
         self.recompute();
+    }
+
+    /// Build the provider for one account from its secret.
+    fn provider(&self, a: &AccountConfig, secret: Secret) -> Result<AnyProvider, EngineError> {
+        Ok(match a.kind {
+            AccountKind::Todoist => AnyProvider::Todoist(match &self.opts.todoist_base {
+                Some(base) => TodoistProvider::with_base(&a.id, secret, base.clone())?,
+                None => TodoistProvider::new(&a.id, secret)?,
+            }),
+            AccountKind::Ics => {
+                let p = IcsProvider::new(&a.id, &a.name, a.calendar_color.clone(), secret)?;
+                AnyProvider::Ics(if self.opts.allow_http {
+                    p.allow_http()
+                } else {
+                    p
+                })
+            }
+        })
+    }
+
+    /// Open the secret store through the connector if there is none yet.
+    /// Returns why it is still missing, when the connector said.
+    async fn open_secret_store(&self, secrets: &mut Option<AnyStore>) -> Option<String> {
+        if secrets.is_some() {
+            return None;
+        }
+        let c = self.opts.secret_connector.as_ref()?;
+        match c.connect().await {
+            Ok(s) => {
+                tracing::info!("secret service connected");
+                *secrets = Some(s);
+                None
+            }
+            Err(e) => Some(e.to_string()),
+        }
+    }
+
+    /// Whether the engine has no secret store yet, could open one, and has
+    /// an enabled account waiting for it.
+    async fn waiting_for_secret_store(&self) -> bool {
+        if self.opts.demo
+            || self.opts.secret_connector.is_none()
+            || self.secrets.lock().await.is_some()
+        {
+            return false;
+        }
+        let st = self.st();
+        st.cfg
+            .accounts
+            .iter()
+            .any(|a| !a.disabled && !st.connected.contains(&a.id))
     }
 
     fn interval(&self) -> SignedDuration {

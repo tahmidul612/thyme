@@ -24,7 +24,10 @@ use std::sync::Mutex;
 #[derive(Debug, thiserror::Error)]
 pub enum SecretError {
     /// No Secret Service is running, or it refused the connection.
-    #[error("secret service unavailable: {0}")]
+    #[error(
+        "secret service unavailable ({0}); start a Secret Service provider \
+         (KWallet or GNOME Keyring)"
+    )]
     Unavailable(String),
     /// The collection is locked and could not be unlocked.
     #[error("keyring is locked")]
