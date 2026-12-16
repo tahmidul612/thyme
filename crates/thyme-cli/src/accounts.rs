@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
-use thyme_auth::{KeyringStore, Secret, SecretKey, SecretStore, atomic_write};
+use thyme_auth::{KeyringStore, Secret, SecretError, SecretKey, SecretStore, atomic_write};
 use thyme_model::config::Config;
 use thyme_model::ids::{CONFIG_FILE, XDG_DIR};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
@@ -243,7 +243,8 @@ pub async fn run(cmd: AccountCmd) -> Result<()> {
                     Some(s) => match s.get(&SecretKey::new(&a.id)).await {
                         Ok(Some(_)) => "secret stored",
                         Ok(None) => "secret MISSING",
-                        Err(_) => "keyring locked",
+                        Err(SecretError::Locked) => "keyring locked",
+                        Err(_) => "keyring error",
                     },
                     None => "keyring unavailable",
                 };

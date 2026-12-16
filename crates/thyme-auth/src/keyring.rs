@@ -26,14 +26,16 @@ impl KeyringStore {
     /// Connect to the Secret Service on the session bus.
     ///
     /// # Errors
-    /// [`SecretError::FallbackUnavailable`] when no Secret Service runs: the
-    /// encrypted-file fallback is not implemented in v0.1.
+    /// [`SecretError::Unavailable`] with the backend's reason when no Secret
+    /// Service answers (not running yet, or refused). The encrypted-file
+    /// fallback is not implemented in v0.1, so there is nothing to fall
+    /// back to; callers may retry later.
     pub async fn connect() -> Result<Self, SecretError> {
         match oo7::Keyring::new().await {
             Ok(keyring) => Ok(Self { keyring }),
             Err(e) => {
                 tracing::warn!(error = %e, "secret service unavailable");
-                Err(SecretError::FallbackUnavailable)
+                Err(SecretError::Unavailable(e.to_string()))
             }
         }
     }

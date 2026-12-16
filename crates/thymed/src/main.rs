@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::Parser;
 use thyme_auth::{AnyStore, KeyringStore};
-use thyme_engine::{Engine, EngineOptions, paths};
+use thyme_engine::{Engine, EngineOptions, SecretConnector, paths};
 use thyme_model::config::Config;
 use thyme_model::ids::BUS_NAME;
 use tokio::sync::watch;
@@ -64,24 +64,19 @@ async fn main() -> Result<()> {
     } else {
         load_config(config_path.as_ref())
     };
-    let secrets = if args.demo {
-        None
-    } else {
-        match KeyringStore::connect().await {
-            Ok(k) => Some(AnyStore::Keyring(k)),
-            Err(e) => {
-                tracing::warn!(error = %e, "secrets unavailable; accounts stay paused");
-                None
-            }
-        }
-    };
+    // The Secret Service can start after us at login; the engine keeps
+    // retrying through this connector until it answers.
+    let secret_connector = (!args.demo).then(|| {
+        SecretConnector::new(|| async { KeyringStore::connect().await.map(AnyStore::Keyring) })
+    });
     let opts = EngineOptions {
         demo: args.demo,
         config_path: if args.demo { None } else { config_path },
         cache_path: if args.demo { None } else { paths::cache_db() },
+        secret_connector,
         ..EngineOptions::default()
     };
-    let engine = Engine::new(cfg, opts, secrets).context("starting the engine")?;
+    let engine = Engine::new(cfg, opts, None).context("starting the engine")?;
     engine.configure().await.context("configuring accounts")?;
 
     let conn = zbus::Connection::session()
