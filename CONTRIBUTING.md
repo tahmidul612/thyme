@@ -38,6 +38,17 @@ Changes under `plasma/lockscreen/`, `plasma/common/` and `crates/thyme-auth/` ne
 
 Found a vulnerability? Follow [SECURITY.md](SECURITY.md) instead of opening an issue.
 
+## Releasing
+
+Maintainers only. Versions follow [SemVer](https://semver.org); the changelog is generated from Conventional Commits by [git-cliff](https://git-cliff.org) (`cliff.toml`).
+
+1. On a `release/vX.Y.Z` branch, set `version` in `Cargo.toml` and `"Version"` in `plasma/plasmoid/metadata.json` and `plasma/lockscreen/metadata.json`.
+2. Regenerate the changelog: `git cliff --tag vX.Y.Z -o CHANGELOG.md`.
+3. Open a PR titled `chore(release): vX.Y.Z` and merge it once CI passes.
+4. Tag the merge on `main` with a signed tag and push it: `git tag -s vX.Y.Z -m "Thyme X.Y.Z" && git push origin vX.Y.Z`.
+
+The tag starts `.github/workflows/release.yml`. It builds `thymed` and `thyme` for x86_64 and aarch64, zips both Plasma packages, writes `SHA256SUMS` and build-provenance attestations, and publishes the GitHub release with that version's changelog section.
+
 ## License
 
 By contributing you agree that your contribution is licensed under the [GPL-3.0-or-later](LICENSE), the project's license.

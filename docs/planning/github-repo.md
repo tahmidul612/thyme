@@ -1,6 +1,6 @@
 # Plan: publishing Thyme on GitHub
 
-Status: approved 2026-12-18; public since 2026-12-18. Releases (§6) remain (see §8).
+Status: approved 2026-12-18; public since 2026-12-18; v0.1.0 released (see §8).
 
 ## 1. Decisions (settled 2026-12-18)
 
@@ -61,8 +61,8 @@ All workflows: `permissions: contents: read` by default, actions pinned to full 
 
 ## 6. Releases
 
-- `release-plz` opens a release PR from Conventional Commits: version bumps, `CHANGELOG.md`, tags `vX.Y.Z`.
-- The release workflow builds `thymed` and `thyme` for x86_64 and aarch64 Linux, publishes checksums and build provenance attestations, and attaches the Plasma packages (`.plasmoid`) as assets.
+- Changelog from Conventional Commits with git-cliff (`cliff.toml`); manual release PR and signed tag, as in CONTRIBUTING § Releasing. `release-plz` can automate the release PR later and reads the same `cliff.toml`.
+- `release.yml`, on a `vX.Y.Z` tag, builds `thymed` and `thyme` for x86_64 and aarch64 Linux (no build cache), publishes `SHA256SUMS` and build provenance attestations, and attaches the Plasma packages (`.plasmoid`) as assets.
 - Later: AUR package, KDE Store listing for the plasmoids, Flatpak if the lock-screen package allows it. No crates.io publishing in v0.x (`publish = false` stays).
 
 ## 7. Order of operations
@@ -83,7 +83,7 @@ All workflows: `permissions: contents: read` by default, actions pinned to full 
 - [x] Repository created private, branches pushed, CI green (#1; CodeQL and Scorecard permissions fixed in #5).
 - [x] `feature/v0-1` merged into `main` (#4).
 - [x] Public (2026-12-18), after a full-history gitleaks scan (no leaks). Enabled then: the `main` ruleset (PR, required checks, signed commits, code-owner review; admins may merge without approval while solo), private vulnerability reporting, secret scanning with push protection, CodeQL, Scorecard. Secret-scanning validity checks and non-provider patterns need GitHub Advanced Security and stay off.
-- [ ] `v0.1.0` release (§6, release-plz not yet configured).
+- [x] `v0.1.0` release (§6): git-cliff changelog, tag-triggered release workflow.
 - [ ] Audit item 5: decide which `docs/planning/` documents stay public.
 - [x] MSRV corrected to 1.95 (`oo7` needs it); it was declared as 1.88.
-- Follow-ups from `cargo deny` (ignored with reasons in `deny.toml`): #2 migrate to zbus 6; #3 replace `chrono` pulled in by `rrule`.
+- Follow-ups from `cargo deny`: #2 zbus 6 (done in #11); #3 replace `chrono` pulled in by `rrule` (still ignored in `deny.toml`).
