@@ -289,7 +289,7 @@ mod tests {
         let c = Config::from_toml("").unwrap();
         assert_eq!(c.sync.active_min, 2);
         assert!(c.lock.titles);
-        assert!(c.accounts.is_empty());
+        assert_eq!(c.accounts, []);
     }
 
     #[test]
