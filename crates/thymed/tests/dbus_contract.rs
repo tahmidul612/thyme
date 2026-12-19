@@ -39,7 +39,6 @@ impl PrivateBus {
 
     async fn connect(&self) -> Connection {
         zbus::connection::Builder::address(self.address.as_str())
-            .unwrap()
             .build()
             .await
             .unwrap()
@@ -175,9 +174,7 @@ async fn lockview_has_no_write_methods() {
     let f = fixture().await;
     let intro = zbus::fdo::IntrospectableProxy::builder(&f.client)
         .destination(BUS_NAME)
-        .unwrap()
         .path(OBJECT_PATH)
-        .unwrap()
         .build()
         .await
         .unwrap();
@@ -208,17 +205,15 @@ async fn complete_emits_changed_on_both_interfaces() {
     let agenda_rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .interface(AGENDA_IFACE)
-        .unwrap()
         .member("Changed")
-        .unwrap()
-        .build();
+        .build()
+        .unwrap();
     let lock_rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .interface(LOCKVIEW_IFACE)
-        .unwrap()
         .member("Changed")
-        .unwrap()
-        .build();
+        .build()
+        .unwrap();
     let mut agenda_sig = zbus::MessageStream::for_match_rule(agenda_rule, &f.client, None)
         .await
         .unwrap();
@@ -253,6 +248,19 @@ async fn complete_emits_changed_on_both_interfaces() {
     let _ = &f.engine;
 }
 
+/// The D-Bus error name of a method error reply, or `None` for any other
+/// failure. zbus maps standard `org.freedesktop.DBus.Error.*` replies to
+/// `Error::FDO` and everything else to `Error::MethodError`; the name on the
+/// wire is the contract, whichever way the client wraps it.
+fn error_name(err: &zbus::Error) -> Option<String> {
+    use zbus::DBusError as _;
+    match err {
+        zbus::Error::MethodError(name, _, _) => Some(name.to_string()),
+        zbus::Error::FDO(e) => Some(e.name().to_string()),
+        _ => None,
+    }
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn snooze_rejects_unknown_preset() {
     let f = fixture().await;
@@ -264,8 +272,9 @@ async fn snooze_rejects_unknown_preset() {
     )
     .await
     .unwrap_err();
-    assert!(
-        matches!(err, zbus::Error::MethodError(ref n, _, _) if n.as_str() == "org.freedesktop.DBus.Error.InvalidArgs"),
+    assert_eq!(
+        error_name(&err).as_deref(),
+        Some("org.freedesktop.DBus.Error.InvalidArgs"),
         "{err:?}"
     );
     let ok: bool = call(
@@ -321,7 +330,11 @@ async fn control_changes_display_state_and_reports_status() {
     let err = call::<_, ()>(&f.client, CONTROL_IFACE, "SetLockscreenAt", &("on", "7pm"))
         .await
         .unwrap_err();
-    assert!(matches!(err, zbus::Error::MethodError(..)));
+    assert_eq!(
+        error_name(&err).as_deref(),
+        Some("org.freedesktop.DBus.Error.InvalidArgs"),
+        "{err:?}"
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -340,7 +353,6 @@ async fn catch_up_returns_count_and_join_refuses_unknown_event() {
 async fn second_daemon_cannot_take_the_name() {
     let f = fixture().await;
     let other = zbus::connection::Builder::address(f.bus.address.as_str())
-        .unwrap()
         .build()
         .await
         .unwrap();
