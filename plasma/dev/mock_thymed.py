@@ -25,7 +25,7 @@ import dbus.mainloop.glib
 import dbus.service
 from gi.repository import GLib
 
-OWNER = "OWNER"
+OWNER = "tahmidul612"
 SERVICE = f"io.github.{OWNER}.Thyme"
 PATH = f"/io/github/{OWNER}/Thyme"
 AGENDA = f"{SERVICE}.Agenda1"

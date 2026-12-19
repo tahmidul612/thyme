@@ -12,13 +12,13 @@ use thyme_model::ids::{BUS_NAME, OBJECT_PATH};
 use zbus::object_server::SignalEmitter;
 use zbus::{Connection, fdo, interface};
 
-/// `io.github.OWNER.Thyme.Agenda1`: read and act (panel, popup, desktop, CLI).
+/// `io.github.tahmidul612.Thyme.Agenda1`: read and act (panel, popup, desktop, CLI).
 #[derive(Debug, Clone)]
 pub struct Agenda {
     engine: Arc<Engine>,
 }
 
-#[interface(name = "io.github.OWNER.Thyme.Agenda1")]
+#[interface(name = "io.github.tahmidul612.Thyme.Agenda1")]
 impl Agenda {
     /// A `DayView` JSON string.
     fn today(&self) -> String {
@@ -62,14 +62,14 @@ impl Agenda {
     async fn changed(emitter: &SignalEmitter<'_>, generation: u32) -> zbus::Result<()>;
 }
 
-/// `io.github.OWNER.Thyme.LockView1`: read-only. It must never gain a
+/// `io.github.tahmidul612.Thyme.LockView1`: read-only. It must never gain a
 /// method that writes.
 #[derive(Debug, Clone)]
 pub struct LockView {
     engine: Arc<Engine>,
 }
 
-#[interface(name = "io.github.OWNER.Thyme.LockView1")]
+#[interface(name = "io.github.tahmidul612.Thyme.LockView1")]
 impl LockView {
     /// The sanitised `LockSnapshot` JSON (at most 16 KiB).
     fn snapshot(&self) -> String {
@@ -81,7 +81,7 @@ impl LockView {
     async fn changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 }
 
-/// `io.github.OWNER.Thyme.Control1`: display control only.
+/// `io.github.tahmidul612.Thyme.Control1`: display control only.
 #[derive(Debug, Clone)]
 pub struct Control {
     engine: Arc<Engine>,
@@ -91,7 +91,7 @@ fn invalid(e: &thyme_engine::EngineError) -> fdo::Error {
     fdo::Error::InvalidArgs(e.to_string())
 }
 
-#[interface(name = "io.github.OWNER.Thyme.Control1")]
+#[interface(name = "io.github.tahmidul612.Thyme.Control1")]
 impl Control {
     /// `on` or `off`, now.
     fn set_lockscreen(&self, state: String) -> fdo::Result<()> {

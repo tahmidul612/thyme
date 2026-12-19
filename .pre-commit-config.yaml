@@ -61,6 +61,13 @@ repos:
         always_run: true
         stages: [pre-commit, pre-push]
 
+      - id: no-tracker-scripts
+        name: no injected tracking scripts
+        description: Editors and hooks can append analytics snippets to HTML pages; none belong in the repo.
+        entry: "wakatime-tracker"
+        language: pygrep
+        types_or: [html, markdown]
+
       - id: check-lockscreen
         name: lock-screen invariants (imports, D-Bus calls, banned constructs)
         entry: scripts/check-lockscreen.sh

@@ -2,15 +2,15 @@
 // packages, builds the broken-Agenda variant and sets up a private bus.
 import QtQuick
 import QtTest
-import "../../build/io.github.OWNER.thyme.lock/contents/ui"
-import "../../build/io.github.OWNER.thyme.lock/contents/ui/lock"
+import "../../build/io.github.tahmidul612.thyme.lock/contents/ui"
+import "../../build/io.github.tahmidul612.thyme.lock/contents/ui/lock"
 
 Item {
     id: stage
     width: 1440
     height: 810
 
-    readonly property string pkg: Qt.resolvedUrl("../../build/io.github.OWNER.thyme.lock/contents/ui/")
+    readonly property string pkg: Qt.resolvedUrl("../../build/io.github.tahmidul612.thyme.lock/contents/ui/")
     readonly property string brokenPkg: Qt.resolvedUrl("../../build/lock-broken/contents/ui/")
     readonly property var titles: ["Call a friend", "Desk reset", "Guitar practice", "Water the plants", "Laundry",
         "Lunch", "Breakfast", "Morning stretch", "Fridge clean-out", "Sort old mail", "Put the bins out",

@@ -7,7 +7,7 @@ After=graphical-session.target
 
 [Service]
 Type=dbus
-BusName=io.github.OWNER.Thyme
+BusName=io.github.tahmidul612.Thyme
 ExecStart=@BINDIR@/thymed
 Restart=on-failure
 RestartSec=5

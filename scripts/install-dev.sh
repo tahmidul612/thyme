@@ -60,7 +60,7 @@ render() { # template destination
 echo "==> installing systemd unit to $unitdir"
 render "$root/packaging/systemd/thymed.service.in" "$unitdir/thymed.service"
 echo "==> installing D-Bus activation file to $dbusdir"
-render "$root/packaging/dbus/io.github.OWNER.Thyme.service.in" "$dbusdir/io.github.OWNER.Thyme.service"
+render "$root/packaging/dbus/io.github.tahmidul612.Thyme.service.in" "$dbusdir/io.github.tahmidul612.Thyme.service"
 
 if [[ "${THYME_INSTALL_NO_SYSTEMCTL:-0}" == 1 ]]; then
   echo "==> skipping systemctl (THYME_INSTALL_NO_SYSTEMCTL=1)"

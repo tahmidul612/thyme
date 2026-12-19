@@ -5,7 +5,7 @@
 // (for example 2560x1440, the greeter's real scale).
 import QtQuick
 import QtQuick.Window
-import "../build/io.github.OWNER.thyme.lock/contents/ui/lock"
+import "../build/io.github.tahmidul612.thyme.lock/contents/ui/lock"
 
 Window {
     id: win

@@ -1,37 +1,36 @@
 # Plan: publishing Thyme on GitHub
 
-Status: proposal, not yet approved. Nothing here has been created on GitHub.
-`OWNER` stands for the GitHub account or organization, still to be chosen.
+Status: approved 2026-12-18; in progress (see §8).
 
-## 1. Decisions for the owner
+## 1. Decisions (settled 2026-12-18)
 
-| # | Decision | Recommendation |
+| # | Decision | Outcome |
 | --- | --- | --- |
-| D1 | GitHub owner (resolves the `io.github.OWNER.thyme` placeholder everywhere) | A personal account now; transfer to an org later keeps redirects |
-| D2 | Repository name | `thyme` (`OWNER/thyme`); crates stay `thyme-*` |
-| D3 | Visibility at first push | Private until steps 2–4 below are done, then public |
-| D4 | History | Keep it (54 commits, clean conventional log) after the audit in §2; rewrite only if the audit finds something that must go |
-| D5 | Commit author email | Switch to the GitHub `noreply` address for future commits if the current one should not be public |
-| D6 | Merge style into `main` | Squash for single-purpose PRs, merge commit for integration branches (the current `merge:` convention) |
+| D1 | GitHub owner | The owner's personal account, `tahmidul612`. All IDs are `io.github.tahmidul612.thyme…`. |
+| D2 | Repository name | `tahmidul612/thyme`; crates stay `thyme-*` |
+| D3 | Visibility at first push | Private until §2–§5 are done and CI is green, then public |
+| D4 | History | Rewritten once to remove an injected tracking script from the mockups (all commits re-signed); otherwise kept |
+| D5 | Commit author email | Unchanged |
+| D6 | Merge style into `main` | Squash for single-purpose PRs, merge commit for integration branches |
 
 ## 2. Before the first push: audit
 
 1. **Secrets, full history:** `gitleaks git --log-opts="--all"` over every commit, not only staged files. Expect zero findings; the pre-commit hook has run on every commit since setup.
-2. **Tracking script:** commit `0cbd205` added mockups with an injected WakaTime tracker (removed in `e91b8cc`). It holds no secret, only a script. Keeping it in history is acceptable; say so in D4 or rewrite that one commit.
+2. **Tracking script:** the commit that added the mockups also carried an injected WakaTime tracker. Done: history rewritten without it (D4), and the `no-tracker-scripts` pre-commit hook blocks it from returning.
 3. **Personal data:** search history for home paths, hostnames, emails and real calendar or task titles in fixtures (`git log -p --all | grep -nE …`). Fixtures must be invented data.
-4. **Agent session links:** commit trailers carry `Claude-Session:` URLs. They are private links that only the owner can open, harmless but noisy; keep them unless D4 chooses a rewrite.
+4. **Agent session links:** commit trailers carry `Claude-Session:` URLs. They are private links that only the owner can open; kept (D4).
 5. **Internal planning docs:** decide which of `docs/planning/` (kickoff prompt, interview, briefs, reviews) is public. Recommendation: keep `interview.md` and `plan.md`; move run-specific briefs and review transcripts to an archive branch or drop them.
 
 ## 3. Repository files to add
 
 | File | Content |
 | --- | --- |
-| `LICENSE` | Full GPL-3.0 text. `Cargo.toml` already declares `GPL-3.0-or-later`, but the file is missing. Add SPDX headers to source files. |
+| `LICENSE` | Full GPL-3.0 text (from gnu.org). `Cargo.toml` declares `GPL-3.0-or-later`. SPDX headers in source files: later. |
 | `README.md` | Add badges (CI, license, MSRV), a screenshot per surface, install steps once there is a release, and replace `<repo-url>`. Move the development section to CONTRIBUTING. |
 | `CONTRIBUTING.md` | Toolchain, `pre-commit install`, commands table, Conventional Commits and Branch rules, how to run the lock-screen invariant checks, DCO sign-off. |
 | `SECURITY.md` | Private reporting through GitHub's "Report a vulnerability". Scope calls out the lock-screen invariants (display-only, no unlock path, no greeter stdout) and secret handling as top priority. |
 | `CODE_OF_CONDUCT.md` | Contributor Covenant 2.1. |
-| `.github/CODEOWNERS` | `* @OWNER`; `/plasma/lockscreen/` and `/crates/thyme-auth/` explicitly, so security-sensitive paths always need owner review. |
+| `.github/CODEOWNERS` | `* @tahmidul612`; `/plasma/lockscreen/`, `/plasma/common/`, `/crates/thyme-auth/` and `/.github/` explicitly, so security-sensitive paths always need owner review. |
 | `.github/ISSUE_TEMPLATE/` | Issue forms: bug (Plasma version, distro, `thyme status` output), feature, lock-screen security (links to private reporting instead of a public issue); `config.yml` disables blank issues. |
 | `.github/pull_request_template.md` | Summary, test evidence, and a checklist for the CLAUDE.md security invariants when `plasma/lockscreen` or `thyme-auth` changes. |
 | `CHANGELOG.md` | Generated from Conventional Commits by the release tool (§6). |
@@ -44,7 +43,7 @@ All workflows: `permissions: contents: read` by default, actions pinned to full 
 - **`ci.yml`** on PRs and pushes to `main`:
   - `fmt`: `cargo fmt --all --check`.
   - `clippy`: `cargo clippy --workspace --all-targets -- -D warnings`.
-  - `test`: `cargo test --workspace` on stable and on the MSRV (1.88, from `rust-version`), with a session D-Bus (`dbus-run-session`) for the `thymed` contract tests.
+  - `test`: `cargo test --workspace` on stable and on the MSRV (1.95, from `rust-version`; `oo7` sets it), with a session D-Bus (`dbus-run-session`) for the `thymed` contract tests.
   - `hooks`: `pre-commit run --all-files` (typos, gitleaks, shellcheck, conventional branch, lock-screen invariant checks and their self-test).
   - `qml`: `qmllint` over `plasma/` in a KDE Plasma 6 container.
   - `deny`: `cargo deny check`.
@@ -70,7 +69,18 @@ All workflows: `permissions: contents: read` by default, actions pinned to full 
 
 1. Owner settles D1–D6.
 2. Run the §2 audit on `feature/v0-1`; fix findings.
-3. Replace `OWNER` across code, packaging and docs on a `chore/` branch.
+3. Replace the `OWNER` placeholder across code, packaging and docs on a `chore/` branch.
 4. Add the §3 files and §4 workflows on a `chore/github` branch; merge `feature/v0-1` into `main` through a PR.
 5. Create the repository (private), push `main` and the active branches, enable §5 settings, confirm CI is green.
 6. Switch to public; cut `v0.1.0` with release-plz.
+
+## 8. Progress
+
+- [x] Decisions D1–D6.
+- [x] History rewrite (D4); audit items 1–4. Item 5 (which planning docs stay public) is open.
+- [x] `OWNER` replaced with `tahmidul612` (branch `chore/github`). Local installs need reinstalling: the daemon's bus name and the Plasma package IDs changed.
+- [x] §3 files, §4 workflows, `deny.toml`, Dependabot; lockfile updated for three `serde_json` advisories and five yanked crates.
+- [ ] Repository created (private), branches pushed, §5 settings, CI green.
+- [ ] `feature/v0-1` merged into `main` through a PR.
+- [ ] Public; `v0.1.0` release (§6, release-plz not yet configured).
+- Follow-ups from `cargo deny` (ignored with reasons in `deny.toml`): migrate to zbus 6; find a maintained replacement for `rrule`'s `chrono`.

@@ -16,7 +16,7 @@ You are a reviewer for Thyme v0.1 on branch `feature/v0-1` (this worktree). Pass
    - FD count stability; no busy loops (`pidstat`).
    - Write the numbers and pass/fail against the budget table.
 3. **QML robustness:**
-   - run the plasmoid (`plasmawindowed io.github.OWNER.thyme.clock`) and the lock tests against a daemon that stops mid-session, and against malformed JSON from a mock;
+   - run the plasmoid (`plasmawindowed io.github.tahmidul612.thyme.clock`) and the lock tests against a daemon that stops mid-session, and against malformed JSON from a mock;
    - check the journal for QML warnings (`journalctl --user -t plasmawindowed -t kscreenlocker_greet`).
    - Don't touch the owner's panel or lock settings.
 4. **Install scripts:** `scripts/install-dev.sh` and `install-plasma-dev.sh` under a temporary HOME. Idempotent? Is uninstall documented?

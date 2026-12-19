@@ -226,7 +226,7 @@ mod tests {
         c.set_at(Switch::On, at);
         assert!(!c.fire(ts("2026-11-28T06:44:00Z"), 30));
         assert!(c.fire(ts("2026-11-28T06:45:30Z"), 30));
-        assert!(c.pending.is_empty());
+        assert_eq!(c.pending, []);
         assert_eq!(
             c.state(ts("2026-11-28T07:00:00Z"), &LockConfig::default(), &tz()),
             LockState::Morning

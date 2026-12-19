@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Assemble the installable KPackages: each package tree plus plasma/common.
 # usage: plasma/stage.sh [OUT]   (default: plasma/build)
-# Writes OUT/io.github.OWNER.thyme.clock and OUT/io.github.OWNER.thyme.lock.
+# Writes OUT/io.github.tahmidul612.thyme.clock and OUT/io.github.tahmidul612.thyme.lock.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 out="${1:-$here/build}"
@@ -16,6 +16,6 @@ stage() { # src-dir package-id
     cp "$here/common/fonts/BricolageGrotesque.ttf" "$here/common/fonts/OFL.txt" "$dst/contents/fonts/"
 }
 
-stage plasmoid io.github.OWNER.thyme.clock
-stage lockscreen io.github.OWNER.thyme.lock
+stage plasmoid io.github.tahmidul612.thyme.clock
+stage lockscreen io.github.tahmidul612.thyme.lock
 echo "$out"

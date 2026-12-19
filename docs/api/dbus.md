@@ -3,14 +3,14 @@
 `thymed` and every front-end build against this contract. If you change it, change this file in the same commit and bump nothing silently.
 
 - **Bus:** session bus.
-- **Well-known name:** `io.github.OWNER.Thyme`.
-- **Object path:** `/io/github/OWNER/Thyme`.
+- **Well-known name:** `io.github.tahmidul612.Thyme`.
+- **Object path:** `/io/github/tahmidul612/Thyme`.
 
-`OWNER` is a literal placeholder until the GitHub owner is chosen. Every identifier comes from one constants module (`thyme-model::ids`) and one QML file (`plasma/common/Ids.js`), so the rename is scripted.
+The owner segment is the GitHub account that hosts the repository (`tahmidul612`). Every identifier comes from one constants module (`thyme-model::ids`) and one QML file (`plasma/common/Ids.js`), so the rename is scripted.
 
 Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. Every payload has `"v": 1`. Times are local wall-clock strings `"HH:MM"`; dates are `"YYYY-MM-DD"`. `now` is the daemon's view of the current time, so clients render consistently.
 
-## `io.github.OWNER.Thyme.Agenda1` (panel, popup, desktop, CLI)
+## `io.github.tahmidul612.Thyme.Agenda1` (panel, popup, desktop, CLI)
 
 | Member | Signature | Notes |
 | --- | --- | --- |
@@ -73,7 +73,7 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
 }
 ```
 
-## `io.github.OWNER.Thyme.LockView1` (lock screen: read-only, no write methods, ever)
+## `io.github.tahmidul612.Thyme.LockView1` (lock screen: read-only, no write methods, ever)
 
 | Member | Signature | Notes |
 | --- | --- | --- |
@@ -113,7 +113,7 @@ The lock `timeline` holds the blocks that still matter: those that ended more th
 
 When `titles` is false, every title is replaced by its kind ("Event", "Task", "Routine"), and times stay.
 
-## `io.github.OWNER.Thyme.Control1` (display control; affects only what the lock screen shows)
+## `io.github.tahmidul612.Thyme.Control1` (display control; affects only what the lock screen shows)
 
 | Member | Signature | Notes |
 | --- | --- | --- |

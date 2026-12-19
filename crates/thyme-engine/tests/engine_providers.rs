@@ -199,7 +199,7 @@ async fn secret_service_that_starts_late_is_picked_up_on_the_next_sync() {
     e.sync_now().await;
     let v = json(&e.today_json());
     assert_eq!(v["sync"]["state"], "secrets_locked");
-    assert!(v["ranked"].as_array().unwrap().is_empty());
+    assert_eq!(v["ranked"], serde_json::json!([]));
     let tried = attempts.load(Ordering::SeqCst);
     assert!(
         tried >= 2,

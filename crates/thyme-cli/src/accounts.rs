@@ -309,12 +309,7 @@ mod tests {
         assert!(text.contains("# my settings"));
         assert_eq!(Config::from_toml(&text).unwrap().accounts.len(), 1);
         assert!(remove_from_doc(&mut doc, "ics-family").unwrap());
-        assert!(
-            Config::from_toml(&doc.to_string())
-                .unwrap()
-                .accounts
-                .is_empty()
-        );
+        assert_eq!(Config::from_toml(&doc.to_string()).unwrap().accounts, []);
     }
 
     #[test]

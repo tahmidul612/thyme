@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/tahmidul612/thyme/security/advisories/new
+    about: Report privately. Never open a public issue for anything that could weaken the lock screen or expose credentials.
+  - name: Questions and ideas
+    url: https://github.com/tahmidul612/thyme/discussions
+    about: Ask a question or float an idea before it becomes a feature request.

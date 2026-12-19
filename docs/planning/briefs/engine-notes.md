@@ -131,7 +131,7 @@ thyme account list | remove <id>
 - **ICS:** TZIDs that aren't IANA (Windows names) fall back to the user's zone. A DTSTART inside a DST gap or overlap expands in UTC, an hour off after the change. `RDATE` and `EXRULE` are ignored.
 - **Month dots:** they cover the sync window (today − 7 to today + 9 days), not the whole month.
 - **Not built (later milestones):** `Settings1` (KCM), nudges, notifications, DND, the Unix-socket API and the 72 h soak.
-- **Identifiers:** every name comes from `thyme_model::ids`, except the zbus `#[interface(name = …)]` and `#[proxy]` literals, which the macros require. A contract test checks the served names against `ids`. A rename also touches `packaging/dbus/io.github.OWNER.Thyme.service.in`.
+- **Identifiers:** every name comes from `thyme_model::ids`, except the zbus `#[interface(name = …)]` and `#[proxy]` literals, which the macros require. A contract test checks the served names against `ids`. A rename also touches `packaging/dbus/io.github.tahmidul612.Thyme.service.in`.
 
 ## Budget
 

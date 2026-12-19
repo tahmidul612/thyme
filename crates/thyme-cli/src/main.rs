@@ -9,9 +9,9 @@ use serde_json::Value;
 use zbus::{Connection, proxy};
 
 #[proxy(
-    interface = "io.github.OWNER.Thyme.Agenda1",
-    default_service = "io.github.OWNER.Thyme",
-    default_path = "/io/github/OWNER/Thyme"
+    interface = "io.github.tahmidul612.Thyme.Agenda1",
+    default_service = "io.github.tahmidul612.Thyme",
+    default_path = "/io/github/tahmidul612/Thyme"
 )]
 trait Agenda {
     fn today(&self) -> zbus::Result<String>;
@@ -23,9 +23,9 @@ trait Agenda {
 }
 
 #[proxy(
-    interface = "io.github.OWNER.Thyme.Control1",
-    default_service = "io.github.OWNER.Thyme",
-    default_path = "/io/github/OWNER/Thyme"
+    interface = "io.github.tahmidul612.Thyme.Control1",
+    default_service = "io.github.tahmidul612.Thyme",
+    default_path = "/io/github/tahmidul612/Thyme"
 )]
 trait Control {
     fn set_lockscreen(&self, state: &str) -> zbus::Result<()>;
