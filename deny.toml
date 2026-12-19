@@ -11,11 +11,6 @@ unmaintained = "all"
 unsound = "all"
 yanked = "deny"
 ignore = [
-    # zbus 5 still uses the standalone crates that zbus 6 merged. Fix: move thymed and
-    # the CLI to zbus 6 (oo7 already uses it), tracked in a GitHub issue.
-    { id = "RUSTSEC-2026-0370", reason = "zvariant via zbus 5; migrate to zbus 6" },
-    { id = "RUSTSEC-2026-0371", reason = "zbus_names via zbus 5; migrate to zbus 6" },
-    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive via zbus 5; migrate to zbus 6" },
     # chrono and chrono-tz come in through rrule (ICS recurrence). No maintained
     # replacement yet; tracked in a GitHub issue.
     { id = "RUSTSEC-2026-0543", reason = "chrono via rrule; no maintained alternative yet" },

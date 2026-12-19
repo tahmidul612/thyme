@@ -7,7 +7,7 @@ use std::sync::Arc;
 use futures_util::StreamExt;
 use thyme_engine::Engine;
 use tokio::sync::watch;
-use zbus::zvariant::OwnedObjectPath;
+use zbus::OwnedObjectPath;
 use zbus::{Connection, proxy};
 
 #[proxy(
@@ -42,11 +42,11 @@ async fn session_proxy(system: &Connection) -> zbus::Result<SessionProxy<'static
     // `user/self` resolves to the caller's user, which works from a
     // systemd --user service (unlike `session/auto`).
     let user = UserProxy::builder(system)
-        .path("/org/freedesktop/login1/user/self")?
+        .path("/org/freedesktop/login1/user/self")
         .build()
         .await?;
     let (_, path) = user.display().await?;
-    SessionProxy::builder(system).path(path)?.build().await
+    SessionProxy::builder(system).path(path).build().await
 }
 
 /// Watch `LockedHint`, sending `Some(locked)`; sends `None` and returns if

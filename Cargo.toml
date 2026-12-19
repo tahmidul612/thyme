@@ -39,7 +39,7 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 zeroize = "1"
-zbus = { version = "5", default-features = false, features = ["tokio"] }
+zbus = { version = "6", default-features = false, features = ["tokio"] }
 
 # dev
 proptest = "1"

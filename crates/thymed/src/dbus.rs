@@ -150,7 +150,7 @@ pub async fn serve(conn: &Connection, engine: &Arc<Engine>) -> zbus::Result<()> 
 /// D-Bus failures, including the name being owned by another process.
 pub async fn serve_and_claim(conn: &Connection, engine: &Arc<Engine>) -> zbus::Result<()> {
     serve(conn, engine).await?;
-    conn.request_name_with_flags(BUS_NAME, zbus::fdo::RequestNameFlags::DoNotQueue.into())
+    conn.request_name_with_flags(BUS_NAME, zbus::fdo::RequestNameFlags::DO_NOT_QUEUE)
         .await?;
     Ok(())
 }
