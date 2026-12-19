@@ -239,7 +239,7 @@ pub async fn run(cmd: AccountCmd) -> Result<()> {
             }
             let store = KeyringStore::connect().await.ok();
             for a in &cfg.accounts {
-                let secret = match &store {
+                let key_state = match &store {
                     Some(s) => match s.get(&SecretKey::new(&a.id)).await {
                         Ok(Some(_)) => "secret stored",
                         Ok(None) => "secret MISSING",
@@ -263,7 +263,12 @@ pub async fn run(cmd: AccountCmd) -> Result<()> {
                 } else {
                     format!(" [{}]", flags.join(", "))
                 };
-                println!("{} ({}) {}{flags}: {secret}", a.id, a.kind.as_str(), a.name);
+                println!(
+                    "{} ({}) {}{flags}: {key_state}",
+                    a.id,
+                    a.kind.as_str(),
+                    a.name
+                );
             }
         }
         AccountCmd::Remove { id } => {
