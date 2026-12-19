@@ -77,19 +77,25 @@ impl MemoryStore {
     }
 }
 
+// Nothing here waits, so each method does its work at once and returns a
+// ready future.
 impl SecretStore for MemoryStore {
-    async fn get(&self, key: &SecretKey) -> Result<Option<Secret>, SecretError> {
-        Ok(self.map().get(key.account()).cloned())
+    fn get(&self, key: &SecretKey) -> impl Future<Output = Result<Option<Secret>, SecretError>> {
+        std::future::ready(Ok(self.map().get(key.account()).cloned()))
     }
 
-    async fn put(&self, key: &SecretKey, value: &Secret) -> Result<(), SecretError> {
+    fn put(
+        &self,
+        key: &SecretKey,
+        value: &Secret,
+    ) -> impl Future<Output = Result<(), SecretError>> {
         self.map().insert(key.account().to_owned(), value.clone());
-        Ok(())
+        std::future::ready(Ok(()))
     }
 
-    async fn delete(&self, key: &SecretKey) -> Result<(), SecretError> {
+    fn delete(&self, key: &SecretKey) -> impl Future<Output = Result<(), SecretError>> {
         self.map().remove(key.account());
-        Ok(())
+        std::future::ready(Ok(()))
     }
 }
 

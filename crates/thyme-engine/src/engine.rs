@@ -33,7 +33,7 @@ use crate::views::{self, LockInput, ViewInput};
 /// After this long without a good sync the data is stale.
 const STALE_AFTER_MIN: i64 = 15;
 /// Longest the scheduler sleeps without re-checking.
-const MAX_SLEEP: Duration = Duration::from_secs(15 * 60);
+const MAX_SLEEP: Duration = Duration::from_mins(15);
 /// Kv key of the lock control state.
 const LOCK_KEY: &str = "lock_control";
 

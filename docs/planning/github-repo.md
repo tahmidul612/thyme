@@ -43,7 +43,7 @@ All workflows: `permissions: contents: read` by default, actions pinned to full 
 - **`ci.yml`** on PRs and pushes to `main`:
   - `fmt`: `cargo fmt --all --check`.
   - `clippy`: `cargo clippy --workspace --all-targets -- -D warnings`.
-  - `test`: `cargo test --workspace` on stable and on the MSRV (1.88, from `rust-version`), with a session D-Bus (`dbus-run-session`) for the `thymed` contract tests.
+  - `test`: `cargo test --workspace` on stable and on the MSRV (1.95, from `rust-version`; `oo7` sets it), with a session D-Bus (`dbus-run-session`) for the `thymed` contract tests.
   - `hooks`: `pre-commit run --all-files` (typos, gitleaks, shellcheck, conventional branch, lock-screen invariant checks and their self-test).
   - `qml`: `qmllint` over `plasma/` in a KDE Plasma 6 container.
   - `deny`: `cargo deny check`.

@@ -50,8 +50,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 1.88 is the minimum supported version (rust-version in Cargo.toml).
-        toolchain: [stable, "1.88"]
+        # 1.95 is the minimum supported version (rust-version in Cargo.toml; oo7 needs it).
+        toolchain: [stable, "1.95"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
