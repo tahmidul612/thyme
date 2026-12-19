@@ -1,0 +1,353 @@
+//! D-Bus contract tests (`docs/api/dbus.md`) on a private `dbus-daemon`.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::missing_panics_doc)]
+
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use serde_json::Value;
+use thyme_engine::{Engine, EngineOptions};
+use thyme_model::config::Config;
+use thyme_model::ids::{AGENDA_IFACE, BUS_NAME, CONTROL_IFACE, LOCKVIEW_IFACE, OBJECT_PATH};
+use zbus::Connection;
+
+/// A private session bus, killed on drop.
+struct PrivateBus {
+    child: Child,
+    address: String,
+}
+
+impl PrivateBus {
+    fn start() -> Self {
+        let mut child = Command::new("dbus-daemon")
+            .args(["--session", "--nofork", "--print-address=1"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("dbus-daemon must be installed for the contract tests");
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        Self {
+            child,
+            address: line.trim().to_owned(),
+        }
+    }
+
+    async fn connect(&self) -> Connection {
+        zbus::connection::Builder::address(self.address.as_str())
+            .unwrap()
+            .build()
+            .await
+            .unwrap()
+    }
+}
+
+impl Drop for PrivateBus {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+struct Fixture {
+    bus: PrivateBus,
+    _server: Connection,
+    client: Connection,
+    engine: Arc<Engine>,
+}
+
+async fn fixture() -> Fixture {
+    let bus = PrivateBus::start();
+    let server = bus.connect().await;
+    let cfg = Config::from_toml("[general]\ntimezone = \"Europe/London\"\n").unwrap();
+    let opts = EngineOptions {
+        demo: true,
+        open_with_override: Some("true {url}".into()),
+        ..EngineOptions::default()
+    };
+    let engine = Engine::new(cfg, opts, None).unwrap();
+    engine.configure().await.unwrap();
+    engine.sync_now().await;
+    thymed::dbus::serve_and_claim(&server, &engine)
+        .await
+        .unwrap();
+    tokio::spawn(thymed::dbus::forward_changes(
+        server.clone(),
+        engine.clone(),
+    ));
+    let client = bus.connect().await;
+    Fixture {
+        bus,
+        _server: server,
+        client,
+        engine,
+    }
+}
+
+async fn call<B, R>(c: &Connection, iface: &str, method: &str, body: &B) -> zbus::Result<R>
+where
+    B: serde::Serialize + zbus::zvariant::DynamicType,
+    R: for<'d> serde::Deserialize<'d> + zbus::zvariant::Type,
+{
+    let reply = c
+        .call_method(Some(BUS_NAME), OBJECT_PATH, Some(iface), method, body)
+        .await?;
+    reply.body().deserialize::<R>()
+}
+
+fn json(s: &str) -> Value {
+    serde_json::from_str(s).unwrap()
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn agenda_today_and_ahead_follow_the_contract() {
+    let f = fixture().await;
+    let today: String = call(&f.client, AGENDA_IFACE, "Today", &()).await.unwrap();
+    let v = json(&today);
+    assert_eq!(v["v"], 1);
+    for key in [
+        "generation",
+        "now",
+        "date",
+        "weekday",
+        "sync",
+        "all_day",
+        "next",
+        "free_until",
+        "timeline",
+        "routine",
+        "ranked",
+        "folded",
+        "drift_alerts",
+        "month",
+    ] {
+        assert!(v.get(key).is_some(), "DayView misses {key}");
+    }
+    let ahead: String = call(&f.client, AGENDA_IFACE, "Ahead", &(30u32,))
+        .await
+        .unwrap();
+    let v = json(&ahead);
+    assert_eq!(
+        v["days"].as_array().unwrap().len(),
+        7,
+        "days is clamped to 7"
+    );
+    for key in [
+        "generation",
+        "range_label",
+        "summary",
+        "days",
+        "week",
+        "someday_pick",
+    ] {
+        assert!(v.get(key).is_some(), "AheadView misses {key}");
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn lockview_snapshot_is_bounded_and_sanitised() {
+    let f = fixture().await;
+    let snap: String = call(&f.client, LOCKVIEW_IFACE, "Snapshot", &())
+        .await
+        .unwrap();
+    assert!(snap.len() <= 16 * 1024);
+    let v = json(&snap);
+    assert_eq!(v["v"], 1);
+    assert!(["day", "night", "off", "morning"].contains(&v["state"].as_str().unwrap()));
+    assert!(!snap.contains("https://"), "no URLs on the lock screen");
+    assert!(!snap.contains("\"id\""), "no ids on the lock screen");
+}
+
+fn interface_xml<'a>(xml: &'a str, name: &str) -> &'a str {
+    let start = xml
+        .find(&format!("<interface name=\"{name}\">"))
+        .unwrap_or_else(|| panic!("{name} missing"));
+    let end = xml[start..].find("</interface>").unwrap() + start;
+    &xml[start..end]
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn lockview_has_no_write_methods() {
+    let f = fixture().await;
+    let intro = zbus::fdo::IntrospectableProxy::builder(&f.client)
+        .destination(BUS_NAME)
+        .unwrap()
+        .path(OBJECT_PATH)
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    let xml = intro.introspect().await.unwrap();
+    let lock = interface_xml(&xml, LOCKVIEW_IFACE);
+    let methods: Vec<&str> = lock
+        .match_indices("<method name=\"")
+        .map(|(i, m)| {
+            let rest = &lock[i + m.len()..];
+            &rest[..rest.find('"').unwrap()]
+        })
+        .collect();
+    assert_eq!(
+        methods,
+        vec!["Snapshot"],
+        "LockView1 must expose only Snapshot"
+    );
+    assert_eq!(lock.matches("<signal name=\"Changed\"").count(), 1);
+    assert!(!lock.contains("<property"), "LockView1 has no properties");
+    // The other interfaces are present under their contract names.
+    interface_xml(&xml, AGENDA_IFACE);
+    interface_xml(&xml, CONTROL_IFACE);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn complete_emits_changed_on_both_interfaces() {
+    let f = fixture().await;
+    let agenda_rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface(AGENDA_IFACE)
+        .unwrap()
+        .member("Changed")
+        .unwrap()
+        .build();
+    let lock_rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface(LOCKVIEW_IFACE)
+        .unwrap()
+        .member("Changed")
+        .unwrap()
+        .build();
+    let mut agenda_sig = zbus::MessageStream::for_match_rule(agenda_rule, &f.client, None)
+        .await
+        .unwrap();
+    let mut lock_sig = zbus::MessageStream::for_match_rule(lock_rule, &f.client, None)
+        .await
+        .unwrap();
+
+    let today = json(
+        &call::<_, String>(&f.client, AGENDA_IFACE, "Today", &())
+            .await
+            .unwrap(),
+    );
+    let before = today["generation"].as_u64().unwrap();
+    let id = today["ranked"][0]["task_id"].as_str().unwrap().to_owned();
+    let ok: bool = call(&f.client, AGENDA_IFACE, "Complete", &(id.as_str(),))
+        .await
+        .unwrap();
+    assert!(ok);
+
+    let msg = tokio::time::timeout(Duration::from_secs(5), agenda_sig.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let g: u32 = msg.body().deserialize().unwrap();
+    assert!(u64::from(g) > before);
+    tokio::time::timeout(Duration::from_secs(5), lock_sig.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let _ = &f.engine;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn snooze_rejects_unknown_preset() {
+    let f = fixture().await;
+    let err = call::<_, bool>(
+        &f.client,
+        AGENDA_IFACE,
+        "Snooze",
+        &("demo:t-call", "someday"),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(err, zbus::Error::MethodError(ref n, _, _) if n.as_str() == "org.freedesktop.DBus.Error.InvalidArgs"),
+        "{err:?}"
+    );
+    let ok: bool = call(
+        &f.client,
+        AGENDA_IFACE,
+        "Snooze",
+        &("demo:t-call", "next_week"),
+    )
+    .await
+    .unwrap();
+    assert!(ok);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn control_changes_display_state_and_reports_status() {
+    let f = fixture().await;
+    let () = call(&f.client, CONTROL_IFACE, "SetLockscreen", &("off",))
+        .await
+        .unwrap();
+    let snap = json(
+        &call::<_, String>(&f.client, LOCKVIEW_IFACE, "Snapshot", &())
+            .await
+            .unwrap(),
+    );
+    assert_eq!(snap["state"], "off");
+    let () = call(
+        &f.client,
+        CONTROL_IFACE,
+        "SetLockscreenAt",
+        &("on", "06:45"),
+    )
+    .await
+    .unwrap();
+    let status = json(
+        &call::<_, String>(&f.client, CONTROL_IFACE, "Status", &())
+            .await
+            .unwrap(),
+    );
+    assert_eq!(status["v"], 1);
+    assert_eq!(status["lock_state"], "off");
+    assert_eq!(status["pending"][0]["state"], "on");
+    assert_eq!(status["pending"][0]["at"], "06:45");
+    assert!(status["accounts"].is_array());
+    let () = call(&f.client, CONTROL_IFACE, "SetLockscreen", &("on",))
+        .await
+        .unwrap();
+    let snap = json(
+        &call::<_, String>(&f.client, LOCKVIEW_IFACE, "Snapshot", &())
+            .await
+            .unwrap(),
+    );
+    assert_ne!(snap["state"], "off");
+    let err = call::<_, ()>(&f.client, CONTROL_IFACE, "SetLockscreenAt", &("on", "7pm"))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, zbus::Error::MethodError(..)));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn catch_up_returns_count_and_join_refuses_unknown_event() {
+    let f = fixture().await;
+    let n: u32 = call(&f.client, AGENDA_IFACE, "CatchUp", &()).await.unwrap();
+    assert!(n >= 1);
+    let ok: bool = call(&f.client, AGENDA_IFACE, "Join", &("nope",))
+        .await
+        .unwrap();
+    assert!(!ok);
+    let () = call(&f.client, AGENDA_IFACE, "Refresh", &()).await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn second_daemon_cannot_take_the_name() {
+    let f = fixture().await;
+    let other = zbus::connection::Builder::address(f.bus.address.as_str())
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    let engine = f.engine.clone();
+    assert!(
+        thymed::dbus::serve_and_claim(&other, &engine)
+            .await
+            .is_err()
+    );
+}

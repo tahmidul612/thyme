@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="face" type="String">
+      <label>Widget face: walnut, paper, or scheme (follow the colour scheme)</label>
+      <default>walnut</default>
+    </entry>
+    <entry name="followAccent" type="Bool">
+      <label>Use the Plasma accent colour instead of Hearth's terracotta</label>
+      <default>false</default>
+    </entry>
+    <entry name="reduceMotion" type="Bool">
+      <label>Replace movement with instant changes</label>
+      <default>false</default>
+    </entry>
+    <entry name="clockFont" type="String">
+      <label>Font family for the clock and numerals; empty uses Bricolage Grotesque</label>
+      <default></default>
+    </entry>
+    <entry name="uiFont" type="String">
+      <label>Font family for text; empty uses the system font</label>
+      <default></default>
+    </entry>
+    <entry name="showDate" type="Bool">
+      <label>Horizontal panel: show the date</label>
+      <default>true</default>
+    </entry>
+    <entry name="showPill" type="Bool">
+      <label>Horizontal panel: show the next event and top task pill</label>
+      <default>true</default>
+    </entry>
+    <entry name="showRail" type="Bool">
+      <label>Vertical panel: show the day rail</label>
+      <default>true</default>
+    </entry>
+    <entry name="showCount" type="Bool">
+      <label>Vertical panel: show the task count</label>
+      <default>true</default>
+    </entry>
+  </group>
+</kcfg>

@@ -1,0 +1,340 @@
+//! Config schema for `$XDG_CONFIG_HOME/thyme/config.toml`.
+//!
+//! Secrets (tokens, ICS URLs) never live here; they go to the keyring under
+//! the account id.
+
+use jiff::civil::Weekday;
+use serde::{Deserialize, Serialize};
+
+use crate::ClockTime;
+
+/// Top-level config. Every section is optional.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// General settings.
+    pub general: General,
+    /// Sync cadence.
+    pub sync: SyncConfig,
+    /// Lock screen.
+    pub lock: LockConfig,
+    /// Ranking.
+    pub ranking: RankingConfig,
+    /// Routine detection.
+    pub routine: RoutineConfig,
+    /// Accounts.
+    pub accounts: Vec<AccountConfig>,
+}
+
+/// Error parsing the config.
+#[derive(Debug, thiserror::Error)]
+#[error("invalid config: {0}")]
+pub struct ConfigError(#[from] toml::de::Error);
+
+impl Config {
+    /// Parse TOML text.
+    ///
+    /// # Errors
+    /// Fails on invalid TOML or unknown keys.
+    pub fn from_toml(text: &str) -> Result<Self, ConfigError> {
+        Ok(toml::from_str(text)?)
+    }
+
+    /// Find an account by id.
+    pub fn account(&self, id: &str) -> Option<&AccountConfig> {
+        self.accounts.iter().find(|a| a.id == id)
+    }
+}
+
+/// General settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct General {
+    /// IANA time zone; the system zone when unset.
+    pub timezone: Option<String>,
+}
+
+/// Sync cadence in minutes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SyncConfig {
+    /// While the screen is unlocked.
+    pub active_min: u32,
+    /// While the screen is locked.
+    pub locked_min: u32,
+    /// When the lock state is unknown (no logind).
+    pub fallback_min: u32,
+}
+
+impl Default for SyncConfig {
+    fn default() -> Self {
+        Self {
+            active_min: 2,
+            locked_min: 10,
+            fallback_min: 5,
+        }
+    }
+}
+
+/// Lock-screen settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LockConfig {
+    /// Show titles (otherwise each title becomes its kind).
+    pub titles: bool,
+    /// Night hours start; night mode is off unless both ends are set.
+    pub night_start: Option<ClockTime>,
+    /// Night hours end.
+    pub night_end: Option<ClockTime>,
+    /// Layout drift interval, 30–900 s.
+    pub drift_every_s: u32,
+    /// Monitor swap interval.
+    pub swap_every_s: u32,
+    /// `glide` or `fade`.
+    pub move_style: String,
+    /// Reduce motion.
+    pub reduce_motion: bool,
+    /// Todoist project names never shown on the lock screen.
+    pub hidden_projects: Vec<String>,
+    /// Morning briefing length after `lockscreen on --at` fires.
+    pub morning_min: u32,
+}
+
+impl Default for LockConfig {
+    fn default() -> Self {
+        Self {
+            titles: true,
+            night_start: None,
+            night_end: None,
+            drift_every_s: 120,
+            swap_every_s: 3600,
+            move_style: "glide".to_owned(),
+            reduce_motion: false,
+            hidden_projects: Vec::new(),
+            morning_min: 30,
+        }
+    }
+}
+
+/// A time-of-day context that boosts matching tasks.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContextConfig {
+    /// Name used in reasons, e.g. "work hours".
+    pub name: String,
+    /// Weekdays it applies to; all days when empty.
+    #[serde(default)]
+    pub days: Vec<Dow>,
+    /// Start of the window.
+    pub start: ClockTime,
+    /// End of the window.
+    pub end: ClockTime,
+    /// Project names to boost.
+    #[serde(default)]
+    pub projects: Vec<String>,
+    /// Label names to boost.
+    #[serde(default)]
+    pub labels: Vec<String>,
+    /// Score added to a match.
+    #[serde(default = "default_boost")]
+    pub boost: f64,
+}
+
+fn default_boost() -> f64 {
+    3.0
+}
+
+/// Ranking settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RankingConfig {
+    /// How many tasks are shown before folding.
+    pub top_n: u32,
+    /// Look-ahead window in days for candidate tasks.
+    pub horizon_days: u32,
+    /// Default duration for tasks without one.
+    pub default_duration_min: u32,
+    /// Time-of-day contexts.
+    pub contexts: Vec<ContextConfig>,
+}
+
+impl Default for RankingConfig {
+    fn default() -> Self {
+        Self {
+            top_n: 5,
+            horizon_days: 3,
+            default_duration_min: 30,
+            contexts: Vec::new(),
+        }
+    }
+}
+
+/// Routine detection settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RoutineConfig {
+    /// Treat recurring Todoist tasks with a time as routine.
+    pub todoist_recurring_with_time: bool,
+    /// Projects whose dated tasks are routine.
+    pub projects: Vec<String>,
+    /// Labels whose dated tasks are routine.
+    pub labels: Vec<String>,
+    /// Calendars (account names or ids) whose recurring events are routine.
+    pub calendars: Vec<String>,
+    /// Minutes after its time before an unchecked item is missed.
+    pub grace_min: u32,
+}
+
+impl Default for RoutineConfig {
+    fn default() -> Self {
+        Self {
+            todoist_recurring_with_time: true,
+            projects: Vec::new(),
+            labels: Vec::new(),
+            calendars: Vec::new(),
+            grace_min: 15,
+        }
+    }
+}
+
+/// Provider kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountKind {
+    /// Todoist, personal API token.
+    Todoist,
+    /// An ICS calendar URL.
+    Ics,
+}
+
+impl AccountKind {
+    /// Lower-case name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Todoist => "todoist",
+            Self::Ics => "ics",
+        }
+    }
+}
+
+/// One account. Its secret lives in the keyring under `id`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccountConfig {
+    /// Unique id, e.g. `todoist` or `ics-personal`.
+    pub id: String,
+    /// Provider kind.
+    pub kind: AccountKind,
+    /// Display name (calendar name for ICS).
+    pub name: String,
+    /// Account email, used for Google Meet `authuser`.
+    #[serde(default)]
+    pub email: Option<String>,
+    /// Command template to open links; `{url}` becomes one argument.
+    #[serde(default)]
+    pub open_with: Option<String>,
+    /// Calendar colour `#rrggbb`.
+    #[serde(default)]
+    pub calendar_color: Option<String>,
+    /// Never show this account's items on the lock screen.
+    #[serde(default)]
+    pub lock_hidden: bool,
+    /// This calendar mirrors Todoist tasks; skip it.
+    #[serde(default)]
+    pub mirror_of_todoist: bool,
+    /// Account disabled.
+    #[serde(default)]
+    pub disabled: bool,
+}
+
+/// Day of week in the config (`mon` … `sun`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[allow(missing_docs)]
+pub enum Dow {
+    Mon,
+    Tue,
+    Wed,
+    Thu,
+    Fri,
+    Sat,
+    Sun,
+}
+
+impl Dow {
+    /// Matches a jiff weekday.
+    pub fn matches(self, w: Weekday) -> bool {
+        matches!(
+            (self, w),
+            (Self::Mon, Weekday::Monday)
+                | (Self::Tue, Weekday::Tuesday)
+                | (Self::Wed, Weekday::Wednesday)
+                | (Self::Thu, Weekday::Thursday)
+                | (Self::Fri, Weekday::Friday)
+                | (Self::Sat, Weekday::Saturday)
+                | (Self::Sun, Weekday::Sunday)
+        )
+    }
+}
+
+/// Default command template for links.
+pub const DEFAULT_OPEN_WITH: &str = "xdg-open {url}";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_config_uses_defaults() {
+        let c = Config::from_toml("").unwrap();
+        assert_eq!(c.sync.active_min, 2);
+        assert!(c.lock.titles);
+        assert_eq!(c.accounts, []);
+    }
+
+    #[test]
+    fn full_config_parses() {
+        let c = Config::from_toml(
+            r##"
+[lock]
+titles = false
+night_start = "22:30"
+night_end = "06:30"
+hidden_projects = ["Health"]
+
+[routine]
+labels = ["routine"]
+calendars = ["Habits"]
+
+[[ranking.contexts]]
+name = "work hours"
+days = ["mon", "tue"]
+start = "09:00"
+end = "17:00"
+projects = ["Work"]
+
+[[accounts]]
+id = "todoist"
+kind = "todoist"
+name = "Todoist"
+
+[[accounts]]
+id = "ics-family"
+kind = "ics"
+name = "Family"
+calendar_color = "#87b188"
+lock_hidden = true
+email = "someone@example.com"
+"##,
+        )
+        .unwrap();
+        assert_eq!(c.accounts.len(), 2);
+        assert_eq!(c.ranking.contexts[0].days.len(), 2);
+        assert!(c.account("ics-family").unwrap().lock_hidden);
+    }
+
+    #[test]
+    fn unknown_key_is_rejected() {
+        assert!(Config::from_toml("[lock]\ntitels = true\n").is_err());
+    }
+}

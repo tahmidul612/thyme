@@ -1,0 +1,5 @@
+# D-Bus activation for thymed; the BINDIR placeholder is replaced at install time.
+[D-BUS Service]
+Name=io.github.tahmidul612.Thyme
+Exec=@BINDIR@/thymed
+SystemdService=thymed.service

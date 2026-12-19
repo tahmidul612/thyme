@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "Plasma/Wallpaper",
+    "KPlugin": {
+        "Authors": [{"Name": "Thyme contributors"}],
+        "Description": "Thyme on the lock screen: today's agenda and what lies ahead, display-only",
+        "Icon": "view-calendar-day",
+        "Id": "io.github.tahmidul612.thyme.lock",
+        "License": "GPL-3.0-or-later",
+        "Name": "Thyme lock screen",
+        "Version": "0.1.0"
+    },
+    "X-KDE-ParentApp": "org.kde.plasmashell",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

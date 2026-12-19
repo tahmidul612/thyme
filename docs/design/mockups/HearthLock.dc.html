@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hearth: lock screen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,200..700&amp;family=Noto+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{color:inherit}
+.lk *{box-sizing:border-box}
+.lk{--fg:oklch(0.94 0.022 85);--fg-2:oklch(0.83 0.028 80);--fg-3:oklch(0.73 0.03 75);--accent:oklch(0.75 0.13 50);--track:oklch(0.94 0.022 85 / 0.10);--past:oklch(0.18 0.025 45 / 0.6);--ink:oklch(0.14 0.02 45);--cal-work:oklch(0.66 0.06 215);--cal-home:oklch(0.72 0.075 145)}
+.num{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.glow{position:absolute;border-radius:50%}
+.g1{animation:d1 75s ease-in-out infinite alternate}
+.g2{animation:d2 95s ease-in-out infinite alternate}
+.still .g1,.still .g2{animation:none}
+@keyframes d1{from{transform:translate(0,0) scale(1)}to{transform:translate(300px,120px) scale(1.12)}}
+@keyframes d2{from{transform:translate(0,0) scale(1.05)}to{transform:translate(-340px,-90px) scale(.95)}}
+.cluster{position:absolute;transition:left 1.2s cubic-bezier(.37,0,.63,1),top 1.2s cubic-bezier(.37,0,.63,1),opacity .3s cubic-bezier(.22,1,.36,1)}
+.fade .cluster{transition:opacity .9s cubic-bezier(.37,0,.63,1)}
+.bg{transition:filter .6s cubic-bezier(.22,1,.36,1)}
+</style>
+</helmet>
+<div class="lk {{motionClass}} {{styleClass}}" style="width:1440px;height:900px;position:relative;overflow:hidden;font-family:'Noto Sans',system-ui,sans-serif;color:var(--fg);background:oklch(0.17 0.025 45)">
+
+<div class="bg" style="position:absolute;inset:-80px;filter:{{bgFilter}}">
+<div style="position:absolute;inset:0;background:linear-gradient(170deg,oklch(0.21 0.03 45),oklch(0.14 0.02 40))"></div>
+<div class="glow g1" style="left:-160px;top:-180px;width:1000px;height:1000px;background:radial-gradient(closest-side,oklch(0.42 0.10 55 / 0.42),transparent)"></div>
+<div class="glow g2" style="left:720px;top:320px;width:1000px;height:1000px;background:radial-gradient(closest-side,oklch(0.36 0.06 150 / 0.30),transparent)"></div>
+</div>
+<div style="position:absolute;inset:0;background:oklch(0.08 0.01 40);opacity:{{nightDim}};transition:opacity 2s cubic-bezier(.37,0,.63,1)"></div>
+
+<sc-if value="{{showAgenda}}" hint-placeholder-val="{{true}}">
+<div class="cluster" style="left:{{x}}px;top:{{y}}px;width:540px;opacity:{{agendaOpacity}}">
+<div class="num" style="font-size:150px;line-height:.84;font-weight:250;letter-spacing:-.03em;font-variation-settings:'opsz' 96">{{timeHM}}</div>
+<div style="margin-top:16px;font-size:17px;font-weight:500;color:var(--fg-2)">Friday 27 November · <span style="color:var(--fg-3)">Mum’s birthday</span></div>
+<div style="margin-top:24px;position:relative;height:34px;border-radius:9px;background:var(--track);overflow:hidden">
+<sc-for list="{{events}}" as="ev" hint-placeholder-count="5"><div style="{{ev.style}}"></div></sc-for>
+<div style="position:absolute;left:0;top:0;bottom:0;width:{{nowPct}}%;background:var(--past)"></div>
+<div style="position:absolute;top:0;bottom:0;left:{{nowPct}}%;width:2px;margin-left:-1px;background:var(--accent)"></div>
+</div>
+<div style="margin-top:20px;display:flex;align-items:baseline;gap:12px;font-size:21px">
+<span style="font-size:14px;color:var(--fg-3)">Next</span>
+<span style="font-weight:600">{{nextLabel}}</span>
+<span class="num" style="color:var(--accent)">in {{toNext}} min</span>
+</div>
+<div style="margin-top:8px;font-size:16px;color:var(--fg-2)">{{taskLine}}</div>
+</div>
+</sc-if>
+
+<sc-if value="{{showNight}}" hint-placeholder-val="{{false}}">
+<div class="cluster num" style="left:{{x}}px;top:{{y}}px;font-size:76px;font-weight:250;color:oklch(0.55 0.13 35);opacity:.7">{{timeHM}}</div>
+</sc-if>
+
+<sc-if value="{{showPrompt}}" hint-placeholder-val="{{false}}">
+<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:14px;font-family:system-ui,sans-serif">
+<div aria-hidden="true" style="width:96px;height:96px;border-radius:50%;background:oklch(0.85 0.02 80 / 0.85)"></div>
+<div style="font-size:20px;color:oklch(0.97 0.01 85)">[User name]</div>
+<label style="display:flex;flex-direction:column;align-items:center;gap:6px;font-size:13px;color:oklch(0.92 0.01 85)">Password
+<input type="password" aria-label="Password" style="width:260px;height:36px;border-radius:6px;border:1px solid oklch(0.80 0.02 80 / 0.6);background:oklch(0.20 0.02 45 / 0.7);color:white;padding:0 10px"></label>
+<div style="margin-top:6px;font-size:12px;color:oklch(0.86 0.01 85)">Plasma’s own prompt (face unlock may finish in ~3 s). Thyme faded out in 300 ms.</div>
+</div>
+</sc-if>
+
+<div style="position:absolute;left:24px;bottom:20px;font-size:12px;color:oklch(0.82 0.02 80 / 0.7)">Mockup: moves every {{every}} s (default 2 min) · {{stateLabel}}</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["idle","prompt","night"],"default":"idle"},"titles":{"editor":"boolean","default":true},"moveStyle":{"editor":"enum","options":["glide","fade"],"default":"glide"},"moveEvery":{"editor":"int","min":3,"max":120,"default":6},"reduceMotion":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  state = { t: 10 * 3600 + 42 * 60, spot: 0, hist: [0], fading: false };
+  spots = [[90, 90], [820, 110], [110, 520], [800, 540], [450, 80], [90, 300], [840, 320], [450, 590]];
+  componentDidMount() {
+    this.timer = setInterval(() => {
+      const t = this.state.t + 1, every = this.props.moveEvery ?? 6;
+      this.setState({ t: t });
+      if ((t - 38520) % every === 0) this.move();
+    }, 1000);
+  }
+  componentWillUnmount() { clearInterval(this.timer); clearTimeout(this.fadeT); }
+  move() {
+    const recent = this.state.hist.slice(-3);
+    const options = this.spots.map((_, i) => i).filter((i) => recent.indexOf(i) < 0);
+    const next = options[Math.floor(Math.random() * options.length)];
+    const fade = (this.props.moveStyle ?? 'glide') === 'fade' || (this.props.reduceMotion ?? false);
+    if (fade) {
+      this.setState({ fading: true });
+      this.fadeT = setTimeout(() => this.setState({ spot: next, hist: this.state.hist.concat([next]).slice(-6), fading: false }), 900);
+    } else {
+      this.setState({ spot: next, hist: this.state.hist.concat([next]).slice(-6) });
+    }
+  }
+  renderVals() {
+    const t = this.state.t, pad = (n) => String(n).padStart(2, '0');
+    const mins = t / 60, h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60);
+    const mode = this.props.mode ?? 'idle', titles = this.props.titles ?? true;
+    const span = (a) => ((a - 480) / 720 * 100);
+    const evs = [[540, 570, 'work'], [660, 705, 'work'], [780, 840, 'home'], [930, 990, 'work'], [1110, 1200, 'home']];
+    const s = this.spots[this.state.spot], night = mode === 'night';
+    return {
+      motionClass: (this.props.reduceMotion ?? false) ? 'still' : '',
+      styleClass: ((this.props.moveStyle ?? 'glide') === 'fade' || (this.props.reduceMotion ?? false)) ? 'fade' : '',
+      timeHM: pad(h) + ':' + pad(m),
+      x: night ? s[0] + 140 : s[0], y: night ? s[1] + 120 : s[1],
+      showAgenda: !night, showNight: night, showPrompt: mode === 'prompt',
+      agendaOpacity: mode === 'prompt' ? 0 : (this.state.fading ? 0 : 1),
+      bgFilter: mode === 'prompt' ? 'blur(40px) saturate(1.3) brightness(.75)' : 'none',
+      nightDim: night ? 0.55 : 0,
+      events: evs.map((e) => ({ style: 'position:absolute;top:8px;bottom:8px;border-radius:5px;border:1.5px solid var(--ink);left:' + span(e[0]) + '%;width:calc(' + ((e[1] - e[0]) / 720 * 100) + '% - 3px);background:var(--cal-' + e[2] + ')' })),
+      nowPct: span(mins), toNext: Math.max(0, Math.ceil(660 - mins)),
+      nextLabel: titles ? 'Design review' : 'Busy 11:00–11:45',
+      taskLine: titles ? '4 tasks today · first: Reply to landlord about the lease (overdue)' : '4 tasks today · 1 overdue',
+      every: this.props.moveEvery ?? 6,
+      stateLabel: mode === 'idle' ? (titles ? 'idle, titles on' : 'idle, titles off') : (mode === 'prompt' ? 'password prompt' : 'night: clock only')
+    };
+  }
+}
+</script>
+</body>
+</html>

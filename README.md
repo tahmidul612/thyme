@@ -1,33 +1,30 @@
-# plasma-agenda (working title)
+# Thyme
 
-> The final name will be chosen during the planning interview, and the repository renamed to match.
+[![CI](https://github.com/tahmidul612/thyme/actions/workflows/ci.yml/badge.svg)](https://github.com/tahmidul612/thyme/actions/workflows/ci.yml)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+[![MSRV 1.95](https://img.shields.io/badge/rust-1.95%2B-orange.svg)](Cargo.toml)
 
-A calm, animated clock and agenda for KDE Plasma 6. It shows your **Todoist** tasks and **calendar** events in three places:
+Tend your time. Thyme keeps your day in view so you don't have to remember to check it. It reads your **Todoist** tasks, your **calendars** and your routines, decides what matters now, and shows it wherever you already look.
 
-- **Panel:** replaces the stock Digital Clock widget.
-- **Desktop:** a widget that sits on top of your wallpaper.
-- **Lock screen / screensaver:** a display-only view. It moves to a new spot at set intervals so static pixels don't burn into LCD or OLED panels, and it can never be used to get past the lock.
+The first front-ends are for KDE Plasma 6:
 
-The always-on core is written in Rust for a small, steady memory footprint.
+- **Panel:** replaces the Digital Clock, with the next event and your top task.
+- **Popup:** today's agenda, with complete, snooze and join.
+- **Desktop:** the next few days and the week at a glance.
+- **Lock screen:** Today and Ahead across your monitors. It is display-only, drifts to avoid burn-in, and can never be used to get past the lock.
 
-> **Status:** pre-alpha, in planning. Nothing to install yet.
+The always-on engine is written in Rust for a small, steady memory footprint. A desktop planning app, a phone companion and a CLI are planned on the same engine.
 
-## Development
+> **Status:** pre-alpha. v0.1 runs from source (`scripts/install-dev.sh`, `scripts/install-plasma-dev.sh`); there are no releases yet.
 
-Prerequisites: a Rust toolchain (stable) and [pre-commit](https://pre-commit.com).
+## Contributing
 
-```sh
-git clone <repo-url> && cd <repo>
-pre-commit install          # installs pre-commit, commit-msg and pre-push hooks
-cargo build
-```
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, commands and conventions (Conventional Commits and branches, signed commits, pre-commit hooks). Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-### Conventions
+## Security
 
-- **Commits:** [Conventional Commits](https://www.conventionalcommits.org), e.g. `feat(lockscreen): move widget every 5 min`. Enforced by the `commit-msg` hook.
-- **Branches:** [Conventional Branch](https://conventional-branch.github.io), e.g. `feature/google-oauth`, `bugfix/token-refresh`. Enforced by the hooks; changes land on `main` through pull requests.
-- **Hooks:** formatting, spelling, secret scanning (gitleaks) and shellcheck run on every commit; clippy and tests run on push.
+Thyme draws on your lock screen, so security reports get priority. Report them privately as described in [SECURITY.md](SECURITY.md), never in a public issue.
 
 ## License
 
-To be decided.
+[GPL-3.0-or-later](LICENSE).

@@ -1,0 +1,9 @@
+# Default owner for everything.
+* @tahmidul612
+
+# Security-sensitive paths: always need the owner's review (see AGENTS.md § Security Invariants).
+/plasma/lockscreen/ @tahmidul612
+/plasma/common/ @tahmidul612
+/crates/thyme-auth/ @tahmidul612
+/scripts/check-lockscreen.sh @tahmidul612
+/.github/ @tahmidul612

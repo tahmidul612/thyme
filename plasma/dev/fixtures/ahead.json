@@ -1,0 +1,25 @@
+{
+  "v": 1, "generation": 42, "range_label": "Sat 28 – Mon 30",
+  "summary": "Catch-up chores Saturday, a light Sunday, Monday before travelling home.",
+  "days": [
+    {"date": "2026-11-28", "label": "Tomorrow", "short": "Sat 28", "load_pct": 60, "load_label": "3 chores · 2 h 30",
+     "items": [{"time": "10:00", "title": "Fridge clean-out", "kind": "task"}, {"time": "10:00", "title": "Sort old mail", "kind": "task"}, {"time": "11:00", "title": "Water the plants", "kind": "task"}],
+     "routine_summary": "Routine as usual"},
+    {"date": "2026-11-29", "label": "Sunday", "short": "Sun 29", "load_pct": 30, "load_label": "Light · 1 chore",
+     "items": [{"time": "10:00", "title": "Laundry", "kind": "task"}, {"time": "19:00", "title": "Put the bins out", "kind": "bin"}],
+     "routine_summary": "Routine as usual"},
+    {"date": "2026-11-30", "label": "Monday", "short": "Mon 30", "load_pct": 45, "load_label": "2 tasks · 2 h",
+     "items": [{"time": "", "title": "Recycling day", "kind": "bin"}, {"time": "16:00", "title": "Guitar practice", "kind": "task"}, {"time": "", "title": "Pack for the trip", "kind": "allday"}],
+     "routine_summary": "Routine as usual"}
+  ],
+  "week": [
+    {"date": "2026-11-23", "dow": "Mon", "day": 23, "load_pct": 70, "done": 5, "missed": 0, "is_today": false},
+    {"date": "2026-11-24", "dow": "Tue", "day": 24, "load_pct": 55, "done": 4, "missed": 1, "is_today": false},
+    {"date": "2026-11-25", "dow": "Wed", "day": 25, "load_pct": 85, "done": 6, "missed": 2, "is_today": false},
+    {"date": "2026-11-26", "dow": "Thu", "day": 26, "load_pct": 40, "done": 3, "missed": 0, "is_today": false},
+    {"date": "2026-11-27", "dow": "Fri", "day": 27, "load_pct": 65, "done": 3, "missed": 1, "is_today": true},
+    {"date": "2026-11-28", "dow": "Sat", "day": 28, "load_pct": 60, "done": 0, "missed": 0, "is_today": false},
+    {"date": "2026-11-29", "dow": "Sun", "day": 29, "load_pct": 30, "done": 0, "missed": 0, "is_today": false}
+  ],
+  "someday_pick": {"task_id": "t9", "title": "Build a shelf"}
+}

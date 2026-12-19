@@ -1,0 +1,106 @@
+//! `thymed`: the Thyme daemon.
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use clap::Parser;
+use thyme_auth::{AnyStore, KeyringStore};
+use thyme_engine::{Engine, EngineOptions, SecretConnector, paths};
+use thyme_model::config::Config;
+use thyme_model::ids::BUS_NAME;
+use tokio::sync::watch;
+
+/// Thyme daemon: syncs tasks and calendars and serves them on the session bus.
+#[derive(Debug, Parser)]
+#[command(name = "thymed", version)]
+struct Args {
+    /// Serve invented demo data; no network, keyring or cache is used.
+    #[arg(long)]
+    demo: bool,
+    /// Config file (default: `$XDG_CONFIG_HOME/thyme/config.toml`).
+    #[arg(long, value_name = "PATH")]
+    config: Option<PathBuf>,
+    /// Do not watch logind (use the fixed sync interval).
+    #[arg(long)]
+    no_logind: bool,
+}
+
+fn load_config(path: Option<&PathBuf>) -> Config {
+    let Some(path) = path else {
+        return Config::default();
+    };
+    match std::fs::read_to_string(path) {
+        Ok(text) => Config::from_toml(&text).unwrap_or_else(|e| {
+            tracing::error!(error = %e, "config invalid; using defaults");
+            Config::default()
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(),
+        Err(e) => {
+            tracing::error!(error = %e, "config unreadable; using defaults");
+            Config::default()
+        }
+    }
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_env("THYME_LOG")
+                .unwrap_or_else(|_| "info".into()),
+        )
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .without_time()
+        .init();
+    let args = Args::parse();
+
+    let config_path = args.config.clone().or_else(paths::config_file);
+    let cfg = if args.demo {
+        // Demo keeps the user's display settings but no accounts.
+        let mut c = load_config(config_path.as_ref());
+        c.accounts.clear();
+        c
+    } else {
+        load_config(config_path.as_ref())
+    };
+    // The Secret Service can start after us at login; the engine keeps
+    // retrying through this connector until it answers.
+    let secret_connector = (!args.demo).then(|| {
+        SecretConnector::new(|| async { KeyringStore::connect().await.map(AnyStore::Keyring) })
+    });
+    let opts = EngineOptions {
+        demo: args.demo,
+        config_path: if args.demo { None } else { config_path },
+        cache_path: if args.demo { None } else { paths::cache_db() },
+        secret_connector,
+        ..EngineOptions::default()
+    };
+    let engine = Engine::new(cfg, opts, None).context("starting the engine")?;
+    engine.configure().await.context("configuring accounts")?;
+
+    let conn = zbus::Connection::session()
+        .await
+        .context("connecting to the session bus")?;
+    thymed::dbus::serve_and_claim(&conn, &engine)
+        .await
+        .with_context(|| format!("claiming {BUS_NAME} (is another thymed running?)"))?;
+    tracing::info!(demo = args.demo, name = BUS_NAME, "serving");
+
+    let (lock_tx, lock_rx) = watch::channel(None);
+    if args.no_logind {
+        drop(lock_tx);
+    } else {
+        tokio::spawn(thymed::logind::watch_locked(lock_tx));
+        tokio::spawn(thymed::logind::watch_resume(engine.clone()));
+    }
+    tokio::spawn(thymed::dbus::forward_changes(conn.clone(), engine.clone()));
+
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    tokio::select! {
+        () = engine.clone().run(lock_rx) => {}
+        _ = tokio::signal::ctrl_c() => tracing::info!("interrupted"),
+        _ = term.recv() => tracing::info!("terminated"),
+    }
+    Ok(())
+}

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Instrument: lock screen</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@200;300;400;500&amp;family=IBM+Plex+Sans:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{color:inherit}
+.lk *{box-sizing:border-box}
+.lk{--fg:oklch(0.94 0.004 80);--fg-2:oklch(0.80 0.005 80);--fg-3:oklch(0.68 0.006 80);--tick:oklch(0.55 0.006 80);--track:oklch(0.94 0.004 80 / 0.08);--accent:oklch(0.72 0.17 48);--cal-work:oklch(0.80 0.02 250);--cal-home:oklch(0.70 0.06 160)}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.glow{animation:sweep 120s ease-in-out infinite alternate}
+.still .glow{animation:none}
+@keyframes sweep{from{transform:translate(-200px,-60px)}to{transform:translate(420px,140px)}}
+.cluster{position:absolute;width:560px;transition:left 1.2s cubic-bezier(.37,0,.63,1),top 1.2s cubic-bezier(.37,0,.63,1),opacity .45s cubic-bezier(.22,1,.36,1)}
+.fade .cluster{transition:opacity .9s cubic-bezier(.37,0,.63,1)}
+.bg{transition:filter .6s cubic-bezier(.22,1,.36,1)}
+</style>
+</helmet>
+<div class="lk {{motionClass}} {{styleClass}}" style="width:1440px;height:900px;position:relative;overflow:hidden;font-family:'IBM Plex Sans',system-ui,sans-serif;color:var(--fg);background:oklch(0.15 0.005 75)">
+
+<div class="bg" style="position:absolute;inset:-80px;filter:{{bgFilter}}">
+<div style="position:absolute;inset:0;background:linear-gradient(180deg,oklch(0.19 0.006 75),oklch(0.13 0.005 70))"></div>
+<div class="glow" style="position:absolute;left:200px;top:120px;width:1000px;height:800px;border-radius:50%;background:radial-gradient(closest-side,oklch(0.30 0.03 55 / 0.45),transparent)"></div>
+</div>
+<div style="position:absolute;inset:0;background:oklch(0.08 0.004 70);opacity:{{nightDim}};transition:opacity 2s cubic-bezier(.37,0,.63,1)"></div>
+
+<sc-if value="{{showAgenda}}" hint-placeholder-val="{{true}}">
+<div class="cluster" style="left:{{x}}px;top:{{y}}px;opacity:{{agendaOpacity}}">
+<div class="mono" style="display:flex;align-items:baseline;justify-content:space-between">
+<span style="font-size:132px;line-height:.9;font-weight:200;letter-spacing:-.05em">{{timeHM}}</span>
+<span style="font-size:13px;line-height:1.7;letter-spacing:.08em;color:var(--fg-2);text-align:right">THU 27.11<br>WEEK 48</span>
+</div>
+<div style="margin-top:26px;position:relative">
+<div aria-hidden="true" style="position:relative;height:10px">
+<sc-for list="{{ticks}}" as="tk" hint-placeholder-count="49"><span style="{{tk.style}}"></span></sc-for>
+</div>
+<div style="position:relative;height:16px;margin-top:2px;background:var(--track)">
+<sc-for list="{{events}}" as="ev" hint-placeholder-count="5"><div style="{{ev.style}}"></div></sc-for>
+</div>
+<div aria-hidden="true" style="position:absolute;top:-6px;left:{{nowPct}}%;width:1.5px;height:34px;background:var(--accent)"></div>
+<div aria-hidden="true" class="mono" style="display:flex;justify-content:space-between;margin-top:6px;font-size:11px;color:var(--fg-3)"><span>08</span><span>10</span><span>12</span><span>14</span><span>16</span><span>18</span><span>20</span></div>
+</div>
+<div class="mono" style="margin-top:22px;display:grid;grid-template-columns:72px minmax(0,1fr);row-gap:8px;font-size:17px">
+<span style="color:var(--accent)">NEXT</span><span style="font-family:'IBM Plex Sans',sans-serif">{{nextLabel}} <span class="mono" style="color:var(--fg-2)">{{nextWhen}}</span></span>
+<span style="color:var(--fg-3)">TASK</span><span style="font-family:'IBM Plex Sans',sans-serif;color:var(--fg-2)">{{taskLine}}</span>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{showNight}}" hint-placeholder-val="{{false}}">
+<div class="cluster mono" style="left:{{x}}px;top:{{y}}px;width:auto;font-size:64px;font-weight:200;color:oklch(0.60 0.12 45);opacity:.7">{{timeHM}}</div>
+</sc-if>
+
+<sc-if value="{{showPrompt}}" hint-placeholder-val="{{false}}">
+<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:14px;font-family:system-ui,sans-serif">
+<div aria-hidden="true" style="width:96px;height:96px;border-radius:50%;background:oklch(0.85 0.005 80 / 0.85)"></div>
+<div style="font-size:20px;color:oklch(0.97 0.003 80)">[User name]</div>
+<label style="display:flex;flex-direction:column;align-items:center;gap:6px;font-size:13px;color:oklch(0.90 0.004 80)">Password
+<input type="password" aria-label="Password" style="width:260px;height:36px;border-radius:6px;border:1px solid oklch(0.80 0.005 80 / 0.6);background:oklch(0.20 0.005 75 / 0.7);color:white;padding:0 10px"></label>
+<div style="margin-top:6px;font-size:12px;color:oklch(0.85 0.005 80)">Plasma’s own prompt. Thyme has faded out underneath.</div>
+</div>
+</sc-if>
+
+<div class="mono" style="position:absolute;left:24px;bottom:20px;font-size:11.5px;color:oklch(0.75 0.005 80 / 0.7)">MOCKUP · MOVES EVERY {{every}} S (DEFAULT 2 MIN) · {{stateLabel}}</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["idle","prompt","night"],"default":"idle"},"titles":{"editor":"boolean","default":true},"moveStyle":{"editor":"enum","options":["glide","fade"],"default":"glide"},"moveEvery":{"editor":"int","min":3,"max":120,"default":6},"reduceMotion":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  state = { t: 10 * 3600 + 42 * 60, spot: 0, hist: [0], fading: false };
+  spots = [[90, 90], [790, 110], [110, 530], [790, 540], [440, 80], [90, 300], [820, 320], [440, 590]];
+  componentDidMount() {
+    this.timer = setInterval(() => {
+      const t = this.state.t + 1, every = this.props.moveEvery ?? 6;
+      this.setState({ t: t });
+      if ((t - 38520) % every === 0) this.move();
+    }, 1000);
+  }
+  componentWillUnmount() { clearInterval(this.timer); clearTimeout(this.fadeT); }
+  move() {
+    const recent = this.state.hist.slice(-3);
+    const options = this.spots.map((_, i) => i).filter((i) => recent.indexOf(i) < 0);
+    const next = options[Math.floor(Math.random() * options.length)];
+    const fade = (this.props.moveStyle ?? 'glide') === 'fade' || (this.props.reduceMotion ?? false);
+    if (fade) {
+      this.setState({ fading: true });
+      this.fadeT = setTimeout(() => this.setState({ spot: next, hist: this.state.hist.concat([next]).slice(-6), fading: false }), 900);
+    } else {
+      this.setState({ spot: next, hist: this.state.hist.concat([next]).slice(-6) });
+    }
+  }
+  renderVals() {
+    const t = this.state.t, pad = (n) => String(n).padStart(2, '0');
+    const mins = t / 60, h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60);
+    const mode = this.props.mode ?? 'idle', titles = this.props.titles ?? true;
+    const pct = (a) => (a - 480) / 720 * 100;
+    const ticks = [];
+    for (let i = 0; i <= 48; i++) ticks.push({ style: 'position:absolute;bottom:0;left:' + (i / 48 * 100) + '%;width:1px;height:' + (i % 4 === 0 ? 10 : 4) + 'px;background:var(--tick)' });
+    const evs = [[540, 570, 'work'], [660, 705, 'work'], [780, 840, 'home'], [930, 990, 'work'], [1110, 1200, 'home']];
+    const toNext = Math.max(0, Math.ceil(660 - mins));
+    const s = this.spots[this.state.spot];
+    const night = mode === 'night';
+    return {
+      motionClass: (this.props.reduceMotion ?? false) ? 'still' : '',
+      styleClass: ((this.props.moveStyle ?? 'glide') === 'fade' || (this.props.reduceMotion ?? false)) ? 'fade' : '',
+      timeHM: pad(h) + ':' + pad(m),
+      x: night ? s[0] + 140 : s[0], y: night ? s[1] + 120 : s[1],
+      showAgenda: !night, showNight: night, showPrompt: mode === 'prompt',
+      agendaOpacity: mode === 'prompt' ? 0 : (this.state.fading ? 0 : 1),
+      bgFilter: mode === 'prompt' ? 'blur(40px) saturate(1.3) brightness(.75)' : 'none',
+      nightDim: night ? 0.55 : 0,
+      ticks: ticks,
+      events: evs.map((e) => ({ style: 'position:absolute;top:3px;bottom:3px;left:' + pct(e[0]) + '%;width:calc(' + ((e[1] - e[0]) / 720 * 100) + '% - 2px);background:var(--cal-' + e[2] + ')' })),
+      nowPct: pct(mins),
+      nextLabel: titles ? 'Design review' : 'Busy',
+      nextWhen: '11:00 · ' + toNext + ' MIN',
+      taskLine: titles ? 'Reply to landlord about the lease · overdue · 3 more today' : '4 today · 1 overdue',
+      every: this.props.moveEvery ?? 6,
+      stateLabel: mode === 'idle' ? (titles ? 'IDLE, TITLES ON' : 'IDLE, TITLES OFF') : (mode === 'prompt' ? 'PASSWORD PROMPT' : 'NIGHT: CLOCK ONLY')
+    };
+  }
+}
+</script>
+</body>
+</html>

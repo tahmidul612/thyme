@@ -1,0 +1,206 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "HearthDesktop.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "D · Hearth: desktop + panels (your wallpaper)",
+      "w": 1440,
+      "x": 0,
+      "y": 4000
+    },
+    "HearthLock.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "D · Hearth: lock screen",
+      "w": 1440,
+      "x": 1520,
+      "y": 4000
+    },
+    "InstrumentDesktop.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "B · Instrument: desktop + panel",
+      "w": 1440,
+      "x": 0,
+      "y": 1300
+    },
+    "InstrumentLock.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "B · Instrument: lock screen",
+      "w": 1440,
+      "x": 1520,
+      "y": 1300
+    },
+    "Main.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "A · Tide: desktop + panel",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "StandbyDesktop.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "C · StandBy: desktop + panel",
+      "w": 1440,
+      "x": 0,
+      "y": 2600
+    },
+    "StandbyLock.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "C · StandBy: lock screen",
+      "w": 1440,
+      "x": 1520,
+      "y": 2600
+    },
+    "TideLock.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "A · Tide: lock screen",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "HearthPopup.dc.html": {
+      "x": 0,
+      "y": 5100,
+      "w": 1440,
+      "h": 900,
+      "title": "D · Hearth: panel popup + hover (Tweaks: view)",
+      "is_interactive": true
+    },
+    "HearthStates.dc.html": {
+      "x": 1520,
+      "y": 5100,
+      "w": 2160,
+      "h": 900,
+      "title": "D · Hearth: Today-view states (popup, lock)",
+      "is_interactive": true
+    },
+    "HearthLockDual.dc.html": {
+      "x": 0,
+      "y": 6120,
+      "w": 2960,
+      "h": 900,
+      "title": "D · Hearth: lock screen Today | Ahead (two monitors, detailed)",
+      "is_interactive": true
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-11-27T08:10:00Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "view": "canvas"
+  },
+  "noteOrder": [
+    "titleA",
+    "titleB",
+    "titleC",
+    "howto",
+    "note-03k5m4",
+    "note-vco4xa",
+    "note-m0ie5i",
+    "note-0ooxyd",
+    "titleD"
+  ],
+  "notes": {
+    "howto": {
+      "fill": "blue",
+      "size": 24,
+      "text": "Thyme mockups.\n\nRows A–C: round-1 directions, kept as specs for future themes (Tide, Instrument, StandBy).\n\nRow D: Hearth, the default theme, refined. Press Play on any board.\n\nLock (bottom board): Tweaks mode = idle / prompt / night / morning.\nDesktop: Tweaks day = friday / sunday (weekly review).",
+      "w": 380,
+      "x": 3040,
+      "y": 0
+    },
+    "note-03k5m4": {
+      "bold": false,
+      "kind": "title1",
+      "size": 24,
+      "text": "mosaic",
+      "w": 240,
+      "x": 1425,
+      "y": 3553
+    },
+    "note-0ooxyd": {
+      "bold": false,
+      "kind": "title1",
+      "size": 24,
+      "text": "mosaic",
+      "w": 240,
+      "x": 1462,
+      "y": 2085
+    },
+    "note-m0ie5i": {
+      "bold": false,
+      "kind": "title1",
+      "size": 24,
+      "text": "mosaic",
+      "w": 240,
+      "x": 1471,
+      "y": 1996
+    },
+    "note-vco4xa": {
+      "bold": false,
+      "kind": "title1",
+      "size": 24,
+      "text": "mosaic",
+      "w": 240,
+      "x": 1519,
+      "y": 2466
+    },
+    "titleA": {
+      "kind": "title1",
+      "maxW": 2960,
+      "text": "A · Tide",
+      "w": 240,
+      "x": 0,
+      "y": -260
+    },
+    "titleB": {
+      "kind": "title1",
+      "maxW": 2960,
+      "text": "B · Instrument",
+      "w": 240,
+      "x": 0,
+      "y": 1040
+    },
+    "titleC": {
+      "kind": "title1",
+      "maxW": 2960,
+      "text": "C · StandBy",
+      "w": 240,
+      "x": 0,
+      "y": 2340
+    },
+    "titleD": {
+      "kind": "title1",
+      "maxW": 2960,
+      "text": "D · Hearth (default theme)",
+      "w": 240,
+      "x": 0,
+      "y": 3740
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "TideLock.dc.html",
+    "InstrumentDesktop.dc.html",
+    "InstrumentLock.dc.html",
+    "StandbyDesktop.dc.html",
+    "StandbyLock.dc.html",
+    "HearthDesktop.dc.html",
+    "HearthLock.dc.html",
+    "HearthPopup.dc.html",
+    "HearthStates.dc.html",
+    "HearthLockDual.dc.html"
+  ],
+  "pages": [],
+  "title": "Thyme mockups"
+}

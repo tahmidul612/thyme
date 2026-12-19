@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hearth: desktop and panels</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,200..700&amp;family=Noto+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{color:inherit}
+.walnut{--panel:oklch(0.25 0.018 35 / 0.97);--panel-fg:oklch(0.93 0.015 80);--panel-fg-2:oklch(0.76 0.02 70);--surface:oklch(0.24 0.028 50 / 0.95);--ink:oklch(0.16 0.02 45);--fg:oklch(0.94 0.022 85);--fg-2:oklch(0.83 0.028 80);--fg-3:oklch(0.73 0.03 75);--line:oklch(0.36 0.028 55);--track:oklch(0.30 0.028 52);--accent:oklch(0.73 0.13 45);--accent-ink:oklch(0.20 0.03 45);--accent-soft:oklch(0.73 0.13 45 / 0.16);--warn:oklch(0.76 0.12 18);--warn-soft:oklch(0.76 0.12 18 / 0.13);--ok:oklch(0.72 0.075 145);--cal-work:oklch(0.66 0.06 215);--cal-home:oklch(0.72 0.075 145);--cal-task:oklch(0.74 0.11 50);--chip:oklch(0.31 0.028 52);--pin:oklch(0.66 0.13 30)}
+.paper{--panel:oklch(0.25 0.018 35 / 0.97);--panel-fg:oklch(0.93 0.015 80);--panel-fg-2:oklch(0.76 0.02 70);--surface:oklch(0.95 0.025 86 / 0.97);--ink:oklch(0.30 0.035 50);--fg:oklch(0.24 0.035 50);--fg-2:oklch(0.38 0.035 55);--fg-3:oklch(0.47 0.035 60);--line:oklch(0.86 0.03 75);--track:oklch(0.90 0.03 80);--accent:oklch(0.55 0.14 42);--accent-ink:oklch(0.97 0.015 85);--accent-soft:oklch(0.55 0.14 42 / 0.12);--warn:oklch(0.50 0.16 22);--warn-soft:oklch(0.50 0.16 22 / 0.10);--ok:oklch(0.52 0.08 145);--cal-work:oklch(0.62 0.06 215);--cal-home:oklch(0.66 0.08 145);--cal-task:oklch(0.62 0.13 50);--chip:oklch(0.90 0.03 80);--pin:oklch(0.55 0.15 28)}
+.hg *{box-sizing:border-box}
+.hg button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+.hg button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.pill{animation:swap .4s cubic-bezier(.22,1,.36,1)}
+@keyframes swap{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.it{display:grid;grid-template-columns:46px minmax(0,1fr);font-size:14px;line-height:1.4}
+</style>
+</helmet>
+<div class="hg {{themeClass}}" style="width:1440px;height:900px;position:relative;overflow:hidden;font-family:'Noto Sans',system-ui,sans-serif;color:var(--fg);background:oklch(0.30 0.05 45)">
+<div aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:linear-gradient(160deg,oklch(0.38 0.06 50),oklch(0.26 0.05 40))"></div>
+
+<div style="position:absolute;left:0;right:0;top:0;height:34px;background:var(--panel);display:flex;align-items:center;justify-content:space-between;padding:0 10px;color:var(--panel-fg)">
+<div aria-hidden="true" style="display:flex;gap:6px"><span style="width:22px;height:22px;border-radius:6px;background:oklch(0.35 0.02 35)"></span><span style="width:22px;height:22px;border-radius:6px;background:oklch(0.35 0.02 35)"></span><span style="width:22px;height:22px;border-radius:6px;background:oklch(0.35 0.02 35)"></span></div>
+<button aria-label="Clock {{timeHM}}. Next: Lunch in {{toNext}} minutes. Do next: Call a friend" style="position:absolute;left:50%;transform:translateX(-50%);height:28px;display:flex;align-items:center;gap:10px;padding:0 10px;border-radius:8px">
+<span style="font-size:12.5px;color:var(--panel-fg-2)">Fri 27 Nov</span>
+<span class="num" style="font-size:16px;font-weight:500">{{timeHM}}</span>
+<sc-if value="{{showEvent}}" hint-placeholder-val="{{true}}"><span class="pill" style="display:flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:11px;background:oklch(0.73 0.13 45 / 0.20);font-size:12.5px"><span aria-hidden="true" style="width:6px;height:6px;border-radius:50%;background:oklch(0.76 0.13 45)"></span>Lunch <span class="num" style="color:var(--panel-fg-2)">{{toNext}}m</span></span></sc-if>
+<sc-if value="{{showTask}}" hint-placeholder-val="{{false}}"><span class="pill" style="display:flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:11px;border:1px solid oklch(0.76 0.13 45 / 0.6);font-size:12.5px"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle></svg>Do next: Call a friend</span></sc-if>
+</button>
+<div aria-hidden="true" style="display:flex;gap:12px;color:var(--panel-fg-2)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"></path></svg></div>
+</div>
+
+<div style="position:absolute;right:0;top:34px;bottom:0;width:56px;background:var(--panel);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:16px 0 14px;color:var(--panel-fg)">
+<div aria-hidden="true" style="display:flex;flex-direction:column;align-items:center;gap:4px"><span style="width:20px;height:3px;border-radius:2px;background:var(--panel-fg)"></span><span style="width:30px;height:3px;border-radius:2px;background:var(--panel-fg)"></span><span style="width:14px;height:3px;border-radius:2px;background:var(--panel-fg)"></span><span style="width:26px;height:3px;border-radius:2px;background:var(--panel-fg)"></span><span style="width:36px;height:3px;border-radius:2px;background:var(--panel-fg)"></span><span style="width:18px;height:3px;border-radius:2px;background:var(--panel-fg)"></span></div>
+<button aria-label="Thyme: {{timeHM}}, routine 3 of 9, 1 missed, 5 tasks" style="display:flex;flex-direction:column;align-items:center;gap:12px;width:50px;padding:8px 0;border-radius:10px">
+<span class="num" style="font-size:24px;font-weight:400;line-height:1.05;text-align:center">{{hh}}<br>{{mm}}</span>
+<span style="position:relative;width:8px;height:230px;border-radius:4px;background:oklch(0.33 0.02 35)">
+<sc-for list="{{vrail}}" as="v" hint-placeholder-count="9"><span style="{{v.style}}"></span></sc-for>
+<span style="position:absolute;left:-7px;width:22px;height:2px;margin-top:-1px;border-radius:1px;top:{{nowPct}}%;background:oklch(0.76 0.13 45)"></span>
+</span>
+<span class="num" style="display:flex;align-items:center;gap:4px;font-size:14px">5<span aria-label="overdue" style="width:6px;height:6px;border-radius:50%;background:oklch(0.76 0.12 18)"></span></span>
+</button>
+<div aria-hidden="true" style="display:flex;flex-direction:column;align-items:flex-end;gap:10px;font-size:10.5px;line-height:1.25;color:var(--panel-fg-2);text-align:right;width:46px"><span>10.8%<br>4.5 GHz<br>59 °C</span><span>0%<br>0 °C</span><span>39.7 GiB<br>63.5%</span></div>
+</div>
+
+<section aria-label="Thyme desktop widget: ahead" style="position:absolute;right:104px;top:80px;width:500px;padding:28px 28px 20px;border-radius:14px;background:var(--surface);border:1.5px solid var(--ink);box-shadow:0 2px 0 var(--ink),0 22px 50px oklch(0.12 0.03 45 / 0.45)">
+<span aria-hidden="true" style="position:absolute;top:-7px;left:50%;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--pin);border:1.5px solid var(--ink)"></span>
+
+<div style="display:flex;align-items:baseline;justify-content:space-between">
+<span style="font-size:13px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--fg-3)">{{heading}}</span>
+<span style="font-size:13.5px;color:var(--fg-2)">Next: <span style="font-weight:600;color:var(--fg)">Lunch</span> <span class="num" style="color:var(--accent)">in {{toNext}} min</span></span>
+</div>
+
+<div style="margin-top:16px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px">
+<sc-for list="{{week}}" as="w" hint-placeholder-count="7">
+<div style="{{w.box}}">
+<span style="font-size:11.5px;color:{{w.labelColor}}">{{w.dow}}</span>
+<span class="num" style="font-size:18px;font-weight:{{w.weight}}">{{w.d}}</span>
+<span style="height:46px;width:10px;border-radius:5px;background:var(--track);position:relative;overflow:hidden"><span style="{{w.bar}}"></span></span>
+<span class="num" style="font-size:11.5px;color:{{w.statColor}}">{{w.stat}}</span>
+</div>
+</sc-for>
+</div>
+
+<div style="margin-top:14px;display:flex;align-items:center;gap:10px">
+<span class="num" style="font-size:20px;font-weight:600">3/9</span>
+<span style="flex:1;font-size:13.5px;color:var(--fg-2)">routine today · <span style="color:var(--warn)">6 missed this week</span></span>
+<button style="height:30px;padding:0 12px;border-radius:15px;border:1.5px solid var(--accent);color:var(--accent);font-size:12.5px;font-weight:600">Catch up</button>
+</div>
+
+<sc-if value="{{showReview}}" hint-placeholder-val="{{false}}">
+<div style="margin-top:16px;padding:14px 16px;border-radius:12px;background:var(--accent-soft);border:1.5px solid var(--accent)">
+<div style="font-size:15px;font-weight:600">Weekly review</div>
+<div style="margin-top:6px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;text-align:center">
+<span><span class="num" style="display:block;font-size:22px;font-weight:600">23</span><span style="font-size:11.5px;color:var(--fg-3)">done</span></span>
+<span><span class="num" style="display:block;font-size:22px;font-weight:600;color:var(--warn)">6</span><span style="font-size:11.5px;color:var(--fg-3)">missed</span></span>
+<span><span class="num" style="display:block;font-size:22px;font-weight:600">4</span><span style="font-size:11.5px;color:var(--fg-3)">to triage</span></span>
+<span><span class="num" style="display:block;font-size:22px;font-weight:600">31</span><span style="font-size:11.5px;color:var(--fg-3)">unscheduled</span></span>
+</div>
+<div style="margin-top:8px;font-size:13px;color:var(--fg-2)">Next week looks heavy on Tuesday (travel + team weekly).</div>
+</div>
+</sc-if>
+
+<div style="margin-top:18px;display:flex;flex-direction:column;gap:16px">
+<sc-for list="{{ahead}}" as="d" hint-placeholder-count="3">
+<div>
+<div style="display:flex;align-items:baseline;justify-content:space-between;padding-bottom:6px;border-bottom:1px solid var(--line)"><span style="font-size:16px;font-weight:600">{{d.name}}</span><span style="font-size:12.5px;color:var(--fg-3)">{{d.loadLabel}}</span></div>
+<div style="margin-top:6px;display:flex;flex-direction:column;gap:3px">
+<sc-for list="{{d.items}}" as="it" hint-placeholder-count="3">
+<div class="it"><span class="num" style="color:var(--fg-3)">{{it.time}}</span><span><span style="display:inline-block;width:8px;height:8px;border-radius:{{it.shape}};background:{{it.color}};margin-right:8px;vertical-align:1px"></span>{{it.title}}</span></div>
+</sc-for>
+</div>
+</div>
+</sc-for>
+</div>
+
+<div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--line);display:flex;align-items:center;gap:10px;font-size:13.5px;color:var(--fg-2)">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"></path></svg>
+<span style="flex:1">Light Sunday: maybe <span style="color:var(--fg)">Build a shelf for the hallway</span> from Someday</span>
+</div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["walnut","paper"],"default":"walnut"},"day":{"editor":"enum","options":["friday","sunday (weekly review)"],"default":"friday"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  state = { t: 13 * 3600 + 42 * 60 };
+  componentDidMount() { this.timer = setInterval(() => this.setState({ t: this.state.t + 1 }), 1000); }
+  componentWillUnmount() { clearInterval(this.timer); }
+  renderVals() {
+    const t = this.state.t, pad = (n) => String(n).padStart(2, '0');
+    const mins = t / 60, h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60);
+    const sunday = (this.props.day ?? 'friday') !== 'friday';
+    const span = (a) => ((a - 480) / 960 * 100);
+    const vr = [[480, 525, 'r'], [810, 840, 'r'], [840, 900, 'r'], [960, 1050, 't'], [1200, 1260, 'r'], [1260, 1290, 't'], [1290, 1305, 'r'], [1320, 1440, 'r']];
+    const vrail = vr.map((e) => ({ style: 'position:absolute;left:0;right:0;border-radius:2px;top:' + span(e[0]) + '%;height:calc(' + ((e[1] - e[0]) / 960 * 100) + '% - 2px);background:' + (e[2] === 't' ? 'oklch(0.74 0.11 50)' : 'oklch(0.72 0.075 145 / 0.7)') + (e[1] * 60 < t ? ';opacity:.4' : '') }));
+    const W = [['Mon', 23, 70, '5 ✓'], ['Tue', 24, 85, '6 ✓ 1 ✗'], ['Wed', 25, 40, '3 ✓ 3 ✗'], ['Thu', 26, 30, '2 ✓ 2 ✗'], ['Fri', 27, 55, 'today'], ['Sat', 28, 60, '3 tasks'], ['Sun', 29, 30, '1 task']];
+    const todayIdx = sunday ? 6 : 4;
+    const week = W.map((w, i) => {
+      const today = i === todayIdx, past = i < todayIdx;
+      return {
+        dow: w[0], d: w[1], stat: today ? 'today' : w[3],
+        weight: today ? 700 : 500,
+        labelColor: today ? 'var(--accent)' : 'var(--fg-3)',
+        statColor: w[3].indexOf('✗') >= 0 && past ? 'var(--warn)' : 'var(--fg-3)',
+        box: 'display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;border-radius:10px;' + (today ? 'background:var(--accent-soft);outline:1.5px solid var(--accent)' : ''),
+        bar: 'position:absolute;left:0;right:0;bottom:0;height:' + w[2] + '%;border-radius:5px;background:' + (past ? 'var(--fg-3)' : 'var(--accent)') + (past ? ';opacity:.5' : '')
+      };
+    });
+    const dot = (c) => ({ color: c === 'task' ? 'var(--cal-task)' : (c === 'bin' ? 'var(--cal-work)' : 'var(--cal-home)'), shape: c === 'task' ? '2px' : '50%' });
+    const mk = (time, title, c) => Object.assign({ time: time, title: title }, dot(c));
+    const fri = [
+      { name: 'Tomorrow · Sat 28', loadLabel: '3 chores · 2 h 30', items: [mk('10:00', 'Fridge clean-out', 'task'), mk('10:00', 'Sort old mail', 'task'), mk('11:00', 'Water the plants', 'task')] },
+      { name: 'Sunday 29', loadLabel: 'light', items: [mk('10:00', 'Laundry', 'task'), mk('19:00', 'Put the bins out', 'bin')] },
+      { name: 'Monday 30', loadLabel: '2 tasks', items: [mk('', 'Recycling day', 'bin'), mk('16:00', 'Guitar practice', 'task')] }
+    ];
+    const sun = [
+      { name: 'Tomorrow · Mon 30', loadLabel: '2 tasks', items: [mk('', 'Recycling day', 'bin'), mk('16:00', 'Guitar practice', 'task')] },
+      { name: 'Tuesday 1', loadLabel: 'busy', items: [mk('11:30', 'Team weekly', 'work'), mk('', 'Travel home', 'home')] },
+      { name: 'Wednesday 2', loadLabel: '3 chores', items: [mk('11:00', 'Water the plants', 'task'), mk('19:30', 'Recycling', 'task')] }
+    ];
+    return {
+      themeClass: (this.props.theme ?? 'walnut') === 'paper' ? 'paper' : 'walnut',
+      timeHM: pad(h) + ':' + pad(m), hh: pad(h), mm: pad(m),
+      toNext: Math.max(0, Math.ceil(840 - mins)),
+      showEvent: Math.floor(t / 8) % 2 === 0, showTask: Math.floor(t / 8) % 2 === 1,
+      nowPct: span(mins), vrail: vrail, week: week,
+      heading: sunday ? 'This week · and ahead' : 'Ahead',
+      showReview: sunday, ahead: sunday ? sun : fri
+    };
+  }
+}
+</script>
+</body>
+</html>
