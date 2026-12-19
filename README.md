@@ -15,7 +15,16 @@ The first front-ends are for KDE Plasma 6:
 
 The always-on engine is written in Rust for a small, steady memory footprint. A desktop planning app, a phone companion and a CLI are planned on the same engine.
 
-> **Status:** pre-alpha. v0.1 runs from source (`scripts/install-dev.sh`, `scripts/install-plasma-dev.sh`); there are no releases yet.
+> **Status:** pre-alpha. Expect rough edges and breaking changes between versions.
+
+## Install
+
+Thyme needs KDE Plasma 6 and a Secret Service provider (KWallet or GNOME Keyring).
+
+- **From a release:** download the tarball and the two `.plasmoid` files from [Releases](https://github.com/tahmidul612/thyme/releases); the release notes have the commands.
+- **From source:** `scripts/install-dev.sh --enable` builds and installs the engine and CLI; `scripts/install-plasma-dev.sh` installs the Plasma packages.
+
+Then add accounts with `thyme account add todoist` or `thyme account add ics "<name>"` and check `thyme today`.
 
 ## Contributing
 
