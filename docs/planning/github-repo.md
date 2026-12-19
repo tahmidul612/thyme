@@ -1,6 +1,6 @@
 # Plan: publishing Thyme on GitHub
 
-Status: approved 2026-12-18; in progress (see §8).
+Status: approved 2026-12-18; public since 2026-12-18. Releases (§6) remain (see §8).
 
 ## 1. Decisions (settled 2026-12-18)
 
@@ -80,7 +80,10 @@ All workflows: `permissions: contents: read` by default, actions pinned to full 
 - [x] History rewrite (D4); audit items 1–4. Item 5 (which planning docs stay public) is open.
 - [x] `OWNER` replaced with `tahmidul612` (branch `chore/github`). Local installs need reinstalling: the daemon's bus name and the Plasma package IDs changed.
 - [x] §3 files, §4 workflows, `deny.toml`, Dependabot; lockfile updated for three `serde_json` advisories and five yanked crates.
-- [ ] Repository created (private), branches pushed, §5 settings, CI green.
-- [ ] `feature/v0-1` merged into `main` through a PR.
-- [ ] Public; `v0.1.0` release (§6, release-plz not yet configured).
-- Follow-ups from `cargo deny` (ignored with reasons in `deny.toml`): migrate to zbus 6; find a maintained replacement for `rrule`'s `chrono`.
+- [x] Repository created private, branches pushed, CI green (#1; CodeQL and Scorecard permissions fixed in #5).
+- [x] `feature/v0-1` merged into `main` (#4).
+- [x] Public (2026-12-18), after a full-history gitleaks scan (no leaks). Enabled then: the `main` ruleset (PR, required checks, signed commits, code-owner review; admins may merge without approval while solo), private vulnerability reporting, secret scanning with push protection, CodeQL, Scorecard. Secret-scanning validity checks and non-provider patterns need GitHub Advanced Security and stay off.
+- [ ] `v0.1.0` release (§6, release-plz not yet configured).
+- [ ] Audit item 5: decide which `docs/planning/` documents stay public.
+- [x] MSRV corrected to 1.95 (`oo7` needs it); it was declared as 1.88.
+- Follow-ups from `cargo deny` (ignored with reasons in `deny.toml`): #2 migrate to zbus 6; #3 replace `chrono` pulled in by `rrule`.
