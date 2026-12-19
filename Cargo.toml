@@ -29,7 +29,7 @@ rrule = "0.14"
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-shlex = "1"
+shlex = "2"
 thiserror = "2"
 tokio = { version = "1", default-features = false, features = ["rt", "macros", "time", "sync", "process", "signal", "fs", "io-util"] }
 toml = "1"
