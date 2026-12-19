@@ -15,7 +15,10 @@ jobs:
     runs-on: ubuntu-24.04
     # Scorecard publishes results only for public repositories.
     if: ${{ !github.event.repository.private }}
+    # Job permissions replace the workflow's, so restate the read access checkout needs.
     permissions:
+      contents: read
+      actions: read
       security-events: write
       id-token: write
     steps:
