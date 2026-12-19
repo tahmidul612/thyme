@@ -6,10 +6,10 @@ What the Plasma worker built for `docs/planning/briefs/plasma.md`, the decisions
 
 | Path | What |
 | --- | --- |
-| `plasma/common/Ids.js` | Every D-Bus and package identifier (`OWNER` placeholder), mirroring `thyme-model::ids` |
+| `plasma/common/Ids.js` | Every D-Bus and package identifier , mirroring `thyme-model::ids` |
 | `plasma/common/fonts/` | Bricolage Grotesque variable font plus `OFL.txt` |
-| `plasma/plasmoid/` | KPackage `io.github.OWNER.thyme.clock` (Plasma/Applet) |
-| `plasma/lockscreen/` | KPackage `io.github.OWNER.thyme.lock` (Plasma/Wallpaper) |
+| `plasma/plasmoid/` | KPackage `io.github.tahmidul612.thyme.clock` (Plasma/Applet) |
+| `plasma/lockscreen/` | KPackage `io.github.tahmidul612.thyme.lock` (Plasma/Wallpaper) |
 | `plasma/stage.sh` | Assembles installable packages in `plasma/build/` (package + `Ids.js` + fonts) |
 | `plasma/dev/mock_thymed.py` | Session-bus mock serving contract v1 from `plasma/dev/fixtures/` |
 | `plasma/dev/greeter-smoke.sh` | Runs the real greeter in `--testing` mode against the mock |
@@ -26,7 +26,7 @@ What the Plasma worker built for `docs/planning/briefs/plasma.md`, the decisions
 plasma/tests/run.sh                       # everything; exit 0 = green
 scripts/install-plasma-dev.sh             # install or upgrade (user-local)
 python3 -I plasma/dev/mock_thymed.py &    # until `thymed --demo` lands
-plasmawindowed io.github.OWNER.thyme.clock
+plasmawindowed io.github.tahmidul612.thyme.clock
 plasma/dev/greeter-smoke.sh 25 -- --cycle 5   # greeter, all four lock states (25 s cap)
 PRIMARY=DP-2 plasma/dev/greeter-smoke.sh 12   # PrimaryOutput honoured
 THYMED=path/to/thymed plasma/dev/greeter-smoke.sh 12   # against `thymed --demo`

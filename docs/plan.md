@@ -29,7 +29,7 @@ Thyme is a **personal day system**: a headless Rust engine that syncs tasks, cal
    (HTTPS only)  │   auth: keyring /    │      snapshot builder ──► sanitiser     │
                  │   encrypted file     │            │                  │         │
                  │                      ▼            ▼                  ▼         │
-                 │        D-Bus  io.github.<owner>.Thyme (session bus)            │
+                 │        D-Bus  io.github.tahmidul612.Thyme (session bus)            │
                  │   ┌──────────────┬────────────────┬──────────────┬──────────┐  │
                  │   │ Agenda1      │ Control1       │ Settings1    │ LockView1│  │
                  │   │ read + act   │ display verbs  │ KCM writes   │ read-only│  │
@@ -41,7 +41,7 @@ Thyme is a **personal day system**: a headless Rust engine that syncs tasks, cal
                  └───────────────────────────────────────────────────────┼────────┘
                                                                          │ JSON string,
                        kscreenlocker_greet (KWin-spawned, shared QML engine)  pull + Changed signal
-                       └─ wallpaper package io.github.<owner>.thyme.lock (pure QML)
+                       └─ wallpaper package io.github.tahmidul612.thyme.lock (pure QML)
 ```
 
 ### The lock-screen data path, and why it stays read-only
@@ -75,8 +75,8 @@ The prompt fade overlays every state and is the only state the QML derives local
 | --- | --- | --- |
 | `thymed` | Rust, `tokio` (current-thread), `zbus`, `reqwest` + rustls, `rusqlite` (bundled), `jiff` for tz-aware time, `tracing` → journald | Network, keyring, D-Bus |
 | `thyme-qml` | `cxx-qt` 0.10 QML module: `AgendaModel`, `TimelineModel`, `RankedModel`, `WeekModel` (`QAbstractListModel`s) | `Agenda1` over D-Bus via `zbus` (blocking-free, `cxx-qt` threading) |
-| Plasmoid `io.github.<owner>.thyme.clock` | QML; compact representations for horizontal and vertical panels, popup, desktop full representation | `thyme-qml` |
-| Wallpaper `io.github.<owner>.thyme.lock` | Pure QML (see above) | `LockView1` only |
+| Plasmoid `io.github.tahmidul612.thyme.clock` | QML; compact representations for horizontal and vertical panels, popup, desktop full representation | `thyme-qml` |
+| Wallpaper `io.github.tahmidul612.thyme.lock` | Pure QML (see above) | `LockView1` only |
 | KCM `kcm_thyme` | QML KCM (KCMUtils), Rust backend via `Settings1` | `Settings1` |
 | `thyme` CLI | Rust, `clap` | `Agenda1`, `Control1` |
 
@@ -103,8 +103,8 @@ crates/
   thyme-cli       binary `thyme`
   thyme-qml       cxx-qt QML module for the plasmoid
 plasma/
-  plasmoid/       io.github.<owner>.thyme.clock (KPackage)
-  lockscreen/     io.github.<owner>.thyme.lock (Plasma/Wallpaper KPackage, pure QML)
+  plasmoid/       io.github.tahmidul612.thyme.clock (KPackage)
+  lockscreen/     io.github.tahmidul612.thyme.lock (Plasma/Wallpaper KPackage, pure QML)
   kcm/            kcm_thyme
   themes/hearth/  tokens + slot QML (ClockFace, Timeline, TaskRow, LockCluster)
 ```
@@ -146,7 +146,7 @@ pub trait SecretStore {
 | Our code makes the greeter exit 0, print `Unlocked`, or fail to start, which unlocks | No compiled code in the greeter. Pure QML only; no `Qt.quit` (gated anyway); nothing writes to stdout. Reviewed by an invariant check in CI (grep the lock package for `import` allowlist, `console.` and `Qt.quit`). |
 | A broken lock QML crashes the greeter (4 crashes → emergency window) | Trivial root plus `Loader`; `qmllint` in CI; a `kscreenlocker_greet --testing` smoke script before release; the package is versioned with Thyme so the daemon and QML match. |
 | Malicious event titles (anyone can send an invite) | The sanitiser strips control and bidi characters, caps length and drops markup; QML uses `Text.PlainText` only; exclusions run in the daemon. |
-| Another same-user process owns the `io.github.<owner>.Thyme` name and feeds fake data to the lock screen | Same-user processes are inside the trust boundary, and the worst case is wrong *display*, never an unlock. `thymed` claims the name at login via D-Bus activation. Documented. |
+| Another same-user process owns the `io.github.tahmidul612.Thyme` name and feeds fake data to the lock screen | Same-user processes are inside the trust boundary, and the worst case is wrong *display*, never an unlock. `thymed` claims the name at login via D-Bus activation. Documented. |
 | A same-user process calls `Agenda1` to complete or snooze tasks, or `Control1` to blank the lock view | Same trust boundary as reading the token from the keyring. `Control1` verbs affect display only. Actions are logged (titles hashed). |
 | CLI over SSH | Runs as the user via their session bus (`DBUS_SESSION_BUS_ADDRESS`) and gains nothing beyond the user's rights; documented setup for the iPhone automation. |
 | Tokens at rest | Secret Service via `oo7`. Fallback: an `oo7` encrypted file, never plaintext. Without an unlock, sync pauses ("secrets locked"). |
@@ -257,7 +257,7 @@ Each milestone is done only when its proof passes.
 ## 11. Open questions
 
 1. **Name:** "Thyme" is a working name. The crate `thyme` is taken (a GUI library), and sourcegraph/thyme (a time tracker, AUR `thyme-bin`, which installs `/usr/bin/thyme`) overlaps. Decide **before M1e packaging**. Until then every identifier comes from one constant set (`APP_ID`, binary names, D-Bus prefix), so a rename is a scripted change. The brand work runs on branch `chore/branding`.
-2. **GitHub owner** for `io.github.<owner>.thyme` IDs.
+2. ~~**GitHub owner**~~ Resolved 2026-12-18: `tahmidul612`, repo `tahmidul612/thyme`.
 3. **Login screen (SDDM) view:** needs a sanitised, world-readable snapshot. Is the privacy trade-off acceptable?
 4. **Phone companion sync** for engine-only state (routine history, learned weights): which user-owned storage (a file in their cloud, Todoist comments, CalDAV)?
 5. **Haiku pricing and models** for M3: verify on Anthropic's pricing page when M3 starts.

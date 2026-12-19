@@ -12,7 +12,7 @@ build="$plasma/build"
 
 # Broken-child variant: Agenda.qml with a missing import, for the fallback test.
 rm -rf "$build/lock-broken"
-cp -r "$build/io.github.OWNER.thyme.lock" "$build/lock-broken"
+cp -r "$build/io.github.tahmidul612.thyme.lock" "$build/lock-broken"
 printf 'import QtQuick\nimport org.thyme.does.not.exist\nItem { property bool ready: true }\n' \
     >"$build/lock-broken/contents/ui/Agenda.qml"
 
@@ -20,9 +20,9 @@ printf 'import QtQuick\nimport org.thyme.does.not.exist\nItem { property bool re
 "$here/check-lockscreen-selftest.sh" >/dev/null && echo "check-lockscreen self-test: ok"
 
 # Any qmllint warning fails, except the named allowlist in lint.py.
-python3 -I "$here/lint.py" "$build/io.github.OWNER.thyme.lock/contents/ui"
-if [[ -d "$build/io.github.OWNER.thyme.clock/contents/ui" ]]; then
-    python3 -I "$here/lint.py" "$build/io.github.OWNER.thyme.clock/contents/ui"
+python3 -I "$here/lint.py" "$build/io.github.tahmidul612.thyme.lock/contents/ui"
+if [[ -d "$build/io.github.tahmidul612.thyme.clock/contents/ui" ]]; then
+    python3 -I "$here/lint.py" "$build/io.github.tahmidul612.thyme.clock/contents/ui"
 fi
 
 export QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1 QT_FORCE_STDERR_LOGGING=1 QT_NO_XDG_DESKTOP_PORTAL=1

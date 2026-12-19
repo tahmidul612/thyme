@@ -13,7 +13,7 @@ You build the KDE front-ends of Thyme v0.1: the plasmoid and the lock-screen wal
 
 ## Scope (v0.1)
 
-1. **`plasma/plasmoid/`**: KPackage `io.github.OWNER.thyme.clock` (Plasma/Applet, API 6.0).
+1. **`plasma/plasmoid/`**: KPackage `io.github.tahmidul612.thyme.clock` (Plasma/Applet, API 6.0).
    - **Compact horizontal:** date, time, and the pill alternating between next event and top task every 8 s.
    - **Compact vertical**, chosen from `Plasmoid.formFactor`: stacked HH/MM, a day rail filling the spare height, and the task count with an overdue dot.
    - **Popup:** the Today timeline, mini month, and ranked tasks with complete, snooze chips, a catch-up chip and a sync footer.
@@ -22,7 +22,7 @@ You build the KDE front-ends of Thyme v0.1: the plasmoid and the lock-screen wal
    - **Config page:** theme face (walnut/paper/follow scheme), follow Plasma accent, reduce motion, fonts.
    - **Data:** `Agenda1` (`Today`, `Ahead`, `Complete`, `Snooze`, `CatchUp`, `Join`), refreshing on `Changed`.
    - **Daemon not running:** a calm "Thyme isn't running" state with the command to start it.
-2. **`plasma/lockscreen/`**: KPackage `io.github.OWNER.thyme.lock` (Plasma/Wallpaper).
+2. **`plasma/lockscreen/`**: KPackage `io.github.tahmidul612.thyme.lock` (Plasma/Wallpaper).
    - **Root `main.qml`:** `WallpaperItem` importing ONLY `QtQuick` and `org.kde.plasma.plasmoid`. It draws the walnut gradient and a minute clock, and is the fallback.
    - **`Loader` → `Agenda.qml`:** imports `org.kde.plasma.workspace.dbus`, calls ONLY `LockView1.Snapshot`, refreshes on `Changed` plus every 5 min, and renders the four states (day = Today \| Ahead by screen role, night/off = dim clock plus next routine, morning = the briefing).
    - **Burn-in and prompt:** drift ±40 px every `layout.drift_every_s`, swap Today/Ahead every `swap_every_s`, and the prompt fade (spike method: find `uiVisible`, fade to 0 in 300 ms; a no-op if not found).
@@ -39,7 +39,7 @@ You build the KDE front-ends of Thyme v0.1: the plasmoid and the lock-screen wal
 - `qmllint` clean, plus `qmltestrunner` tests: the Loader fallback when `Agenda.qml` fails; a snapshot JSON renders without errors for every state; `titles: false` hides titles.
 - **Daemon for development:** `thymed --demo` from the engine worker, once it lands on `feature/engine`. Merge or cherry-pick it into your branch read-only, or run it from that worktree. Until then use a small Python dbus mock serving the contract JSON (adapt `spikes/lockscreen-wallpaper/dummy_service.py`).
 - **Greeter run:** you may run `scripts`' greeter smoke test (`kscreenlocker_greet --testing` under a scratch `XDG_CONFIG_HOME`, with `timeout 25`, as the spike did). It covers the screen for up to 25 s. **Never lock the real session.** Its QML logs go to the user journal.
-- **Plasmoid preview:** `plasmawindowed io.github.OWNER.thyme.clock` and `plasmoidviewer`.
+- **Plasmoid preview:** `plasmawindowed io.github.tahmidul612.thyme.clock` and `plasmoidviewer`.
 
 ## Ownership
 

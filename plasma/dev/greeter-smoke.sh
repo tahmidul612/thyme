@@ -23,7 +23,7 @@ shift || true
 [[ "${1:-}" == "--" ]] && shift
 mock_args=("$@")
 out="${OUT:-$(mktemp -d -t thyme-greeter.XXXXXX)}"
-lock=io.github.OWNER.thyme.lock
+lock=io.github.tahmidul612.thyme.lock
 
 "$plasma/stage.sh" "$out/build" >/dev/null
 mkdir -p "$out/data/plasma/wallpapers" "$out/config"

@@ -2,7 +2,7 @@
 
 **Thyme** (working name): a personal day system. A Rust engine (sync, ranking, routines, nudges) exposes a local API. KDE Plasma 6 front-ends (panel, popup, desktop, lock screen) come first; a desktop app, a phone companion and a CLI come later on the same engine.
 
-- Identifiers: daemon binary `thymed`, CLI `thyme`, crates `thyme-*`. The bare crate name `thyme` is taken on crates.io. D-Bus names and plugin IDs use `io.github.<owner>.thyme…`, where `<owner>` is a placeholder until the GitHub owner is chosen.
+- Identifiers: daemon binary `thymed`, CLI `thyme`, crates `thyme-*`. The bare crate name `thyme` is taken on crates.io. D-Bus names and plugin IDs use `io.github.tahmidul612.thyme…` (the repo is `tahmidul612/thyme` on GitHub).
 
 ## Status
 

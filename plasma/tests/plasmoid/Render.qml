@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Window
 
-import "../../build/io.github.OWNER.thyme.clock/contents/ui"
+import "../../build/io.github.tahmidul612.thyme.clock/contents/ui"
 import "FixtureTokens.js" as F
 
 // Renders every plasmoid view against the fixtures to PNG files, then quits.
@@ -32,7 +32,7 @@ Window {
 
     FontLoader {
         id: bricolage
-        source: "../../build/io.github.OWNER.thyme.clock/contents/fonts/BricolageGrotesque.ttf"
+        source: "../../build/io.github.tahmidul612.thyme.clock/contents/fonts/BricolageGrotesque.ttf"
     }
 
     Rectangle {

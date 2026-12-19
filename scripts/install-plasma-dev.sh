@@ -10,8 +10,8 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 build="$root/plasma/build"
-applet=io.github.OWNER.thyme.clock
-lock=io.github.OWNER.thyme.lock
+applet=io.github.tahmidul612.thyme.clock
+lock=io.github.tahmidul612.thyme.lock
 
 command -v kpackagetool6 >/dev/null || { echo "kpackagetool6 not found (install kpackage)" >&2; exit 1; }
 

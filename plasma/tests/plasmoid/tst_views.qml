@@ -1,8 +1,8 @@
 import QtQuick
 import QtTest
 
-import "../../build/io.github.OWNER.thyme.clock/contents/ui"
-import "../../build/io.github.OWNER.thyme.clock/contents/ui/Util.js" as Util
+import "../../build/io.github.tahmidul612.thyme.clock/contents/ui"
+import "../../build/io.github.tahmidul612.thyme.clock/contents/ui/Util.js" as Util
 import "FixtureTokens.js" as F
 
 // Every plasmoid view renders the contract fixtures without a single QML
