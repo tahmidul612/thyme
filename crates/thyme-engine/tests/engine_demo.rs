@@ -165,14 +165,14 @@ async fn titles_off_replaces_every_title_with_its_kind() {
             .unwrap();
     let (e, _) = ready("2026-11-27T10:00:00Z", cfg).await;
     let s = e.snapshot_json();
-    for secret in [
+    for title in [
         "Dentist",
         "Lunch with Sam",
         "Morning stretch",
         "Call a friend",
         "Long weekend",
     ] {
-        assert!(!s.contains(secret), "{secret} leaked with titles off");
+        assert!(!s.contains(title), "{title} leaked with titles off");
     }
     let v = json(&s);
     assert_eq!(v["titles"], false);
