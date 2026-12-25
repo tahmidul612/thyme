@@ -1380,9 +1380,9 @@ impl Engine {
     /// is still about the item it was offered for. Returns whether it worked.
     pub async fn nudge_action(&self, action: NudgeAction) -> bool {
         // Some desktops show buttons over the lock screen; ours is
-        // display-only.
+        // display-only, so an unknown state counts as locked.
         let ok = self
-            .with_nudge_input(|inp| inp.locked != Some(true) && still_applies(&inp.view, &action));
+            .with_nudge_input(|inp| inp.locked == Some(false) && still_applies(&inp.view, &action));
         if !ok {
             tracing::info!(action = action.key(), "notification button out of date");
             return false;

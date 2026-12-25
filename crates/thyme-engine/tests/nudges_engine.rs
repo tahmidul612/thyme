@@ -209,6 +209,32 @@ async fn turning_everything_off_during_a_meeting_ends_do_not_disturb() {
     assert_eq!(next(&mut rx), None, "once");
 }
 
+/// Without logind the screen may be locked, and some desktops show
+/// notifications over the lock screen.
+#[tokio::test(flavor = "current_thread")]
+async fn no_buttons_while_the_lock_state_is_unknown() {
+    let server = MockServer::start().await;
+    todoist(&server).await;
+    let dir = tempfile::tempdir().unwrap();
+    let now = at("2026-11-27T09:16:00Z");
+    let e = engine(&server, &now, &dir.path().join("c.sqlite")).await;
+    let mut rx = e.connect_nudges();
+    e.recompute();
+    next(&mut rx).unwrap();
+    let done = press(&e, Slot::Drift, "done").unwrap();
+    e.set_locked(None);
+    let b = next(&mut rx).unwrap();
+    assert!(
+        matches!(&b.ops[..], [Op::Update(n)] if n.actions.is_empty()),
+        "{b:?}"
+    );
+    // Pressed just before.
+    let requests = server.received_requests().await.unwrap().len();
+    assert!(!e.nudge_action(done).await);
+    assert_eq!(server.received_requests().await.unwrap().len(), requests);
+    assert_eq!(next(&mut rx), None);
+}
+
 fn demo(now: &Now, nudges: &str) -> Arc<Engine> {
     let opts = EngineOptions {
         demo: true,

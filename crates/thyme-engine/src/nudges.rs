@@ -312,7 +312,8 @@ struct Late<'a> {
 }
 
 /// One step's data. With an unknown lock state, items kept off the lock
-/// screen have been filtered out and `redact` applies `lock.titles`.
+/// screen have been filtered out, and `redact` applies `lock.titles` and
+/// leaves out the buttons.
 struct Ctx<'a> {
     v: ViewInput<'a>,
     today: Date,
@@ -413,7 +414,7 @@ impl<'a> Ctx<'a> {
         } else {
             format!("Starts at {}", self.hhmm(start))
         };
-        let actions = joinable(e).then(|| NudgeAction::Join {
+        let actions = (joinable(e) && !self.redact).then(|| NudgeAction::Join {
             event_id: e.id.clone(),
             start,
         });
@@ -450,6 +451,9 @@ impl<'a> Ctx<'a> {
                     task_id: l.task.id.clone(),
                     due: l.due,
                 });
+            }
+            if self.redact {
+                actions.clear();
             }
             (
                 self.title(&l.task.title, "Task"),
