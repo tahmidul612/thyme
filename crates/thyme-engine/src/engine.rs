@@ -1367,7 +1367,6 @@ impl Engine {
         match feedback {
             Feedback::Action { serial, key } => return n.nudger.action(*serial, key).cloned(),
             Feedback::Closed(serial) => n.nudger.closed(*serial),
-            Feedback::ServerGone => n.nudger.all_closed(),
             Feedback::Undelivered(serial) => {
                 n.nudger.undelivered(*serial);
                 self.save_nudges(&n.nudger);

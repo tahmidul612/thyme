@@ -528,9 +528,12 @@ impl Notifier {
             }
             Event::Gone => {
                 self.server = None;
-                self.shown.clear();
                 self.dnd.cookie = None;
-                self.tell(Feedback::ServerGone);
+                // One by one: the engine may already have queued others for
+                // the next server.
+                for (_, n) in std::mem::take(&mut self.shown) {
+                    self.tell(Feedback::Closed(n.serial));
+                }
                 // A new server doesn't know about the meeting. If none is
                 // running yet, this waits for it (or fails until the next batch).
                 if self.dnd.want.is_some() {

@@ -469,7 +469,7 @@ async fn a_restarted_server_gets_the_inhibition_but_no_stale_ids() {
         .unwrap();
     server.wait_calls(2).await;
     server.stop().await;
-    assert_eq!(s.feedback().await, Feedback::ServerGone);
+    assert_eq!(s.feedback().await, Feedback::Closed(1));
     let server = Server::start(&bus, PLASMA).await;
     s.batches
         .send(Batch {

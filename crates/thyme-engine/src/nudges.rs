@@ -182,12 +182,10 @@ pub enum Feedback {
         /// The action's key.
         key: String,
     },
-    /// A notification is gone.
+    /// A notification is gone, or its server is.
     Closed(u64),
     /// A notification was certainly not shown: there is no server.
     Undelivered(u64),
-    /// The server went away, and every notification with it.
-    ServerGone,
 }
 
 /// The outcome of one [`Nudger::step`].
@@ -809,11 +807,6 @@ impl Nudger {
 
     fn take(&mut self, serial: u64) -> Option<Live> {
         self.live.remove(&self.slot(serial)?)
-    }
-
-    /// The notification server is gone, and every notification with it.
-    pub fn all_closed(&mut self) {
-        self.live.clear();
     }
 
     /// A [`Op::Show`] certainly never reached a server (none is running yet,
