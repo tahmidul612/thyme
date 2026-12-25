@@ -61,12 +61,12 @@ Put everything under `docs/design/brand/`. Keep the masters and the generator sc
    - clear-space and minimum-size spec.
 2. **Wordmark** "Thyme" (outlined) and **lockups:** horizontal, stacked, mark-only.
 3. **App icon (KDE hicolor):**
-   - `apps/scalable/io.github.OWNER.thyme.svg`;
+   - `apps/scalable/io.github.tahmidul612.thyme.svg`;
    - hand-tuned `16`, `22`, `24`, `32`;
    - PNG exports at `16, 22, 24, 32, 48, 64, 96, 128, 256, 512, 1024` in an `icons/hicolor/<size>x<size>/apps/` tree;
    - `install` notes.
 4. **Symbolic icons:**
-   - `io.github.OWNER.thyme-symbolic.svg` (16, plus 22 and 24 variants);
+   - `io.github.tahmidul612.thyme-symbolic.svg` (16, plus 22 and 24 variants);
    - **plasmoid**, **KCM** and **notification** icons (they may reuse the mark).
 5. **UI glyph set** (symbolic, 16/22, one stroke family): task, done, routine, event, busy (work), overdue/missed, next, snooze, join (video), catch-up, weekly review, someday, bin/collection day, sync, offline, secrets locked, sign-in needed, settings, night, morning.
 6. **Lock-screen wallpaper package preview** (`contents/images/` preview at 1920×1080 and a 400×250 thumbnail) and the **plasmoid preview** image for the widget explorer.

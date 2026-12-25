@@ -44,7 +44,7 @@ def path_to_d(path):
 
 
 def instance_font(var_ttf, wght=500, opsz=96):
-    """Instantiate a static TTF (width axis left at its default, 100) and register it with Qt."""
+    """Instantiate a static TTF (the `wdth` axis stays at its default, 100) and register it with Qt."""
     from fontTools.ttLib import TTFont
     from fontTools.varLib import instancer
     font = instancer.instantiateVariableFont(TTFont(var_ttf), {"wght": wght, "opsz": opsz})

@@ -15,13 +15,14 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)  # docs/design/brand
+sys.dont_write_bytecode = True
 sys.path.insert(0, HERE)
 
 from colors import oklch_hex  # noqa: E402
 from geo import f  # noqa: E402
 import mark  # noqa: E402
 
-APP_ID = "io.github.OWNER.thyme"  # OWNER is a placeholder until the GitHub owner is chosen
+APP_ID = "io.github.tahmidul612.thyme"
 
 
 def H(L, C, h):
