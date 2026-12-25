@@ -199,3 +199,61 @@ fn url_pairs(body: &str) -> Vec<(String, String)> {
         .into_owned()
         .collect()
 }
+
+/// Answer the next `times` syncs that send `token`, in mounting order.
+async fn on_token(server: &MockServer, token: &str, status: u16, body: &str, times: u64) {
+    Mock::given(method("POST"))
+        .and(body_string_contains(format!("sync_token={token}&")))
+        .respond_with(ResponseTemplate::new(status).set_body_string(body))
+        .up_to_n_times(times)
+        .expect(times)
+        .mount(server)
+        .await;
+}
+
+const BAD_REQUEST: &str = r#"{"error_tag":"INVALID_ARGUMENT_VALUE","error_code":20,"error":"Invalid argument value","http_code":400}"#;
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_refused_sync_token_starts_one_full_sync() {
+    let server = MockServer::start().await;
+    on_token(&server, "*", 200, FULL, 2).await;
+    on_token(&server, "fixture-sync-token-1", 400, BAD_REQUEST, 1).await;
+    let mut p = provider(&server);
+    p.sync(&ctx()).await.unwrap();
+    let d = p.sync(&ctx()).await.unwrap();
+    assert!(matches!(d.tasks, Some(TaskDelta::Full(t)) if t.len() == 3));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_failed_retry_is_reported_and_the_old_token_is_dropped() {
+    let server = MockServer::start().await;
+    on_token(&server, "*", 200, FULL, 1).await;
+    on_token(&server, "fixture-sync-token-1", 400, BAD_REQUEST, 1).await;
+    // The retry, then the next two syncs: one request each.
+    on_token(&server, "*", 400, BAD_REQUEST, 2).await;
+    on_token(&server, "*", 200, FULL, 1).await;
+    let mut p = provider(&server);
+    p.sync(&ctx()).await.unwrap();
+    for _ in 0..2 {
+        let err = p.sync(&ctx()).await.unwrap_err();
+        assert!(matches!(err, ProviderError::Http(400)), "{err:?}");
+    }
+    p.sync(&ctx()).await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn other_errors_keep_the_sync_token() {
+    let server = MockServer::start().await;
+    on_token(&server, "*", 200, FULL, 1).await;
+    for status in [401, 403, 429, 500, 503] {
+        on_token(&server, "fixture-sync-token-1", status, "{}", 1).await;
+    }
+    on_token(&server, "fixture-sync-token-1", 200, PARTIAL, 1).await;
+    let mut p = provider(&server);
+    p.sync(&ctx()).await.unwrap();
+    for _ in 0..5 {
+        p.sync(&ctx()).await.unwrap_err();
+    }
+    let d = p.sync(&ctx()).await.unwrap();
+    assert!(matches!(d.tasks, Some(TaskDelta::Partial { .. })));
+}

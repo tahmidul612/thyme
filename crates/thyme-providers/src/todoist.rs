@@ -213,18 +213,34 @@ impl TodoistProvider {
             .map_err(|e| ProviderError::Parse(e.without_url().to_string()))
     }
 
-    /// Incremental sync; the first call is a full sync.
+    async fn fetch(&self, sync_token: &str) -> Result<SyncResponse, ProviderError> {
+        self.post_sync(&[
+            ("sync_token", sync_token.to_owned()),
+            ("resource_types", r#"["items","projects"]"#.to_owned()),
+        ])
+        .await
+    }
+
+    /// Incremental sync; the first call is a full sync, and so is the retry
+    /// when Todoist refuses the sync token.
     ///
     /// # Errors
     /// See [`ProviderError`].
     pub async fn sync(&mut self, ctx: &SyncContext) -> Result<Delta, ProviderError> {
-        let token = self.sync_token.clone().unwrap_or_else(|| "*".to_owned());
-        let resp = self
-            .post_sync(&[
-                ("sync_token", token),
-                ("resource_types", r#"["items","projects"]"#.to_owned()),
-            ])
-            .await?;
+        let resp = match &self.sync_token {
+            None => self.fetch("*").await?,
+            Some(token) => match self.fetch(token).await {
+                // The docs give no error for a stale token, only 400 for a
+                // bad request. Forget the token and ask for everything once.
+                // Auth, rate-limit and server errors keep it.
+                Err(ProviderError::Http(400)) => {
+                    tracing::warn!(account = %self.account, "sync token refused; starting a full sync");
+                    self.sync_token = None;
+                    self.fetch("*").await?
+                }
+                other => other?,
+            },
+        };
         if resp.full_sync {
             self.projects.clear();
             self.recurring.clear();
