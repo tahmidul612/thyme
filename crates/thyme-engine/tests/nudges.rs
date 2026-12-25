@@ -67,6 +67,7 @@ impl World {
                 done: &self.done,
                 log: &[],
                 sync: &self.sync,
+                model: None,
                 generation: 1,
             },
             lock: self.lock,

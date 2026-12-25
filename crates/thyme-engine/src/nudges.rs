@@ -7,6 +7,7 @@
 //! - A nudge is recorded in the ledger before it is sent, so it is never sent
 //!   twice, also across restarts.
 //! - Nothing is shown while locked, in night hours or with the lock view off.
+//!   The one exception is [`Slot::Problem`], the answer to a button.
 //! - A nudge whose moment has passed is dropped, not sent late.
 //! - A nudge on screen follows the data: it is updated or closed when an item
 //!   was done, moved or deleted.
@@ -79,6 +80,8 @@ pub enum Slot {
     },
     /// The end-of-day summary.
     Summary,
+    /// A button of ours that did not work.
+    Problem,
 }
 
 /// A button. It names the occurrence it was offered for: check it with
@@ -155,6 +158,34 @@ pub enum Op {
     Close(Slot),
 }
 
+/// Work for the sender: one engine step.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Batch {
+    /// Notifications to show, change and close.
+    pub ops: Vec<Op>,
+    /// The meeting to hold Do Not Disturb for, if any. Repeating it is fine
+    /// and retries an inhibition that failed.
+    pub dnd: Option<String>,
+}
+
+/// What the sender reports back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Feedback {
+    /// The user pressed a button.
+    Action {
+        /// On this notification.
+        slot: Slot,
+        /// The action's key.
+        key: String,
+    },
+    /// A notification is gone.
+    Closed(Slot),
+    /// A notification was certainly not shown: there is no server.
+    Undelivered(Slot),
+    /// The server went away, and every notification with it.
+    ServerGone,
+}
+
 /// The outcome of one [`Nudger::step`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Step {
@@ -190,6 +221,7 @@ fn sent_today(sent: Option<Date>, today: Date) -> bool {
 enum BriefItem {
     First { event_id: String, start: Timestamp },
     Routine { id: String },
+    Bins { task_id: String, due: Option<Due> },
     Late { task_id: String, due: Timestamp },
     Next { task_id: String, due: Option<Due> },
 }
@@ -201,6 +233,7 @@ enum About {
     Drift(BTreeSet<(String, Timestamp)>),
     HeadsUp,
     Summary,
+    Problem,
 }
 
 #[derive(Debug, Clone)]
@@ -283,6 +316,13 @@ struct Ctx<'a> {
 impl<'a> Ctx<'a> {
     fn date(&self, ts: Timestamp) -> Date {
         ts.to_zoned_datetime(self.v.tz.clone()).date()
+    }
+
+    fn due_date(&self, t: &Task) -> Option<Date> {
+        Some(match t.due.as_ref()? {
+            Due::Date(d) => *d,
+            Due::At(ts) => self.date(*ts),
+        })
     }
 
     fn hhmm(&self, ts: Timestamp) -> String {
@@ -445,6 +485,15 @@ impl<'a> Ctx<'a> {
         if let Some(o) = occ.iter().find(|o| o.time.is_some() && upcoming(o)) {
             items.push(BriefItem::Routine { id: o.id.clone() });
         }
+        let bins = self
+            .v
+            .tasks
+            .iter()
+            .find(|t| views::is_bin(&t.title) && self.due_date(t) == Some(self.today));
+        items.extend(bins.map(|t| BriefItem::Bins {
+            task_id: t.id.clone(),
+            due: t.due.clone(),
+        }));
         items.extend(late.iter().take(MAX_ITEMS).map(|l| BriefItem::Late {
             task_id: l.task.id.clone(),
             due: l.due,
@@ -453,8 +502,9 @@ impl<'a> Ctx<'a> {
         let next = ranked
             .iter()
             .filter_map(|r| self.v.tasks.iter().find(|t| t.id == r.task_id))
-            // Already listed as late.
+            // Already listed.
             .filter(|t| !late.iter().any(|l| l.task.id == t.id))
+            .filter(|t| bins.is_none_or(|b| b.id != t.id))
             .take(BRIEFING_TASKS);
         items.extend(next.map(|t| BriefItem::Next {
             task_id: t.id.clone(),
@@ -491,14 +541,18 @@ impl<'a> Ctx<'a> {
                     let title = self.title(&t.title, "Task");
                     format!("Not checked off: {title} ({})", self.hhmm(*due))
                 }),
-                BriefItem::Next { task_id, due } => self
+                BriefItem::Next { task_id, due } | BriefItem::Bins { task_id, due } => self
                     .v
                     .tasks
                     .iter()
                     .find(|t| t.id == *task_id && t.due == *due)
                     .map(|t| {
                         private |= self.private_task(t);
-                        format!("To do: {}", self.title(&t.title, "Task"))
+                        let label = match item {
+                            BriefItem::Bins { .. } => "Bin day",
+                            _ => "To do",
+                        };
+                        format!("{label}: {}", self.title(&t.title, "Task"))
                     }),
             };
             lines.extend(line);
@@ -564,11 +618,7 @@ impl<'a> Ctx<'a> {
             .tasks
             .iter()
             .filter(|t| !thyme_routine::is_routine_task(t, &self.v.cfg.routine))
-            .filter(|t| match t.due {
-                Some(Due::Date(d)) => d <= self.today,
-                Some(Due::At(ts)) => self.date(ts) <= self.today,
-                None => false,
-            })
+            .filter(|t| self.due_date(t).is_some_and(|d| d <= self.today))
             .count();
         if open > 0 {
             lines.push(format!("{} still open", plural(open, "task", "tasks")));
@@ -633,6 +683,7 @@ impl<'a> Ctx<'a> {
                 (!held.is_empty()).then(|| self.drift(&held))
             }
             (About::Summary, _) if n.summary => self.summary(),
+            (About::Problem, _) => Some(live.nudge.clone()),
             _ => None,
         }
     }
@@ -755,8 +806,63 @@ impl Nudger {
             (_, Slot::HeadsUp { event_id, start }) => {
                 self.ledger.items.remove(&heads_up_key(event_id, *start));
             }
-            _ => self.ledger.summary = None,
+            (About::Summary, _) => self.ledger.summary = None,
+            _ => {}
         }
+    }
+
+    /// Whether a step can be skipped: nothing is turned on or on screen.
+    pub fn idle(&self, cfg: &Config) -> bool {
+        !cfg.nudges.any() && self.live.is_empty()
+    }
+
+    /// The notification for a button that did not work, or `None` while the
+    /// screen is locked.
+    pub fn problem(&mut self, inp: &NudgeInput<'_>, action: &NudgeAction) -> Option<Op> {
+        let ctx = Ctx {
+            v: inp.view,
+            today: inp.view.now.to_zoned_datetime(inp.view.tz.clone()).date(),
+            redact: inp.locked.is_none(),
+        };
+        let (summary, line, item) = match action {
+            NudgeAction::Join { event_id, start } => (
+                "The meeting link did not open",
+                "Open it from your calendar.",
+                find_event(&ctx.v, event_id, *start).map(|e| (&e.title, e.account.as_str(), None)),
+            ),
+            NudgeAction::Done { task_id, due } | NudgeAction::Snooze { task_id, due } => (
+                if matches!(action, NudgeAction::Done { .. }) {
+                    "Not marked as done"
+                } else {
+                    "Not snoozed"
+                },
+                "The change could not be saved. Try again from the panel.",
+                find_task(&ctx.v, task_id, *due)
+                    .map(|t| (&t.title, t.account.as_str(), t.project.as_deref())),
+            ),
+        };
+        if inp.locked == Some(true) {
+            return None;
+        }
+        let mut lines = Vec::new();
+        let mut private = false;
+        if let Some((title, account, project)) = item
+            && (!ctx.redact || on_lock(ctx.v.cfg, account, project))
+        {
+            private = ctx.private(account, project);
+            lines.push(ctx.title(title, "Untitled"));
+        }
+        lines.push(line.to_owned());
+        let nudge = Nudge {
+            slot: Slot::Problem,
+            summary: summary.to_owned(),
+            lines,
+            actions: Vec::new(),
+            private,
+        };
+        let mut ops = Vec::new();
+        self.show(&ctx, nudge, About::Problem, &mut ops);
+        ops.pop()
     }
 
     /// Decide what to send, change and close now.

@@ -1,0 +1,235 @@
+//! Nudges through the engine: the ledger, the scheduler and the buttons.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use jiff::Timestamp;
+use serde_json::json;
+use thyme_auth::{AnyStore, MemoryStore, Secret, SecretKey, SecretStore};
+use thyme_engine::nudges::{Batch, Feedback, NudgeAction, Op, Slot};
+use thyme_engine::{Clock, Engine, EngineOptions};
+use thyme_model::config::Config;
+use thyme_model::views::LockState;
+use tokio::sync::{mpsc, watch};
+use wiremock::matchers::{body_string_contains, method};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+const HEAD: &str = "[general]\ntimezone = \"UTC\"\n";
+const TODOIST: &str = "[[accounts]]\nid = \"todoist\"\nkind = \"todoist\"\nname = \"Todoist\"\n";
+
+type Now = Arc<Mutex<Timestamp>>;
+
+fn at(s: &str) -> Now {
+    Arc::new(Mutex::new(s.parse().unwrap()))
+}
+
+fn set(now: &Now, s: &str) {
+    *now.lock().unwrap() = s.parse().unwrap();
+}
+
+/// One P1 task due at 09:00, synced from a mock Todoist.
+async fn todoist(server: &MockServer) {
+    let sync = json!({"sync_token": "tok", "full_sync": true,
+        "projects": [{"id": "p", "name": "Home"}],
+        "items": [{"id": "1", "content": "Pay rent", "project_id": "p", "priority": 4,
+            "due": {"date": "2026-11-27T09:00:00", "string": "", "is_recurring": false},
+            "checked": false, "is_deleted": false}]});
+    Mock::given(method("POST"))
+        .and(body_string_contains("sync_token=*"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(sync))
+        .mount(server)
+        .await;
+}
+
+async fn engine(server: &MockServer, now: &Now, cache: &Path) -> Arc<Engine> {
+    let store = MemoryStore::new();
+    store
+        .put(&SecretKey::new("todoist"), &Secret::new("not-real"))
+        .await
+        .unwrap();
+    let opts = EngineOptions {
+        clock: Clock::Manual(now.clone()),
+        cache_path: Some(cache.to_owned()),
+        todoist_base: Some(format!("{}/api/v1", server.uri())),
+        allow_http: true,
+        ..EngineOptions::default()
+    };
+    let cfg = format!("{HEAD}[nudges]\ndrift = true\n{TODOIST}");
+    let cfg = Config::from_toml(&cfg).unwrap();
+    let e = Engine::new(cfg, opts, Some(AnyStore::Memory(store))).unwrap();
+    e.configure().await.unwrap();
+    e.set_locked(Some(false));
+    e.sync_now().await;
+    e
+}
+
+fn next(rx: &mut mpsc::UnboundedReceiver<Batch>) -> Option<Batch> {
+    rx.try_recv().ok()
+}
+
+fn press(e: &Engine, slot: Slot, key: &str) -> Option<NudgeAction> {
+    let key = key.to_owned();
+    e.nudge_feedback(&Feedback::Action { slot, key })
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn sent_once_across_a_restart() {
+    let server = MockServer::start().await;
+    todoist(&server).await;
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache.sqlite");
+    let now = at("2026-11-27T09:16:00Z");
+    let e = engine(&server, &now, &cache).await;
+    let mut rx = e.connect_nudges();
+    e.recompute();
+    let b = next(&mut rx).unwrap();
+    assert!(matches!(&b.ops[..], [Op::Show(n)] if n.summary == "Pay rent"));
+    e.recompute();
+    assert_eq!(next(&mut rx), None);
+    drop(e);
+    let e = engine(&server, &now, &cache).await;
+    let mut rx = e.connect_nudges();
+    e.recompute();
+    assert_eq!(next(&mut rx), None, "the ledger survives a restart");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn done_completes_the_task_and_closes_the_alert() {
+    let server = MockServer::start().await;
+    todoist(&server).await;
+    // Todoist confirms each command by its uuid.
+    Mock::given(method("POST"))
+        .and(body_string_contains("item_close"))
+        .respond_with(|r: &wiremock::Request| {
+            let body = String::from_utf8_lossy(&r.body).into_owned();
+            let commands = url::form_urlencoded::parse(body.as_bytes())
+                .find(|(k, _)| k == "commands")
+                .unwrap()
+                .1
+                .into_owned();
+            let commands: serde_json::Value = serde_json::from_str(&commands).unwrap();
+            let uuid = commands[0]["uuid"].as_str().unwrap().to_owned();
+            let status = serde_json::Map::from_iter([(uuid, json!("ok"))]);
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"sync_token": "tok", "sync_status": status}))
+        })
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let now = at("2026-11-27T09:16:00Z");
+    let e = engine(&server, &now, &dir.path().join("c.sqlite")).await;
+    let mut rx = e.connect_nudges();
+    e.recompute();
+    next(&mut rx).unwrap();
+    let done = press(&e, Slot::Drift, "done").unwrap();
+
+    // Not over a lock screen.
+    e.set_locked(Some(true));
+    assert!(!e.nudge_action(done.clone()).await);
+    e.set_locked(Some(false));
+
+    assert!(e.nudge_action(done.clone()).await);
+    let b = next(&mut rx).unwrap();
+    assert_eq!(b.ops, [Op::Close(Slot::Drift)]);
+    assert!(!e.nudge_action(done).await, "a second press does nothing");
+    assert_eq!(next(&mut rx), None);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_button_that_fails_says_so() {
+    let server = MockServer::start().await;
+    todoist(&server).await;
+    let dir = tempfile::tempdir().unwrap();
+    let now = at("2026-11-27T09:16:00Z");
+    let e = engine(&server, &now, &dir.path().join("c.sqlite")).await;
+    let mut rx = e.connect_nudges();
+    e.recompute();
+    next(&mut rx).unwrap();
+    let snooze = press(&e, Slot::Drift, "snooze").unwrap();
+    // No mock answers the write, so it gets a 404.
+    assert!(!e.nudge_action(snooze).await);
+    let b = next(&mut rx).unwrap();
+    assert!(
+        matches!(&b.ops[..], [Op::Show(n)] if n.slot == Slot::Problem
+            && n.summary == "Not snoozed" && n.lines[0] == "Pay rent"),
+        "{b:?}"
+    );
+}
+
+fn demo(now: &Now, nudges: &str) -> Arc<Engine> {
+    let opts = EngineOptions {
+        demo: true,
+        clock: Clock::Manual(now.clone()),
+        ..EngineOptions::default()
+    };
+    Engine::new(
+        Config::from_toml(&format!("{HEAD}{nudges}")).unwrap(),
+        opts,
+        None,
+    )
+    .unwrap()
+}
+
+const SUMMARY: &str = "[nudges]\nsummary = true\nsummary_at = \"20:58\"\n";
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_scheduler_wakes_for_a_nudge() {
+    let now = at("2026-11-27T20:57:00Z");
+    let e = demo(&now, SUMMARY);
+    let mut rx = e.connect_nudges();
+    let (_tx, locked) = watch::channel(Some(false));
+    tokio::spawn(e.clone().run(locked));
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(next(&mut rx), None);
+    set(&now, "2026-11-27T20:58:01Z");
+    // The next sync is two minutes after the first.
+    tokio::time::sleep(Duration::from_mins(1)).await;
+    let b = next(&mut rx).unwrap();
+    assert!(matches!(&b.ops[..], [Op::Show(n)] if n.slot == Slot::Summary));
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn nudges_wait_for_the_lock_state_at_start() {
+    let now = at("2026-11-27T20:58:30Z");
+    let e = demo(&now, SUMMARY);
+    let mut rx = e.connect_nudges();
+    let (tx, locked) = watch::channel(None);
+    tokio::spawn(e.clone().run(locked));
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(next(&mut rx), None, "it may be locked");
+    tx.send_replace(Some(true));
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(next(&mut rx), None, "it is");
+    tx.send_replace(Some(false));
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(next(&mut rx).is_some());
+
+    // Without an answer they start after a minute.
+    let e = demo(&now, SUMMARY);
+    let mut rx = e.connect_nudges();
+    let (_tx, locked) = watch::channel(None);
+    tokio::spawn(e.clone().run(locked));
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(next(&mut rx), None);
+    set(&now, "2026-11-27T20:59:31Z");
+    tokio::time::sleep(Duration::from_mins(1)).await;
+    assert!(next(&mut rx).is_some());
+}
+
+/// `lockscreen off --at` used to wait for the next sync, up to 10 minutes.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_new_lock_schedule_is_on_time() {
+    let now = at("2026-11-27T22:00:00Z");
+    let e = demo(&now, "[sync]\nlocked_min = 60\n");
+    let (_tx, locked) = watch::channel(Some(true));
+    tokio::spawn(e.clone().run(locked));
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    e.set_lockscreen_at("off", "22:01").unwrap();
+    // Let the scheduler plan before the clock moves on.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    set(&now, "2026-11-27T22:01:10Z");
+    tokio::time::sleep(Duration::from_secs(65)).await;
+    assert_eq!(e.lock_state(), LockState::Off);
+}

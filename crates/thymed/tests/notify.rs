@@ -1,5 +1,7 @@
 //! The notification sender against a fake server on a private bus.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::missing_panics_doc)]
+// D-Bus method arguments arrive owned.
+#![allow(clippy::needless_pass_by_value, clippy::used_underscore_binding)]
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
@@ -7,8 +9,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use thyme_engine::nudges::{Nudge, NudgeAction, Op, Slot};
-use thymed::notify::{Batch, Feedback, run};
+use thyme_engine::nudges::{Batch, Feedback, Nudge, NudgeAction, Op, Slot};
+use thymed::notify::run;
 use tokio::sync::mpsc;
 use zbus::object_server::SignalEmitter;
 use zbus::{Connection, OwnedVariant, interface};
@@ -488,4 +490,49 @@ async fn a_dead_daemon_leaves_the_bus_under_the_name_that_inhibited() {
         .unwrap();
     assert!(change.args().unwrap().new_owner.is_none());
     assert_eq!(server.calls(), [Call::Inhibit(1)], "no UnInhibit was sent");
+}
+
+/// Engine, sender and server together: the alert's Done button completes the
+/// task and takes the alert down.
+#[tokio::test(flavor = "current_thread")]
+async fn pressing_done_reaches_the_engine() {
+    use thyme_engine::{Clock, Engine, EngineOptions};
+    let bus = PrivateBus::start();
+    let server = Server::start(&bus, PLASMA).await;
+    let now: jiff::Timestamp = "2026-11-27T08:20:00Z".parse().unwrap();
+    let cfg = "[general]\ntimezone = \"UTC\"\n[nudges]\ndrift = true\n";
+    let cfg = thyme_model::config::Config::from_toml(cfg).unwrap();
+    let opts = EngineOptions {
+        demo: true,
+        clock: Clock::Manual(Arc::new(Mutex::new(now))),
+        ..EngineOptions::default()
+    };
+    let engine = Engine::new(cfg, opts, None).unwrap();
+    engine.configure().await.unwrap();
+    let conn = bus.connect().await;
+    let (tx, feedback) = mpsc::unbounded_channel();
+    let batches = engine.connect_nudges();
+    let sender = tokio::spawn(run(conn, "test-icon".into(), batches, tx));
+    tokio::spawn(thymed::notify::answer(engine.clone(), feedback));
+    engine.set_locked(Some(false));
+    engine.sync_now().await;
+    let calls = server.wait_calls(1).await;
+    let Call::Notify {
+        id,
+        summary,
+        actions,
+        ..
+    } = &calls[0]
+    else {
+        panic!("{calls:?}");
+    };
+    assert_eq!(summary, "Morning stretch");
+    assert_eq!(actions, &["done", "Done"], "it repeats: no Snooze");
+    Fake::action_invoked(&server.emitter(), *id, "done")
+        .await
+        .unwrap();
+    assert_eq!(server.wait_calls(2).await[1], Call::Close(*id));
+    assert!(engine.today_json().contains("\"state\":\"done\""));
+    engine.disconnect_nudges();
+    sender.await.unwrap();
 }

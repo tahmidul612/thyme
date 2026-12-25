@@ -17,7 +17,9 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use futures_util::{Stream, StreamExt, stream};
-use thyme_engine::nudges::{Nudge, Op, Slot};
+use std::sync::Arc;
+use thyme_engine::Engine;
+use thyme_engine::nudges::{Batch, Feedback, Nudge, Op, Slot};
 use thyme_model::ids::APP_ID;
 use tokio::sync::mpsc;
 use zbus::{Connection, MatchRule, MessageStream, Variant, fdo, message, proxy};
@@ -74,34 +76,6 @@ trait Notifications {
 
     #[zbus(property(emits_changed_signal = "false"))]
     fn inhibited(&self) -> zbus::Result<bool>;
-}
-
-/// Work for the sender: one engine step.
-#[derive(Debug, Clone, Default)]
-pub struct Batch {
-    /// Notifications to show, change and close.
-    pub ops: Vec<Op>,
-    /// The meeting to hold Do Not Disturb for, if any. Repeating it is fine
-    /// and retries an inhibition that failed.
-    pub dnd: Option<String>,
-}
-
-/// What the sender reports back.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Feedback {
-    /// The user pressed a button.
-    Action {
-        /// On this notification.
-        slot: Slot,
-        /// The action's key.
-        key: String,
-    },
-    /// A notification is gone.
-    Closed(Slot),
-    /// A notification was certainly not shown: there is no server.
-    Undelivered(Slot),
-    /// The server went away, and every notification with it.
-    ServerGone,
 }
 
 /// The icon to send: ours if a data directory has it, else a stock one.
@@ -368,6 +342,17 @@ pub async fn run(
         n.rest();
     }
     n.shut_down().await;
+}
+
+/// Hand what the sender reports to the engine. An action runs on the side: it
+/// may wait for the network, and the close that follows it must not.
+pub async fn answer(engine: Arc<Engine>, mut feedback: mpsc::UnboundedReceiver<Feedback>) {
+    while let Some(f) = feedback.recv().await {
+        if let Some(action) = engine.nudge_feedback(&f) {
+            let engine = engine.clone();
+            tokio::spawn(async move { engine.nudge_action(action).await });
+        }
+    }
 }
 
 async fn next_event(server: &mut Option<Server>) -> Event {

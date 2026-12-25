@@ -24,11 +24,12 @@ use thyme_providers::todoist::TodoistProvider;
 use thyme_providers::{Action, AnyProvider, Delta, ProviderError, SyncContext, TaskDelta};
 use thyme_rank::LearnedModel;
 use thyme_routine::DoneOccurrence;
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Notify, mpsc, watch};
 
 use crate::dedupe::{dedupe, detect_mirrors};
 use crate::learning::Learning;
 use crate::lockctl::{LockControl, Switch, next_occurrence};
+use crate::nudges::{Batch, Feedback, NudgeAction, NudgeInput, Nudger, Op, on_lock, still_applies};
 use crate::sanitize::{sanitize, to_bounded_json};
 use crate::store::{HealthRow, LogEntry, Store, StoreError};
 use crate::views::{self, LockInput, ViewInput};
@@ -47,6 +48,10 @@ const SYNC_GRACE: Duration = Duration::from_secs(2);
 const MAX_SLEEP: Duration = Duration::from_mins(15);
 /// Kv key of the lock control state.
 const LOCK_KEY: &str = "lock_control";
+/// Kv key of the ledger of sent nudges.
+const NUDGES_KEY: &str = "nudges";
+/// How long after the start nudges wait for the lock state.
+const LOCK_STATE_WAIT: SignedDuration = SignedDuration::from_mins(1);
 
 /// Engine errors surfaced to callers.
 #[derive(Debug, thiserror::Error)]
@@ -224,6 +229,12 @@ struct State {
     // Why the config file is not in effect.
     config_error: Option<String>,
     learning: Learning,
+    // When the session last became unlocked, or was first seen unlocked.
+    unlocked_at: Option<Timestamp>,
+    // Nudges wait until then for the lock state.
+    nudges_from: Option<Timestamp>,
+    // When the nudges need another look.
+    nudge_wake: Option<Timestamp>,
 }
 
 /// What a config reload asks of the providers.
@@ -243,10 +254,22 @@ pub struct Engine {
     providers: Mutex<Vec<Slot>>,
     changed: watch::Sender<u64>,
     refresh: Notify,
+    // The next wake-up may be earlier than the scheduler thinks.
+    replan: Notify,
+    // Lock before `state`.
+    nudges: Mutex<Nudges>,
     reconfigure: AtomicBool,
     configured: AtomicBool,
     opts: EngineOptions,
     secrets: tokio::sync::Mutex<Option<AnyStore>>,
+}
+
+/// The nudge planner and the way to the sender, once there is one.
+struct Nudges {
+    nudger: Nudger,
+    out: Option<mpsc::UnboundedSender<Batch>>,
+    // The meeting Do Not Disturb is held for.
+    dnd: Option<String>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -471,20 +494,7 @@ impl State {
     }
 
     fn lock_visible(&self, task_or_event_account: &str, project: Option<&str>) -> bool {
-        if self
-            .cfg
-            .account(task_or_event_account)
-            .is_some_and(|a| a.lock_hidden)
-        {
-            return false;
-        }
-        !project.is_some_and(|p| {
-            self.cfg
-                .lock
-                .hidden_projects
-                .iter()
-                .any(|h| h.to_lowercase() == p.to_lowercase())
-        })
+        on_lock(&self.cfg, task_or_event_account, project)
     }
 
     fn persist_lock(&self) {
@@ -695,6 +705,7 @@ impl Engine {
             .flatten()
             .and_then(|j| serde_json::from_str(&j).ok())
             .unwrap_or_default();
+        let nudger = Nudger::load(store.kv_get(NUDGES_KEY).ok().flatten().as_deref());
         let health_rows: HashMap<String, HealthRow> = store
             .load_health()
             .unwrap_or_default()
@@ -721,12 +732,21 @@ impl Engine {
             unsaved_events: HashSet::new(),
             config_error: opts.config_error.clone(),
             learning: Learning::load(opts.learned_path.clone().filter(|_| !opts.demo)),
+            unlocked_at: None,
+            nudges_from: None,
+            nudge_wake: None,
         };
         let engine = Arc::new(Self {
             state: Mutex::new(state),
             providers: Mutex::new(Vec::new()),
             changed: watch::channel(1).0,
             refresh: Notify::new(),
+            replan: Notify::new(),
+            nudges: Mutex::new(Nudges {
+                nudger,
+                out: None,
+                dnd: None,
+            }),
             reconfigure: AtomicBool::new(false),
             configured: AtomicBool::new(false),
             opts,
@@ -1218,14 +1238,132 @@ impl Engine {
             format!("{:?}", st.lock.state(now, &st.cfg.lock, &st.tz)).hash(&mut h);
             h.finish()
         });
-        let mut st = self.st();
-        if fp != st.fingerprint {
-            st.fingerprint = fp;
-            st.generation += 1;
-            let g = st.generation;
-            drop(st);
+        let bumped = {
+            let mut st = self.st();
+            let changed = fp != st.fingerprint;
+            if changed {
+                st.fingerprint = fp;
+                st.generation += 1;
+            }
+            changed.then_some(st.generation)
+        };
+        if let Some(g) = bumped {
             self.changed.send_replace(g);
         }
+        self.nudge();
+    }
+
+    fn nudges(&self) -> MutexGuard<'_, Nudges> {
+        self.nudges.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Start deciding on nudges and get the work for the sender.
+    pub fn connect_nudges(&self) -> mpsc::UnboundedReceiver<Batch> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.nudges().out = Some(tx);
+        rx
+    }
+
+    /// Stop nudging; the sender then takes down what it has shown.
+    pub fn disconnect_nudges(&self) {
+        self.nudges().out = None;
+    }
+
+    fn with_nudge_input<R>(&self, f: impl FnOnce(&NudgeInput<'_>) -> R) -> R {
+        self.with_input(|inp, st| {
+            let nudge = NudgeInput {
+                view: *inp,
+                lock: st.lock.state(inp.now, &st.cfg.lock, &st.tz),
+                locked: st.locked,
+                unlocked_at: st.unlocked_at,
+            };
+            f(&nudge)
+        })
+    }
+
+    /// Decide on nudges and pass the work on.
+    fn nudge(&self) {
+        let mut n = self.nudges();
+        let Some(out) = n.out.clone() else { return };
+        {
+            let now = self.now();
+            let mut st = self.st();
+            // A longer wait means the clock was set back.
+            let wait = st
+                .nudges_from
+                .filter(|t| now < *t && t.duration_since(now) <= LOCK_STATE_WAIT);
+            if wait.is_some() || n.nudger.idle(&st.cfg) {
+                st.nudge_wake = wait.filter(|_| st.cfg.nudges.any());
+                return;
+            }
+            st.nudges_from = None;
+        }
+        let step = self.with_nudge_input(|inp| n.nudger.step(inp));
+        self.st().nudge_wake = step.wake;
+        if step.save {
+            self.save_nudges(&n.nudger);
+        }
+        let ended = n.dnd.is_some() && step.dnd.is_none();
+        n.dnd.clone_from(&step.dnd);
+        if !step.ops.is_empty() || step.dnd.is_some() || ended {
+            let _ = out.send(Batch {
+                ops: step.ops,
+                dnd: step.dnd,
+            });
+        }
+    }
+
+    fn save_nudges(&self, nudger: &Nudger) {
+        if let Err(e) = self.st().store.kv_set(NUDGES_KEY, &nudger.to_json()) {
+            tracing::warn!(error = %e, "could not save which nudges were sent");
+        }
+    }
+
+    /// Take in what the sender reports. Returns the action to run when the
+    /// user pressed a button.
+    pub fn nudge_feedback(&self, feedback: &Feedback) -> Option<NudgeAction> {
+        let mut n = self.nudges();
+        match feedback {
+            Feedback::Action { slot, key } => return n.nudger.action(slot, key).cloned(),
+            Feedback::Closed(slot) => n.nudger.closed(slot),
+            Feedback::ServerGone => n.nudger.all_closed(),
+            Feedback::Undelivered(slot) => {
+                n.nudger.undelivered(slot);
+                self.save_nudges(&n.nudger);
+            }
+        }
+        None
+    }
+
+    /// Run a notification's button through the same paths as `Agenda1`, if it
+    /// is still about the item it was offered for. Returns whether it worked.
+    pub async fn nudge_action(&self, action: NudgeAction) -> bool {
+        // Some desktops show buttons over the lock screen; ours is
+        // display-only.
+        let ok = self
+            .with_nudge_input(|inp| inp.locked != Some(true) && still_applies(&inp.view, &action));
+        if !ok {
+            tracing::info!(action = action.key(), "notification button out of date");
+            return false;
+        }
+        let done = match &action {
+            NudgeAction::Join { event_id, .. } => self.join(event_id),
+            NudgeAction::Done { task_id, .. } => self.complete(task_id).await,
+            NudgeAction::Snooze { task_id, .. } => {
+                self.snooze(task_id, SnoozePreset::LaterToday).await
+            }
+        };
+        if !done {
+            let mut n = self.nudges();
+            let op: Option<Op> = self.with_nudge_input(|inp| n.nudger.problem(inp, &action));
+            if let (Some(op), Some(out)) = (op, &n.out) {
+                let _ = out.send(Batch {
+                    ops: vec![op],
+                    dnd: n.dnd.clone(),
+                });
+            }
+        }
+        done
     }
 
     /// Ask the scheduler to reload the config and sync now.
@@ -1245,6 +1383,12 @@ impl Engine {
         let mut st = self.st();
         let was = st.locked;
         st.locked = locked;
+        if locked.is_some() {
+            st.nudges_from = None;
+        }
+        if locked == Some(false) && was != locked {
+            st.unlocked_at = Some(self.now());
+        }
         if was == Some(true) && locked == Some(false) && st.lock.unlocked() {
             st.persist_lock();
         }
@@ -1522,6 +1666,7 @@ impl Engine {
         }
         tracing::info!(state, at, "lockscreen scheduled");
         self.recompute();
+        self.replan.notify_one();
         Ok(())
     }
 
@@ -1613,6 +1758,7 @@ impl Engine {
         let b = self.with_input(|inp, st| {
             let mut b = views::boundaries(inp);
             b.extend(st.lock.boundaries(now, &st.cfg.lock, &st.tz));
+            b.extend(st.nudge_wake);
             b
         });
         if let Some(m) = b.into_iter().filter(|b| *b > now).min() {
@@ -1642,7 +1788,12 @@ impl Engine {
     /// that hangs or a keyring prompt left open must not hold up midnight or
     /// a scheduled `lockscreen off`.
     pub async fn run(self: Arc<Self>, mut locked: watch::Receiver<Option<bool>>) {
-        self.set_locked(*locked.borrow());
+        let first = *locked.borrow();
+        if first.is_none() {
+            // Not known *yet*: what may be shown depends on it.
+            self.st().nudges_from = Some(plus(self.now(), LOCK_STATE_WAIT));
+        }
+        self.set_locked(first);
         // Once the watcher's sender is gone, `changed()` fails at once on
         // every poll; stop polling it or the loop would spin.
         let mut watching = true;
@@ -1684,6 +1835,7 @@ impl Engine {
                 () = self.refresh.notified(), if job.is_none() => {
                     self.st().last_sync = None;
                 }
+                () = self.replan.notified() => {}
                 changed = locked.changed(), if watching => {
                     let v = if changed.is_err() {
                         // The watcher ended; fall back to the fixed interval.
@@ -1692,6 +1844,7 @@ impl Engine {
                     } else {
                         *locked.borrow_and_update()
                     };
+                    self.st().nudges_from = None;
                     self.set_locked(v);
                 }
             }
