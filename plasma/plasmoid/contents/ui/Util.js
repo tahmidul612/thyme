@@ -221,7 +221,7 @@ function contrast(a, b) {
 // Text colour for a filled block: Hearth's inks when they reach AA, else the
 // better of black and white (one of which always does).
 function inkOn(fill) {
-    for (const ink of ["#1d120c", "#faf5ea"])
+    for (const ink of ["#180919", "#faf5ea"])
         if (contrast(ink, fill) >= 4.5)
             return ink
     return contrast("#000000", fill) >= contrast("#ffffff", fill) ? "#000000" : "#ffffff"

@@ -49,7 +49,7 @@ Item {
         id: face
         anchors.fill: parent
         radius: 14
-        color: card.tokens ? card.tokens.surface : "#2a1b13"
+        color: card.tokens ? card.tokens.surface : "#2a152b"
         border.width: 1.5
         border.color: card.tokens ? card.tokens.ink : "black"
     }

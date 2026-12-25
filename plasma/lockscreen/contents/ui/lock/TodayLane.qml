@@ -215,7 +215,7 @@ Item {
             readonly property var it: modelData.item
             readonly property bool suggested: it.kind === "suggested"
             readonly property bool busy: it.kind === "busy"
-            readonly property string fill: Theme.safeColor(it.color, "#e3966a")
+            readonly property string fill: Theme.safeColor(it.color, "#ea9764")
             readonly property real fullW: lane.width - lane.blockX
             x: lane.blockX + modelData.col * (fullW + 4) / modelData.cols
             y: lane.yAt(modelData.start) + 1
