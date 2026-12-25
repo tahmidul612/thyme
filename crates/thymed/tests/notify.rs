@@ -83,6 +83,8 @@ struct Shared {
     calls: Vec<Call>,
     next: u32,
     inhibited: bool,
+    /// Hold back the answer to `Inhibit` until notified.
+    stall: Option<Arc<tokio::sync::Notify>>,
 }
 
 struct Fake {
@@ -147,7 +149,16 @@ impl Fake {
         self.shared.lock().unwrap().calls.push(Call::Close(id));
     }
 
-    fn inhibit(&self, app: String, reason: String, _hints: HashMap<String, OwnedVariant>) -> u32 {
+    async fn inhibit(
+        &self,
+        app: String,
+        reason: String,
+        _hints: HashMap<String, OwnedVariant>,
+    ) -> u32 {
+        let stall = self.shared.lock().unwrap().stall.clone();
+        if let Some(s) = stall {
+            s.notified().await;
+        }
         assert_eq!((app.as_str(), reason.as_str()), ("Thyme", "In a meeting"));
         let mut s = self.shared.lock().unwrap();
         s.next += 1;
@@ -436,6 +447,29 @@ async fn one_inhibition_per_run_of_meetings() {
     assert_eq!(
         server.wait_calls(2).await,
         [Call::Inhibit(1), Call::UnInhibit(1)]
+    );
+}
+
+/// Giving up on the answer would lose the cookie, and with it the only way
+/// to end Do Not Disturb.
+#[tokio::test(flavor = "current_thread")]
+async fn an_inhibition_granted_late_is_still_released() {
+    let bus = PrivateBus::start();
+    let server = Server::start(&bus, PLASMA).await;
+    let stall = Arc::new(tokio::sync::Notify::new());
+    server.shared.lock().unwrap().stall = Some(stall.clone());
+    let s = Sender::start(&bus).await;
+    s.dnd(Some("a"));
+    s.dnd(Some("b"));
+    s.ops(vec![Op::Show(nudge("one"))]);
+    // Notifications don't wait for it.
+    server.wait_calls(1).await;
+    s.ops(vec![Op::Close(Slot::Drift)]);
+    server.wait_calls(2).await;
+    stall.notify_one();
+    assert_eq!(
+        server.wait_calls(4).await[2..],
+        [Call::Inhibit(2), Call::UnInhibit(2)]
     );
 }
 

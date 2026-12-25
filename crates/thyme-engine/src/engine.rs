@@ -1429,14 +1429,24 @@ impl Engine {
         }
         let done = match &action {
             NudgeAction::Join { event_id, .. } => self.join(event_id),
-            NudgeAction::Done { task_id, .. } => self.complete(task_id).await,
-            NudgeAction::Snooze { task_id, .. } => {
-                self.snooze(task_id, SnoozePreset::LaterToday).await
+            // Checked again there: a running sync may move the task on.
+            NudgeAction::Done { task_id, due } => {
+                self.complete_if_due(task_id, Some(&Due::At(*due))).await
+            }
+            NudgeAction::Snooze { task_id, due } => {
+                let due = Due::At(*due);
+                self.snooze_if_due(task_id, SnoozePreset::LaterToday, Some(&due))
+                    .await
             }
         };
         if !done {
             let mut n = self.nudges();
-            let op: Option<Op> = self.with_nudge_input(|inp| n.nudger.problem(inp, &action));
+            let op: Option<Op> = self.with_nudge_input(|inp| {
+                // Nothing to report when the item was done or moved meanwhile.
+                still_applies(&inp.view, &action)
+                    .then(|| n.nudger.problem(inp, &action))
+                    .flatten()
+            });
             if let (Some(op), Some(out)) = (op, &n.out) {
                 let _ = out.send(Batch {
                     ops: vec![op],
