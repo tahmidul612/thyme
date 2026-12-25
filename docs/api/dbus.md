@@ -214,7 +214,7 @@ Each has a D-Bus error name `io.github.tahmidul612.Thyme.Error.<name>` and one l
 | Name | When |
 | --- | --- |
 | `Conflict` | The file is not the one `revision` names: it was changed in an editor or by `thyme account`. Call `Get()` and let the user decide again |
-| `InvalidValue` | A change is not allowed. The text starts with the key: `lock.night_end: expected HH:MM, got "25:00"`, `accounts.ics-family.name: …` |
+| `InvalidValue` | A change is not allowed. The text starts with the key: `lock.night_end: expected HH:MM`, `accounts.ics-family.name: …`. It never repeats what was sent, not even an unknown key, because a secret may have been pasted into the wrong field |
 | `ConfigInvalid` | The file has a mistake (`problem`) |
 | `NotSaved` | The file could not be read or written, or there is none to write to (`--demo`) |
 | `Unavailable` | `Calendars` only: not a connected CalDAV account, or the server didn't answer |

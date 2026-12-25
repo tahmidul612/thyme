@@ -199,7 +199,7 @@ fn errors_name_the_key() {
     let s = |key: &str, v: Json| refused(CONFIG, &json!({"settings": {key: v}}));
     assert_eq!(
         s("lock.night_end", json!("25:00")),
-        "lock.night_end: expected HH:MM, got \"25:00\""
+        "lock.night_end: expected HH:MM"
     );
     assert_eq!(
         s("lock.night_end", Json::Null),
@@ -217,14 +217,17 @@ fn errors_name_the_key() {
     assert!(a(json!({"calendar_color": "red"})).contains("#87b188"));
     assert!(a(json!({"disabled": null})).contains("true or false"));
     let gone = refused(CONFIG, &json!({"accounts": {"nope": {"name": "x"}}}));
-    assert_eq!(gone, "accounts.nope: no such account");
+    assert_eq!(gone, "accounts: there is no account with this id");
 }
 
 #[test]
 fn private_and_dangerous_keys_are_out_of_reach() {
     for key in ["open_with", "url", "username", "email", "id", "kind"] {
         let e = refused(CONFIG, &json!({"accounts": {"cloud": {key: "x"}}}));
-        assert!(e.ends_with("can only be changed in the config file"), "{e}");
+        assert!(
+            e.ends_with("can only be changed in the config file") && !e.contains(key),
+            "{e}"
+        );
     }
     for key in [
         "general.timezone",
@@ -234,7 +237,7 @@ fn private_and_dangerous_keys_are_out_of_reach() {
         "lock.",
     ] {
         let e = refused(CONFIG, &json!({"settings": {key: "x"}}));
-        assert!(e.ends_with("not a setting of this page"), "{e}");
+        assert!(e.ends_with("not on this page"), "{e}");
     }
     // An address pasted as a name neither lands in the file nor comes back.
     let address = "https://calendar.example.com/private-abc/basic.ics";
@@ -300,5 +303,50 @@ proptest::proptest! {
         for c in ["# My settings", "# Nobody needs", "# I sleep badly.", "# for now", "# only this"] {
             proptest::prop_assert_eq!(new.contains(c), text.contains(c), "{}", new);
         }
+    }
+}
+
+#[test]
+fn no_error_repeats_what_was_sent() {
+    let secret = "s3cr3t";
+    let mut asked = vec![
+        json!(secret),
+        json!({secret: {}}),
+        json!({"settings": secret}),
+        json!({"settings": {secret: 1}}),
+        json!({"settings": {"ranking.work_hours": {secret: 1}}}),
+        json!({"accounts": {secret: {}}}),
+        json!({"accounts": {"cloud": secret}}),
+        json!({"accounts": {"cloud": {secret: 1}}}),
+        json!({"accounts": {"cloud": {"calendars": {secret: secret}}}}),
+        json!({"accounts": {"cloud": {"calendars": {secret: {secret: 1}}}}}),
+        json!({"accounts": {"cloud": {"calendars": {secret: {"disabled": secret}}}}}),
+    ];
+    for (section, key, kind) in SETTINGS {
+        let v = match kind {
+            // Any text is a name; one with an address in it is refused.
+            Kind::Names => json!([format!("https://{secret}")]),
+            _ => json!(secret),
+        };
+        asked.push(json!({"settings": {format!("{section}.{key}"): v}}));
+    }
+    let hours = json!({"enabled": true, "days": ["mon"], "start": "09:00", "end": "17:00",
+        "projects": [], "labels": []});
+    for key in ["enabled", "days", "start", "end", "projects"] {
+        let mut hours = hours.clone();
+        hours[key] = if key == "days" {
+            json!([secret])
+        } else {
+            json!(secret)
+        };
+        asked.push(json!({"settings": {"ranking.work_hours": hours}}));
+    }
+    for key in ["calendar_color", "lock_hidden", "disabled"] {
+        asked.push(json!({"accounts": {"cloud": {key: secret}}}));
+    }
+    asked.push(json!({"accounts": {"cloud": {"name": format!("https://{secret}")}}}));
+    for changes in asked {
+        let e = refused(CONFIG, &changes);
+        assert!(!e.contains(secret), "{changes}: {e}");
     }
 }

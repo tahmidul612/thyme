@@ -3,7 +3,8 @@
 //! The file belongs to the user. An edit changes only the keys it names and
 //! keeps comments, order and formatting; it is refused as a whole when one
 //! value is wrong or when the file is not the one the page was showing.
-//! Errors name keys, never the values of other keys.
+//! Errors name keys that the daemon knows and never repeat what the caller
+//! sent: a secret may have been pasted into the wrong field.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -336,11 +337,7 @@ fn time(key: &str, v: &Json) -> Result<ClockTime> {
     let Some(s) = v.as_str() else {
         return invalid(key, "expected HH:MM");
     };
-    s.parse().or_else(|_| {
-        // Only what could have been meant as a time.
-        let got: String = s.chars().filter(|c| !c.is_control()).take(8).collect();
-        invalid(key, format!("expected HH:MM, got {got:?}"))
-    })
+    s.parse().or_else(|_| invalid(key, "expected HH:MM"))
 }
 
 fn name(key: &str, v: &Json) -> Result<String> {
@@ -401,8 +398,7 @@ fn setting(doc: &mut DocumentMut, full: &str, v: &Json) -> Result<()> {
         .iter()
         .find(|(s, k, _)| full.split_once('.') == Some((s, k)))
     else {
-        let shown: String = full.chars().filter(|c| !c.is_control()).take(60).collect();
-        return invalid(&shown, "not a setting of this page");
+        return invalid("settings", "it has a key that is not on this page");
     };
     if let Kind::WorkHours = kind {
         return set_work_hours(doc, full, v);
@@ -611,8 +607,7 @@ fn set_work_hours(doc: &mut DocumentMut, key: &str, v: &Json) -> Result<()> {
 /// Change one account. Returns its new name if that changes.
 fn account(doc: &mut DocumentMut, before: &Config, id: &str, v: &Json) -> Result<Option<String>> {
     let Some(known) = before.account(id) else {
-        let shown: String = id.chars().filter(|c| !c.is_control()).take(60).collect();
-        return invalid(&format!("accounts.{shown}"), "no such account");
+        return invalid("accounts", "there is no account with this id");
     };
     let mut renamed = None;
     for (key, v) in object(&format!("accounts.{id}"), v)? {
@@ -631,10 +626,9 @@ fn account(doc: &mut DocumentMut, before: &Config, id: &str, v: &Json) -> Result
                 continue;
             }
             _ => {
-                let shown: String = key.chars().filter(|c| !c.is_control()).take(60).collect();
                 return invalid(
-                    &format!("accounts.{id}.{shown}"),
-                    "can only be changed in the config file",
+                    &format!("accounts.{id}"),
+                    "it has a key that can only be changed in the config file",
                 );
             }
         };
@@ -700,13 +694,13 @@ fn calendars(doc: &mut DocumentMut, known: &AccountConfig, full: &str, v: &Json)
         if find(t.get_mut("calendars"), "id", |x| x == id).is_none() {
             push(t, "calendars", vec![("id", id.as_str().into())]);
         }
-        for (key, v) in object(&format!("{full}.{id}"), v)? {
-            let full = format!("{full}.{id}.{key}");
+        for (key, v) in object(full, v)? {
+            // The daemon may not know this calendar, so its id isn't repeated.
             let new: Option<Value> = match key.as_str() {
                 "calendar_color" | "lock_hidden" if v.is_null() => None,
-                "calendar_color" => Some(color(&full, v)?.into()),
-                "lock_hidden" | "disabled" => Some(boolean(&full, v)?.into()),
-                _ => return invalid(full.trim_end_matches(key), "unknown calendar setting"),
+                "calendar_color" => Some(color(&format!("{full}.{key}"), v)?.into()),
+                "lock_hidden" | "disabled" => Some(boolean(&format!("{full}.{key}"), v)?.into()),
+                _ => return invalid(full, "it has an unknown key"),
             };
             let t = account_table(doc, &known.id)?;
             if let Some(t) = find(t.get_mut("calendars"), "id", |x| x == id) {
