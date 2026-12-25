@@ -637,4 +637,22 @@ TestCase {
         mouseClick(findChild(row, "snooze-tomorrow"))
         verify(findChild(old, "notice").text.indexOf("Repeating") >= 0, "and the refusal is explained")
     }
+
+    function test_weekly_review_card() {
+        const review = { done: 23, missed: 6, triage: 4, unscheduled: 31, note: "Next week looks heavy on Tuesday." }
+        for (const s of [1, 1.5]) {
+            const t = tokensFor("walnut")
+            t.s = s
+            const v = make(deskC, { tokens: t, day: clone(dayFixture), ahead: clone(aheadFixture), now: lunchSoon, review: review })
+            v.width = v.implicitWidth
+            const c = findChild(v, "weeklyReview")
+            verify(c.visible)
+            const shown = textsOf(c)
+            for (const text of ["23", "6", "4", "31", "done", "missed", "to triage", "unscheduled", review.note])
+                verify(shown.some(x => String(x) === text), text)
+        }
+        const other = make(deskC, { tokens: tokensFor("walnut"), day: clone(dayFixture), ahead: clone(aheadFixture), now: lunchSoon })
+        verify(!findChild(other, "weeklyReview").visible)
+        verify(textsOf(other).indexOf("AHEAD") >= 0)
+    }
 }
