@@ -18,6 +18,7 @@ use thyme_model::ids::PAYLOAD_VERSION;
 use thyme_model::views::RoutineState;
 use thyme_model::views::{AccountStatus, LearningStatus, LockState, Status, SyncInfo, SyncState};
 use thyme_model::{ClockTime, Due, Event, Task};
+use thyme_providers::caldav::CaldavProvider;
 use thyme_providers::demo::{DEMO_ACCOUNT, DemoProvider};
 use thyme_providers::ics::IcsProvider;
 use thyme_providers::todoist::TodoistProvider;
@@ -26,10 +27,13 @@ use thyme_rank::LearnedModel;
 use thyme_routine::DoneOccurrence;
 use tokio::sync::{Notify, mpsc, watch};
 
-use crate::dedupe::{dedupe, detect_mirrors};
+use crate::dedupe::{Source, dedupe, detect_mirrors};
 use crate::learning::Learning;
 use crate::lockctl::{LockControl, Switch, next_occurrence};
-use crate::nudges::{Batch, Feedback, NudgeAction, NudgeInput, Nudger, Op, on_lock, still_applies};
+use crate::nudges::{
+    Batch, Feedback, NudgeAction, NudgeInput, Nudger, Op, event_on_lock, still_applies,
+    task_on_lock,
+};
 use crate::review::{Coverage, is_movable, moved_to_today};
 use crate::sanitize::{sanitize, to_bounded_json};
 use crate::store::{HealthRow, LogEntry, Store, StoreError};
@@ -219,7 +223,7 @@ struct State {
     fingerprint: u64,
     store: Store,
     locked: Option<bool>,
-    mirrors: HashSet<String>,
+    mirrors: HashSet<Source>,
     // Tasks our own actions removed, kept until the account syncs again so
     // lock-screen exclusions still apply to their done records.
     closed: Vec<Task>,
@@ -345,13 +349,16 @@ impl State {
     }
 
     fn visible_events(&self) -> Vec<Event> {
-        let mut skip: HashSet<String> = self.mirrors.clone();
-        for a in &self.cfg.accounts {
-            if a.mirror_of_todoist || a.disabled {
-                skip.insert(a.id.clone());
-            }
-        }
-        dedupe(self.events.clone(), &skip, &self.account_order())
+        let off = |id: &str| {
+            let account = self.cfg.account(id);
+            account.is_some_and(|a| a.mirror_of_todoist || a.disabled)
+        };
+        let events = self.events.iter().filter(|e| !off(&e.account));
+        dedupe(
+            events.cloned().collect(),
+            &self.mirrors,
+            &self.account_order(),
+        )
     }
 
     fn done(&self) -> Vec<DoneOccurrence> {
@@ -501,15 +508,11 @@ impl State {
             .chain(&self.closed)
             .find(|t| t.id == task_id)
         {
-            return self.lock_visible(&t.account, t.project.as_deref());
+            return task_on_lock(&self.cfg, t);
         }
         let account = task_id.rsplit_once(':').map_or("", |(a, _)| a);
         self.cfg.lock.hidden_projects.is_empty()
             && (demo || self.cfg.account(account).is_some_and(|a| !a.lock_hidden))
-    }
-
-    fn lock_visible(&self, task_or_event_account: &str, project: Option<&str>) -> bool {
-        on_lock(&self.cfg, task_or_event_account, project)
     }
 
     fn persist_lock(&self) {
@@ -1022,6 +1025,14 @@ impl Engine {
                     p
                 })
             }
+            AccountKind::Caldav => {
+                let p = CaldavProvider::new(a.clone(), secret);
+                AnyProvider::Caldav(Box::new(if self.opts.allow_http {
+                    p.allow_http()
+                } else {
+                    p
+                }))
+            }
         })
     }
 
@@ -1100,12 +1111,12 @@ impl Engine {
         let events: Vec<Event> = st
             .visible_events()
             .into_iter()
-            .filter(|e| st.lock_visible(&e.account, None))
+            .filter(|e| event_on_lock(&st.cfg, e))
             .collect();
         let tasks: Vec<Task> = st
             .tasks
             .iter()
-            .filter(|t| st.lock_visible(&t.account, t.project.as_deref()))
+            .filter(|t| task_on_lock(&st.cfg, t))
             .cloned()
             .collect();
         let done: Vec<DoneOccurrence> = st
@@ -1959,6 +1970,9 @@ fn demo_account() -> AccountConfig {
         lock_hidden: false,
         mirror_of_todoist: false,
         disabled: false,
+        url: None,
+        username: None,
+        calendars: Vec::new(),
     }
 }
 

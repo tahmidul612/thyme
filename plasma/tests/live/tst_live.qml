@@ -31,6 +31,13 @@ TestCase {
     property bool mock: false
 
     Component { id: clientC; AgendaClient {} }
+    Component {
+        id: moverC
+        OverdueMover {
+            property string said: ""
+            onFinished: (text, complete) => said = text
+        }
+    }
     Component { id: lockC; Lock.Agenda { width: 1440; height: 810 } }
     Component {
         id: popupC
@@ -198,6 +205,52 @@ TestCase {
             const row = findChild(p, "taskRow-" + id)
             return row !== null && row.opacity === 1 && !row.done
         }, 3000, "the row is back")
+    }
+
+    function test_move_overdue_data() {
+        return [
+            { tag: "none", says: "Moved 5 tasks to today.", left: 0 },
+            { tag: "partial", says: "Moved 3 of 5 tasks", left: 2 },
+            { tag: "refuse", says: "No tasks were moved", left: 5 },
+            { tag: "error", says: "stopped answering", left: 5 }
+        ]
+    }
+    function test_move_overdue(data) {
+        if (!mock)
+            skip("needs the mock")
+        mockCall("Restart", [100]) // a fresh day
+        wait(400)
+        const c = ready()
+        if (c.day.overdue_movable === 0)
+            skip("a daemon without MoveOverdue")
+        compare(c.day.overdue_movable, 5)
+        const m = createTemporaryObject(moverC, tc, { actions: c })
+        m.movable = Qt.binding(() => c.day.overdue_movable)
+        mockCall("Fault", [data.tag])
+        m.press()
+        wait(m.minConfirmMs + 50)
+        m.press()
+        tryVerify(() => m.said !== "", 5000)
+        verify(m.said.indexOf(data.says) >= 0, m.said)
+        mockCall("Fault", ["none"])
+        c.refresh()
+        tryVerify(() => c.day.overdue_movable === data.left, 5000)
+    }
+
+    // The real daemon moves what it said it would.
+    function test_move_overdue_for_real() {
+        if (mock)
+            skip("for the real daemon")
+        const c = ready()
+        const wanted = c.day.overdue_movable
+        verify(wanted > 0, "the demo data has overdue tasks")
+        const m = createTemporaryObject(moverC, tc, { actions: c, movable: wanted })
+        m.press()
+        wait(m.minConfirmMs + 50)
+        m.press()
+        tryVerify(() => m.said !== "", 5000)
+        verify(m.said.indexOf("Moved " + wanted + " task") === 0, m.said)
+        tryVerify(() => c.day.overdue_movable === 0, 5000)
     }
 
     function test_complete_round_trip() {

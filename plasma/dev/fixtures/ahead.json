@@ -21,5 +21,6 @@
     {"date": "2026-11-28", "dow": "Sat", "day": 28, "load_pct": 60, "done": 0, "missed": 0, "is_today": false},
     {"date": "2026-11-29", "dow": "Sun", "day": 29, "load_pct": 30, "done": 0, "missed": 0, "is_today": false}
   ],
-  "someday_pick": {"task_id": "t9", "title": "Build a shelf"}
+  "someday_pick": {"task_id": "t9", "title": "Build a shelf"},
+  "review": null
 }

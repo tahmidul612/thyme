@@ -4,15 +4,17 @@ import QtQuick
 
 import "Icons.js" as Icons
 
-// One line saying that an action failed. It leaves after 12 s or on Dismiss;
+// One line saying that an action failed, or that a big one is done. It leaves after 12 s or on Dismiss;
 // the timer waits while the pointer or the keyboard focus is on it.
 Rectangle {
     id: notice
 
     property var tokens
     property string text: ""
+    property bool good: false
 
-    function show(message) {
+    function show(message, ok) {
+        good = ok === true
         text = message
         leave.restart()
     }
@@ -21,9 +23,9 @@ Rectangle {
     visible: text !== ""
     implicitHeight: visible ? Math.max(label.implicitHeight, dismiss.implicitHeight) + 14 : 0
     radius: 10
-    color: tokens.warnSoft
+    color: good ? tokens.chip : tokens.warnSoft
     border.width: 1
-    border.color: tokens.warn
+    border.color: good ? tokens.ok : tokens.warn
     Accessible.role: Accessible.AlertMessage
     Accessible.name: text
 
@@ -31,10 +33,10 @@ Rectangle {
         id: icon
         x: 12
         anchors.verticalCenter: parent.verticalCenter
-        path: Icons.alert
+        path: notice.good ? Icons.check : Icons.alert
         size: 18 * notice.tokens.s
         strokeWidth: 2.2
-        color: notice.tokens.warn
+        color: notice.good ? notice.tokens.ok : notice.tokens.warn
     }
     PText {
         id: label

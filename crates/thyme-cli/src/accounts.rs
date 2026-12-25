@@ -2,15 +2,19 @@
 //! file; secrets (tokens, ICS URLs) go only to the Secret Service and are
 //! never echoed or written to disk.
 
+use std::fmt::Write as _;
 use std::io::{BufRead, IsTerminal};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use thyme_auth::{KeyringStore, Secret, SecretError, SecretKey, SecretStore, atomic_write};
-use thyme_model::config::Config;
+use thyme_model::config::{AccountConfig, AccountKind, Config};
 use thyme_model::ids::{CONFIG_FILE, XDG_DIR};
+use thyme_providers::caldav::{CaldavProvider, Calendar, check_server_url};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
+
+use crate::render::printable_text;
 
 #[derive(Debug, Subcommand)]
 pub enum AccountCmd {
@@ -21,6 +25,11 @@ pub enum AccountCmd {
     },
     /// List accounts.
     List,
+    /// List the calendars of a CalDAV account, with the ids for the config.
+    Calendars {
+        /// Account id.
+        id: String,
+    },
     /// Remove an account and its secret.
     Remove {
         /// Account id.
@@ -59,6 +68,48 @@ pub enum AddKind {
         #[arg(long)]
         mirror_of_todoist: bool,
     },
+    /// Every calendar of a CalDAV server, read-only (Nextcloud, Fastmail, iCloud).
+    ///
+    /// Use an app password, not your login password.
+    Caldav {
+        /// Display name.
+        name: String,
+        /// Server address, e.g. <https://cloud.example.com/remote.php/dav/>,
+        /// <https://caldav.fastmail.com/> or <https://caldav.icloud.com/>.
+        #[arg(long)]
+        url: String,
+        /// User name on the server; for Fastmail and iCloud the email address.
+        #[arg(long)]
+        username: String,
+        /// Account id (default: caldav-<name>).
+        #[arg(long)]
+        id: Option<String>,
+        /// Never show any calendar of this account on the lock screen.
+        #[arg(long)]
+        lock_hidden: bool,
+        /// Your email in invitations, to hide the ones you declined
+        /// (default: the user name).
+        #[arg(long)]
+        email: Option<String>,
+    },
+}
+
+/// The calendar id, name and lock-screen state, one line each.
+fn calendar_lines(account: &AccountConfig, calendars: &[Calendar]) -> String {
+    let mut out = String::new();
+    for c in calendars {
+        let mut notes = vec![if c.calendar.own { "own" } else { "shared" }];
+        if account.hides_on_lock(Some(&c.calendar)) {
+            notes.push("not on the lock screen");
+        }
+        if account.calendar(&c.calendar.id).is_some_and(|s| s.disabled) {
+            notes.push("disabled");
+        }
+        // Both come from the server and go to a terminal.
+        let (id, name) = (printable_text(&c.calendar.id), printable_text(&c.name));
+        let _ = writeln!(out, "{id}  {name} [{}]", notes.join(", "));
+    }
+    out
 }
 
 fn config_path() -> Result<PathBuf> {
@@ -219,8 +270,37 @@ pub async fn run(cmd: AccountCmd) -> Result<()> {
                     }
                     (id, "Calendar ICS address (not shown): ")
                 }
+                AddKind::Caldav {
+                    name,
+                    url,
+                    username,
+                    id,
+                    lock_hidden,
+                    email,
+                } => {
+                    if let Err(e) = check_server_url(&url) {
+                        bail!("{e}");
+                    }
+                    if username.trim().is_empty() || username.contains(':') {
+                        bail!("--username must not be empty or contain a colon");
+                    }
+                    let id = id.unwrap_or_else(|| format!("caldav-{}", slug(&name)));
+                    t["id"] = value(id.as_str());
+                    t["kind"] = value("caldav");
+                    t["name"] = value(name.as_str());
+                    t["url"] = value(url.trim());
+                    t["username"] = value(username.trim());
+                    if lock_hidden {
+                        t["lock_hidden"] = value(true);
+                    }
+                    if let Some(e) = email {
+                        t["email"] = value(e);
+                    }
+                    (id, "App password (not shown): ")
+                }
             };
-            let is_ics = t.get("kind").and_then(Item::as_str) == Some("ics");
+            let kind = t.get("kind").and_then(Item::as_str).map(str::to_owned);
+            let is_ics = kind.as_deref() == Some("ics");
             // Everything that can fail on the config fails before a secret
             // is asked for or stored.
             add_to_doc(&mut doc, t)?;
@@ -241,6 +321,29 @@ pub async fn run(cmd: AccountCmd) -> Result<()> {
                 "Added {id}. The secret is in your keyring; the config is {}.",
                 path.display()
             );
+            if kind.as_deref() == Some("caldav") {
+                println!(
+                    "Shared calendars stay off the lock screen. See them with `thyme account calendars {id}`."
+                );
+            }
+        }
+        AccountCmd::Calendars { id } => {
+            let cfg = Config::from_toml(&std::fs::read_to_string(&path).unwrap_or_default())?;
+            let account = cfg
+                .account(&id)
+                .with_context(|| format!("no account {id}"))?;
+            if account.kind != AccountKind::Caldav {
+                bail!("{id} is not a CalDAV account");
+            }
+            let secret = KeyringStore::connect()
+                .await?
+                .get(&SecretKey::new(&id))
+                .await?
+                .with_context(|| format!("no password stored for {id}"))?;
+            let calendars = CaldavProvider::new(account.clone(), secret)
+                .calendars()
+                .await?;
+            print!("{}", calendar_lines(account, &calendars));
         }
         AccountCmd::List => {
             let text = std::fs::read_to_string(&path).unwrap_or_default();
@@ -319,6 +422,7 @@ pub async fn run(cmd: AccountCmd) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use thyme_model::CalendarRef;
 
     #[test]
     fn add_and_remove_preserve_comments_and_validate() {
@@ -334,6 +438,38 @@ mod tests {
         assert_eq!(Config::from_toml(&text).unwrap().accounts.len(), 1);
         assert!(remove_from_doc(&mut doc, "ics-family").unwrap());
         assert_eq!(Config::from_toml(&doc.to_string()).unwrap().accounts, []);
+    }
+
+    #[test]
+    fn calendar_list_shows_ids_and_lock_state_safely() {
+        let account = Config::from_toml(
+            "[[accounts]]\nid = \"c\"\nkind = \"caldav\"\nname = \"C\"\n[[accounts.calendars]]\nid = \"old\"\ndisabled = true\n",
+        )
+        .unwrap()
+        .accounts
+        .remove(0);
+        let calendar = |id: &str, own, name: &str| Calendar {
+            calendar: CalendarRef {
+                id: id.to_owned(),
+                own,
+            },
+            name: name.to_owned(),
+            color: None,
+        };
+        let lines = calendar_lines(
+            &account,
+            &[
+                calendar("personal", true, "Personal"),
+                calendar("team", false, "Team\u{1b}[2J\nfake"),
+                calendar("old", true, "Old"),
+            ],
+        );
+        assert_eq!(
+            lines,
+            "personal  Personal [own]\n\
+             team  Team [2J fake [shared, not on the lock screen]\n\
+             old  Old [own, disabled]\n"
+        );
     }
 
     #[test]

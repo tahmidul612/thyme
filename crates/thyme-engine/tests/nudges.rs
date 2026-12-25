@@ -123,6 +123,7 @@ fn event(id: &str, start: &str, end: &str, link: bool) -> Event {
         url: link.then(|| "https://meet.google.com/abc".to_owned()),
         busy_only: false,
         recurring: false,
+        calendar_ref: None,
     }
 }
 
@@ -517,6 +518,28 @@ fn hidden_items_leave_the_screen_when_it_locks() {
     w.at("09:00:00");
     w.locked = Some(true);
     assert!(w.at("09:01:00").ops.is_empty());
+}
+
+/// A calendar someone shares is hidden from the lock screen by default.
+#[test]
+fn a_shared_calendar_is_private_like_on_the_lock_screen() {
+    let cfg = "[nudges]\nheads_up = true\n[[accounts]]\nid = \"cal\"\nkind = \"caldav\"\n\
+        name = \"Cloud\"\nurl = \"https://dav.example.com/\"\nusername = \"someone\"\n";
+    let setup = |own: bool, locked: Option<bool>| {
+        let mut w = World::new(cfg);
+        w.locked = locked;
+        let mut e = event("e", "09:05:00", "09:30:00", false);
+        e.calendar_ref = Some(thyme_model::CalendarRef {
+            id: "c".into(),
+            own,
+        });
+        w.events.push(e);
+        w
+    };
+    assert!(shown(&setup(false, Some(false)).at("09:00:00"))[0].private);
+    assert!(!shown(&setup(true, Some(false)).at("09:00:00"))[0].private);
+    assert!(setup(false, None).at("09:00:00").ops.is_empty());
+    assert_eq!(shown(&setup(true, None).at("09:00:00")).len(), 1);
 }
 
 #[test]

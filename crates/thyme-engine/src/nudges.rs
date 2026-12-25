@@ -243,15 +243,21 @@ struct Live {
     day: Date,
 }
 
-/// Whether an item may show on the lock screen.
-pub fn on_lock(cfg: &Config, account: &str, project: Option<&str>) -> bool {
-    !cfg.account(account).is_some_and(|a| a.lock_hidden)
-        && !project.is_some_and(|p| {
+/// Whether a task may show on the lock screen.
+pub(crate) fn task_on_lock(cfg: &Config, t: &Task) -> bool {
+    !cfg.account(&t.account).is_some_and(|a| a.lock_hidden)
+        && !t.project.as_ref().is_some_and(|p| {
             cfg.lock
                 .hidden_projects
                 .iter()
                 .any(|h| h.to_lowercase() == p.to_lowercase())
         })
+}
+
+/// Whether an event may show on the lock screen.
+pub(crate) fn event_on_lock(cfg: &Config, e: &Event) -> bool {
+    cfg.account(&e.account)
+        .is_none_or(|a| !a.hides_on_lock(e.calendar_ref.as_ref()))
 }
 
 /// Whether the item behind a button is still the one it was offered for.
@@ -337,13 +343,17 @@ impl<'a> Ctx<'a> {
         if t.is_empty() { kind.to_owned() } else { t }
     }
 
-    /// Whether naming this item reveals something the lock screen hides.
-    fn private(&self, account: &str, project: Option<&str>) -> bool {
-        !self.redact && (!self.v.cfg.lock.titles || !on_lock(self.v.cfg, account, project))
+    /// Whether naming an item reveals something the lock screen hides.
+    fn private(&self, on_lock: bool) -> bool {
+        !self.redact && (!self.v.cfg.lock.titles || !on_lock)
+    }
+
+    fn private_event(&self, e: &Event) -> bool {
+        self.private(event_on_lock(self.v.cfg, e))
     }
 
     fn private_task(&self, t: &Task) -> bool {
-        self.private(&t.account, t.project.as_deref())
+        self.private(task_on_lock(self.v.cfg, t))
     }
 
     fn grace(&self) -> SignedDuration {
@@ -415,7 +425,7 @@ impl<'a> Ctx<'a> {
             summary: self.title(&e.title, "Event"),
             lines: vec![when],
             actions: actions.into_iter().collect(),
-            private: self.private(&e.account, None),
+            private: self.private_event(e),
         }
     }
 
@@ -523,7 +533,7 @@ impl<'a> Ctx<'a> {
             let line = match item {
                 BriefItem::First { event_id, start } => {
                     find_event(&self.v, event_id, *start).map(|e| {
-                        private |= self.private(&e.account, None);
+                        private |= self.private_event(e);
                         let title = self.title(&e.title, "Event");
                         format!("First up: {title} at {}", self.hhmm(*start))
                     })
@@ -585,7 +595,7 @@ impl<'a> Ctx<'a> {
                 .events
                 .iter()
                 .find(|e| e.id == o.id)
-                .is_none_or(|e| self.private(&e.account, None)),
+                .is_none_or(|e| self.private_event(e)),
         }
     }
 
@@ -629,7 +639,7 @@ impl<'a> Ctx<'a> {
             .filter(|(_, s, _)| Some(self.date(*s)) == tomorrow)
             .min_by_key(|(e, s, _)| (*s, e.id.as_str()));
         if let Some((e, start, _)) = first {
-            private |= self.private(&e.account, None);
+            private |= self.private_event(e);
             let title = self.title(&e.title, "Event");
             lines.push(format!("Tomorrow: {title} at {}", self.hhmm(start)));
         }
@@ -710,7 +720,7 @@ fn lock_filtered(v: &ViewInput<'_>) -> Filtered {
     let tasks: Vec<Task> = v
         .tasks
         .iter()
-        .filter(|t| on_lock(cfg, &t.account, t.project.as_deref()))
+        .filter(|t| task_on_lock(cfg, t))
         .cloned()
         .collect();
     let done = v
@@ -718,7 +728,7 @@ fn lock_filtered(v: &ViewInput<'_>) -> Filtered {
         .iter()
         // A done record doesn't say which project it was in.
         .filter(|d| match v.tasks.iter().find(|t| t.id == d.task_id) {
-            Some(t) => on_lock(cfg, &t.account, t.project.as_deref()),
+            Some(t) => task_on_lock(cfg, t),
             None => {
                 cfg.lock.hidden_projects.is_empty() && !cfg.accounts.iter().any(|a| a.lock_hidden)
             }
@@ -728,7 +738,7 @@ fn lock_filtered(v: &ViewInput<'_>) -> Filtered {
     let events = v
         .events
         .iter()
-        .filter(|e| on_lock(cfg, &e.account, None))
+        .filter(|e| event_on_lock(cfg, e))
         .cloned()
         .collect();
     Filtered {
@@ -828,7 +838,8 @@ impl Nudger {
             NudgeAction::Join { event_id, start } => (
                 "The meeting link did not open",
                 "Open it from your calendar.",
-                find_event(&ctx.v, event_id, *start).map(|e| (&e.title, e.account.as_str(), None)),
+                find_event(&ctx.v, event_id, *start)
+                    .map(|e| (&e.title, event_on_lock(ctx.v.cfg, e))),
             ),
             NudgeAction::Done { task_id, due } | NudgeAction::Snooze { task_id, due } => (
                 if matches!(action, NudgeAction::Done { .. }) {
@@ -837,8 +848,7 @@ impl Nudger {
                     "Not snoozed"
                 },
                 "The change could not be saved. Try again from the panel.",
-                find_task(&ctx.v, task_id, *due)
-                    .map(|t| (&t.title, t.account.as_str(), t.project.as_deref())),
+                find_task(&ctx.v, task_id, *due).map(|t| (&t.title, task_on_lock(ctx.v.cfg, t))),
             ),
         };
         if inp.locked == Some(true) {
@@ -846,10 +856,10 @@ impl Nudger {
         }
         let mut lines = Vec::new();
         let mut private = false;
-        if let Some((title, account, project)) = item
-            && (!ctx.redact || on_lock(ctx.v.cfg, account, project))
+        if let Some((title, on_lock)) = item
+            && (!ctx.redact || on_lock)
         {
-            private = ctx.private(account, project);
+            private = ctx.private(on_lock);
             lines.push(ctx.title(title, "Untitled"));
         }
         lines.push(line.to_owned());

@@ -18,7 +18,6 @@ Window {
     readonly property var ahead: F.load(fix + "ahead.json")
     readonly property date now: new Date(2026, 10, 27, 13, 42)
     readonly property date during: new Date(2026, 10, 27, 14, 30)
-    readonly property var review: ({ done: 23, missed: 6, triage: 4, unscheduled: 31, note: "Next week looks heavy on Tuesday (travel + team weekly)." })
     property int job: 0
     property var tk: tokens(1)
 
@@ -33,7 +32,7 @@ Window {
         return t
     }
 
-    // [name, component, properties, font scale, box width, box height]
+    // [name, component, properties, font scale, box width, box height, OverdueMover phase]
     readonly property var jobs: [
         ["compact-h-event", hC, { day: day }, 1, 760, 34],
         ["compact-h-task", hC, { day: day, phase: 1 }, 1, 760, 34],
@@ -55,8 +54,13 @@ Window {
         ["popup-large-font", popC, { day: day }, 1.5],
         ["not-running", popC, { running: false }, 1, 780, 420],
         ["desktop", deskC, { day: day, ahead: ahead }, 1],
-        ["desktop-review", deskC, { day: day, ahead: ahead, review: review }, 1],
-        ["desktop-review-large-font", deskC, { day: day, ahead: ahead, review: review }, 1.5],
+        ["desktop-review", deskC, { day: Sc.dayOverdue(day), ahead: Sc.aheadReview(ahead, 7) }, 1],
+        ["desktop-review-incomplete", deskC, { day: Sc.dayOverdue(day), ahead: Sc.aheadReview(ahead, 4) }, 1, 0, 0, "confirm"],
+        ["desktop-review-large-font", deskC, { day: Sc.dayOverdue(day), ahead: Sc.aheadReview(ahead, 4) }, 1.5, 0, 0, "confirm"],
+        ["popup-overdue", popC, { day: Sc.dayOverdue(day) }, 1],
+        ["popup-overdue-confirm", popC, { day: Sc.dayOverdue(day) }, 1, 0, 0, "confirm"],
+        ["popup-overdue-moving", popC, { day: Sc.dayOverdue(day) }, 1, 0, 0, "waiting"],
+        ["popup-overdue-confirm-large-font", popC, { day: Sc.dayOverdue(day) }, 1.5, 0, 0, "confirm"],
         ["desktop-waiting", deskC, { day: null, ahead: null }, 1],
         ["desktop-empty", deskC, { day: Sc.dayEmpty(day), ahead: Sc.aheadEmpty(ahead) }, 1],
         ["desktop-stale", deskC, { day: Sc.daySync(day, "stale", 47), ahead: ahead }, 1],
@@ -89,12 +93,21 @@ Window {
 
     Component.onCompleted: run()
 
+    function moverIn(item) {
+        for (const c of item.children) {
+            const m = c.minConfirmMs !== undefined ? c : moverIn(c)
+            if (m)
+                return m
+        }
+        return null
+    }
+
     function run() {
         if (job >= jobs.length) {
             Qt.quit()
             return
         }
-        const [name, component, props, scale, w, h] = jobs[job]
+        const [name, component, props, scale, w, h, phase] = jobs[job]
         slot.sourceComponent = null
         tk = tokens(scale)
         slot.sourceComponent = component
@@ -102,6 +115,11 @@ Window {
         v.now = win.now
         for (const k in props)
             v[k] = props[k]
+        if (phase) {
+            const m = moverIn(v)
+            m.total = m.movable
+            m.phase = phase
+        }
         const compact = name.indexOf("compact") === 0
         const bare = compact || name.indexOf("popup") === 0 || name === "not-running"
         const margin = bare ? 0 : 30

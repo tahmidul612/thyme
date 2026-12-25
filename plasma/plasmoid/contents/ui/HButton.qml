@@ -40,8 +40,8 @@ T.AbstractButton {
     Accessible.onPressAction: click()
 
     // Space comes with the template; Enter depends on the platform theme.
-    Keys.onReturnPressed: click()
-    Keys.onEnterPressed: click()
+    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click() }
+    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click() }
 
     // Icon-only buttons say what they do on hover and on keyboard focus.
     QQC2.ToolTip.text: tip

@@ -87,9 +87,29 @@ pub struct Event {
     pub busy_only: bool,
     /// Part of a recurring series.
     pub recurring: bool,
+    /// Which calendar of the account, when it has several.
+    #[serde(default)]
+    pub calendar_ref: Option<CalendarRef>,
+}
+
+/// One calendar of an account that has several.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CalendarRef {
+    /// Stable id: the last part of the calendar's address on the server.
+    /// Names are not stable; whoever shares a calendar can change its name.
+    pub id: String,
+    /// Whether the server says it belongs to the user. False when unknown.
+    pub own: bool,
 }
 
 impl Event {
+    /// Names the calendar this event comes from: the account, plus the
+    /// calendar when the account has several.
+    pub fn source(&self) -> (&str, Option<&str>) {
+        let calendar = self.calendar_ref.as_ref().map(|c| c.id.as_str());
+        (&self.account, calendar)
+    }
+
     /// Start instant of a timed event.
     pub fn timed_range(&self) -> Option<(Timestamp, Timestamp)> {
         match self.when {

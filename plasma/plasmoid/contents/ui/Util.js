@@ -308,9 +308,22 @@ function normalizeDay(v) {
         })),
         folded: _count(v.folded),
         overdue: typeof v.overdue === "number" ? _count(v.overdue) : null,
+        overdue_movable: _count(v.overdue_movable),
         drift_alerts: _list(v.drift_alerts, a => ({ title: _str(a.title, ""), late: _str(a.late, "") })),
         month: month ? { busy: Array.isArray(month.busy) ? month.busy.filter(d => typeof d === "string") : [] } : null
     })
+}
+
+function _review(v) {
+    const r = _obj(v)
+    if (!r || typeof r.done !== "number" || typeof r.missed !== "number")
+        return null
+    const days = Math.min(7, _count(r.logged_days))
+    return {
+        range_label: _str(r.range_label, ""), done: _count(r.done), missed: _count(r.missed), triage: _count(r.triage),
+        overdue_movable: _count(r.overdue_movable), unscheduled: _count(r.unscheduled), note: _str(r.note, ""),
+        logged_days: days, incomplete: r.incomplete === true
+    }
 }
 
 function normalizeAhead(v) {
@@ -328,6 +341,7 @@ function normalizeAhead(v) {
             date: _str(w.date, ""), dow: _str(w.dow, ""), day: _num(w.day, 0), load_pct: _num(w.load_pct, 0),
             done: _count(w.done), missed: _count(w.missed), is_today: w.is_today === true
         })),
+        review: _review(v.review),
         someday_pick: pick && _str(pick.title, "") !== "" ? { title: _str(pick.title, "") } : null
     })
 }

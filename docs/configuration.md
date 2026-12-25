@@ -35,4 +35,4 @@ dnd = true
 - with `dnd` on, the briefing, drift alerts and summary wait for the end of the meeting. A heads-up is still sent, but Do Not Disturb keeps it from popping up;
 - a heads-up missed until the event started is dropped, and so is a drift alert more than an hour late.
 
-**Privacy:** `lock_hidden`, `lock.hidden_projects` and `lock.titles` apply to notifications whenever one could show on a lock screen. When the screen locks, a notification that names something you hide there is closed. If Thyme can't tell whether the screen is locked (no logind), it treats every notification that way from the start, and there is no briefing.
+**Privacy:** `lock_hidden` (of an account or a calendar), `lock.hidden_projects` and `lock.titles` apply to notifications whenever one could show on a lock screen. When the screen locks, a notification that names something you hide there is closed. If Thyme can't tell whether the screen is locked (no logind), it treats every notification that way from the start, and there is no briefing.
