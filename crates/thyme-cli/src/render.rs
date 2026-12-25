@@ -304,7 +304,7 @@ pub fn status(v: &Value) -> String {
     for p in arr(v, "renamed_hidden_projects") {
         let _ = writeln!(
             o,
-            "  hidden project “{}” is now called “{}”. It stays hidden; update hidden_projects in the config",
+            "  hidden project “{}” is now called “{}”. It stays hidden; add the new name to hidden_projects in the config, and keep the old one",
             s(p, "hidden_as"),
             s(p, "name")
         );
@@ -348,6 +348,11 @@ mod tests {
             "renamed_hidden_projects": [{"hidden_as": "Private", "name": "Health"}]
         }));
         assert!(out.contains("“Private” is now called “Health”"), "{out}");
+        // Another project may still have the old name.
+        assert!(
+            out.contains("add the new name") && out.contains("keep the old one"),
+            "{out}"
+        );
     }
 
     #[test]
