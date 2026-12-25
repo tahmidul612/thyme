@@ -44,6 +44,14 @@ Item {
         tokens: popup.tokens
     }
 
+    OverdueMover {
+        id: overdueMover
+        actions: popup.actions
+        overdue: Util.overdueCount(popup.day)
+        movable: popup.day && popup.day.overdue_movable ? popup.day.overdue_movable : 0
+        onFinished: (text, complete) => notice.show(text, complete)
+    }
+
     // Scrolls when the screen is shorter than the day; a control that takes the
     // keyboard focus is scrolled into view.
     Flickable {
@@ -175,6 +183,7 @@ Item {
                 visible: hasAny
                 tokens: popup.tokens
                 day: popup.day
+                mover: overdueMover
             }
 
             RowLayout {

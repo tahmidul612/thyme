@@ -46,6 +46,7 @@ TestCase {
             calls: calls,
             complete: (id, done) => { calls.push(["Complete", id]); done(ok) },
             snooze: (id, preset, done) => { calls.push(["Snooze", id, preset]); done(ok) },
+            moveOverdue: done => { calls.push(["MoveOverdue"]); done(ok ? 5 : 0, true, false) },
             catchUp: done => { calls.push(["CatchUp"]); if (done) done(1) },
             join: id => { calls.push(["Join", id]) },
             requestSync: () => { calls.push(["Refresh"]) }
@@ -639,20 +640,151 @@ TestCase {
     }
 
     function test_weekly_review_card() {
-        const review = { done: 23, missed: 6, triage: 4, unscheduled: 31, note: "Next week looks heavy on Tuesday." }
         for (const s of [1, 1.5]) {
             const t = tokensFor("walnut")
             t.s = s
-            const v = make(deskC, { tokens: t, day: clone(dayFixture), ahead: clone(aheadFixture), now: lunchSoon, review: review })
+            const v = make(deskC, { tokens: t, day: clone(dayFixture), ahead: Util.normalizeAhead(Sc.aheadReview(aheadFixture, 7)), now: lunchSoon })
             v.width = v.implicitWidth
             const c = findChild(v, "weeklyReview")
             verify(c.visible)
             const shown = textsOf(c)
-            for (const text of ["23", "6", "4", "31", "done", "missed", "to triage", "unscheduled", review.note])
+            for (const text of ["24", "5", "7", "31", "done", "missed", "to triage", "unscheduled", "Mon 23 – Sun 29",
+                                "Next week is heaviest on Tuesday (2 events · 6 h 24)."])
                 verify(shown.some(x => String(x) === text), text)
         }
         const other = make(deskC, { tokens: tokensFor("walnut"), day: clone(dayFixture), ahead: clone(aheadFixture), now: lunchSoon })
         verify(!findChild(other, "weeklyReview").visible)
         verify(textsOf(other).indexOf("AHEAD") >= 0)
+    }
+
+    function test_review_says_when_days_are_missing() {
+        const of = days => make(deskC, { tokens: tokensFor("walnut"), day: clone(dayFixture), ahead: Util.normalizeAhead(Sc.aheadReview(aheadFixture, days)), now: lunchSoon })
+        verify(textsOf(of(4)).indexOf("Done and missed: 4 of 7 days logged") >= 0)
+        verify(textsOf(of(7)).join("|").indexOf("days logged") < 0)
+    }
+
+    function test_review_is_optional() {
+        compare(Util.normalizeAhead(clone(aheadFixture)).review, null)
+        const old = clone(aheadFixture)
+        delete old.review
+        for (const r of [undefined, null, "x", [], {}, { done: "3", missed: 1 }])
+            compare(Util.normalizeAhead(Object.assign(clone(old), { review: r })).review, null)
+        const v = make(deskC, { tokens: tokensFor("walnut"), day: Sc.dayOldDaemon(dayFixture), ahead: old, now: lunchSoon })
+        verify(!findChild(v, "weeklyReview").visible)
+    }
+
+    // Both places with the button: the popup's banner and the review card.
+    function moveHost(where, day, acts) {
+        const props = { tokens: tokensFor("walnut"), day: day, now: lunchSoon, actions: acts }
+        if (where === "popup")
+            return make(popupC, props)
+        return make(deskC, Object.assign(props, { ahead: Util.normalizeAhead(Sc.aheadReview(aheadFixture, 7)) }))
+    }
+
+    function test_move_overdue_asks_first_data() {
+        return [{ tag: "popup" }, { tag: "desktop" }]
+    }
+    function test_move_overdue_asks_first(data) {
+        const acts = fakeActions(true)
+        const v = moveHost(data.tag, Sc.dayOverdue(dayFixture), acts)
+        const b = findChild(v, "movePress")
+        verify(b.visible)
+        compare(b.text, "Move 5 to today")
+        mouseDoubleClickSequence(b)
+        compare(acts.calls.length, 0, "a double click only asks")
+        compare(b.text, "Yes, move 5 tasks")
+        verify(textsOf(v).some(t => String(t).indexOf("There is no undo") >= 0))
+        waitForRendering(v)
+        mouseClick(findChild(v, "moveCancel"))
+        compare(b.text, "Move 5 to today")
+        compare(acts.calls.length, 0)
+        mouseClick(b)
+        wait(650)
+        waitForRendering(v)
+        mouseClick(b)
+        compare(acts.calls.length, 1)
+        compare(acts.calls[0][0], "MoveOverdue")
+        compare(findChild(v, "notice").text, "Moved 5 tasks to today.")
+    }
+
+    function test_move_overdue_by_keyboard() {
+        const acts = fakeActions(true)
+        const v = moveHost("popup", Sc.dayOverdue(dayFixture), acts)
+        const b = findChild(v, "movePress")
+        b.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Return)
+        compare(b.text, "Yes, move 5 tasks")
+        keyClick(Qt.Key_Escape)
+        compare(b.text, "Move 5 to today")
+        keyClick(Qt.Key_Return)
+        wait(650)
+        keyClick(Qt.Key_Return)
+        compare(acts.calls.length, 1)
+    }
+
+    function test_move_overdue_is_offered_only_when_possible() {
+        const none = Sc.dayOverdue(dayFixture)
+        none.overdue_movable = 0
+        for (const day of [none, Object.assign(Sc.dayOldDaemon(dayFixture), { ranked: Sc.dayCrowded(Sc.dayOldDaemon(dayFixture)).ranked })]) {
+            const v = moveHost("popup", day, fakeActions(true))
+            verify(findChild(v, "overdueBanner").visible || day === none)
+            verify(!findChild(v, "moveOverdue").visible)
+        }
+        const all = Sc.dayOverdue(dayFixture)
+        all.overdue = 5
+        compare(findChild(moveHost("popup", all, fakeActions(true)), "movePress").text, "Move all 5 to today")
+    }
+
+    Component {
+        id: moverC
+        OverdueMover {
+            property var said: []
+            overdue: 7
+            movable: 5
+            onFinished: (text, complete) => said = said.concat([[text, complete]])
+        }
+    }
+    function started(acts) {
+        const m = createTemporaryObject(moverC, tc, { actions: acts })
+        m.press()
+        m.armedAt -= 1000
+        m.press()
+        return m
+    }
+
+    function test_mover_reports_honestly_data() {
+        return [
+            { tag: "all", args: [5, true, false], says: "Moved 5 tasks to today.", complete: true },
+            { tag: "some", args: [3, true, false], says: "Moved 3 of 5 tasks to today. The others kept their dates.", complete: false },
+            { tag: "none", args: [0, true, false], says: "No tasks were moved. They all kept their dates.", complete: false },
+            { tag: "gone", args: [false, false, false], says: "Thyme stopped answering, so only some tasks may have moved. Check your list before trying again.", complete: false }
+        ]
+    }
+    function test_mover_reports_honestly(data) {
+        const m = started({ moveOverdue: done => done(...data.args) })
+        compare(m.phase, "idle")
+        compare(JSON.stringify(m.said), JSON.stringify([[data.says, data.complete]]))
+    }
+
+    function test_mover_follows_the_day_after_a_timeout() {
+        let calls = 0
+        const m = started({ moveOverdue: done => { calls++; done(false, false, true) } })
+        compare(m.phase, "waiting")
+        m.press()
+        compare(calls, 1, "it can't be started twice")
+        m.movable = 3
+        compare(m.label, "Moved 2 of 5…")
+        compare(m.said.length, 0)
+        m.movable = 0
+        compare(m.said[0][0], "Moved 5 tasks to today.")
+        compare(m.phase, "idle")
+    }
+
+    // The question names a number; if that changes, it is asked again.
+    function test_mover_asks_again_when_the_count_changes() {
+        const m = createTemporaryObject(moverC, tc)
+        m.press()
+        m.movable = 6
+        compare(m.phase, "idle")
     }
 }
