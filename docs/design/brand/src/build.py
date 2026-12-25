@@ -31,24 +31,24 @@ def H(L, C, h):
 
 # ---------------------------------------------------------------- tokens
 TOK = {
-    "terracotta": H(0.55, 0.14, 42), "terracotta_dark": H(0.73, 0.13, 45),
-    "sage": H(0.72, 0.075, 145), "sage_deep": H(0.52, 0.08, 145),
-    "teal": H(0.66, 0.06, 215), "walnut": H(0.24, 0.028, 50),
-    "paper": H(0.95, 0.025, 86), "ink": H(0.16, 0.02, 45), "paper_text": H(0.94, 0.022, 85),
-    "ember": H(0.55, 0.13, 35),
+    "amber": "#f0a050", "rose": "#c9546a", "rose_deep": H(.46, .14, 8), "plum": "#4b2446",
+    "night": H(.22, .055, 325), "paper": H(.95, .025, 86), "ink": H(.17, .045, 325), "paper_text": H(.94, .022, 85),
 }
+# `mark` holds each leaf's gradient from base to tip, and `flat` its colour in the small cut, in the order of
+# mark.parts(). `ramp` is the day from morning to night, for the leaf field. `day` and `leaf` colour the
+# illustrations. The faces keep the widget's names: "paper" is light, "walnut" is dark.
 THEME = {
     "paper": dict(tile=(H(.97, .018, 86), H(.915, .032, 80)), edge=TOK["ink"],
-                  day=(H(.62, .14, 48), H(.50, .14, 38)), leaf=(H(.62, .085, 140), H(.46, .08, 150)),
+                  day=("#f0a050", "#d4586f"), leaf=("#a8476a", "#4b2446"),
                   mark=(("#c9546a", "#f0a050"), ("#2e1530", "#5b2d56"), ("#e8934a", "#c9546a"), ("#a8476a", "#4b2446")),
-                  flat=("#e08a48", "#3f1d3d", "#c9546a", "#7d3860")),
-    "walnut": dict(tile=(H(.29, .032, 52), H(.18, .024, 45)), edge=None,
-                   day=(H(.80, .11, 58), H(.66, .14, 40)), leaf=(H(.82, .07, 140), H(.66, .08, 150)),
+                  flat=("#e08a48", "#3f1d3d", "#c9546a", "#7d3860"),
+                  ramp=("#f0a050", "#e07a55", "#c9546a", "#86395f", "#3f1d3d")),
+    "walnut": dict(tile=(H(.31, .07, 328), H(.19, .05, 322)), edge=None,
+                   day=("#f7b468", "#dd6b7c"), leaf=("#d58ab4", "#93588c"),
                    mark=(("#dd6b7c", "#f7b468"), ("#7d4a7a", "#b07aa8"), ("#f3a75f", "#dd6b7c"), ("#d0668a", "#93588c")),
-                   flat=("#f3a75f", "#a26b9c", "#e27686", "#c06a94")),
+                   flat=("#f3a75f", "#a26b9c", "#e27686", "#c06a94"),
+                   ramp=("#f7b468", "#ee8d70", "#dd6b7c", "#b05c90", "#7d4a7a")),
 }
-# In THEME, `mark` holds each leaf's gradient from base to tip, and `flat` its colour in the small cut, in
-# the order of mark.parts(). `day` and `leaf` are the UI accents, which the illustrations use.
 PANEL_FLAT = ("#d47a36", "#8d5a9c", "#d4586f", "#a9487f")  # over 2.5:1 on both Breeze panels
 
 
@@ -106,8 +106,8 @@ def build_mark():
     out("mark/thyme-mark-currentcolor.svg", svg(mark_group(), 1024, title="Thyme mark, currentColor"))
     pre = "r-"
     out("mark/thyme-mark-reversed.svg", svg(
-        grads("walnut", pre) + f'<rect width="1024" height="1024" fill="{TOK["walnut"]}"/>'
-        + mark_group(fill=0.70, fills=shaded(pre)), 1024, title="Thyme mark, reversed on walnut"))
+        grads("walnut", pre) + f'<rect width="1024" height="1024" fill="{TOK["night"]}"/>'
+        + mark_group(fill=0.70, fills=shaded(pre)), 1024, title="Thyme mark, reversed on night plum"))
     out("mark/thyme-mark-small.svg", svg(mark_group(True, 0.94, fills=THEME["paper"]["flat"]),
                                          1024, title="Thyme mark, small-size cut"))
     out("mark/thyme-mark-small-mono.svg", svg(mark_group(True, 0.94), 1024, title="Thyme mark, small-size cut, currentColor"))
@@ -162,7 +162,7 @@ def lockup(W, theme, stacked=False):
                   f'{mark_svg}</g>')
         g_word = (f'<path fill="{ink}" transform="translate({f((width - W["w"]) / 2 - W["x0"])} {f(pad + mh * s + space - W["y0"])})" '
                   f'd="{W["d"]}"/>')
-    bg = "" if theme == "paper" else f'<rect width="{f(width)}" height="{f(height)}" fill="{TOK["walnut"]}"/>'
+    bg = "" if theme == "paper" else f'<rect width="{f(width)}" height="{f(height)}" fill="{TOK["night"]}"/>'
     _ = th
     return svg(defs + bg + g_mark + g_word, width, height, f"Thyme lockup, {'stacked' if stacked else 'horizontal'}, {theme}")
 

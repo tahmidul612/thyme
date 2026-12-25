@@ -24,6 +24,7 @@ CURRENT = {f"glyphs/{s}/thyme-{n}-symbolic.svg" for s in (16, 22) for n in NAMES
     f"icons/breeze/{s}/{APP_ID}-symbolic.svg" for s in (16, 22, 24)} | {
     f"icons/hicolor/symbolic/apps/{APP_ID}-symbolic.svg", f"icons/plasma/{APP_ID}-notification-symbolic.svg"}
 FACES = ("paper", "walnut")
+TAGS = ("light", "dark")
 
 SVGS = CURRENT | {f"mark/thyme-mark{s}.svg" for s in (
     "", "-flat", "-mono-dark", "-mono-light", "-currentcolor", "-reversed", "-small", "-small-mono", "-spec")} | {
@@ -36,14 +37,14 @@ SVGS = CURRENT | {f"mark/thyme-mark{s}.svg" for s in (
     f"icons/android/ic_launcher_{n}.svg" for n in ("background", "foreground", "monochrome")} | {
     f"icons/ios/thyme-ios{s}-1024.svg" for s in ("", "-dark")} | {
     f"illustrations/{n}-{t}.svg" for n in ("nothing-left", "offline", "getting-started") for t in FACES} | {
-    f"banners/readme-header-{t}.svg" for t in FACES} | {
+    f"{n}-{t}.svg" for n in ("banners/readme-header", "pattern/thyme-field") for t in TAGS} | {
     "banners/store-cover-800x400.svg", "icons/desktop/thyme-tile-1024.svg", "favicon/favicon.svg", "glyphs/contact-sheet.svg"}
 
 PNGS = {f"export/icons/hicolor/{s}x{s}/apps/{APP_ID}.png": (s, s) for s in HICOLOR}
 PNGS |= {f"export/mark/thyme-mark{s}-512.png": (512, 512) for s in ("", "-reversed", "-mono-dark", "-mono-light")}
 PNGS |= {f"export/wordmark/thyme-lockup-{n}.png": None for n in ("horizontal", "horizontal-reversed", "stacked", "stacked-reversed")}
 PNGS |= {f"icons/android/ic_launcher_{n}.png": (432, 432) for n in ("background", "foreground", "monochrome")}
-PNGS |= {f"banners/readme-header-{t}.png": (1600, 400) for t in FACES}
+PNGS |= {f"banners/readme-header-{t}.png": (1600, 400) for t in TAGS}
 PNGS |= {f"previews/{n}-{t}.png": None for n in ("widget", "popup") for t in FACES}
 PNGS |= {
     "banners/github-social-1280x640.png": (1280, 640), "banners/store-banner-1920x1080.png": (1920, 1080),

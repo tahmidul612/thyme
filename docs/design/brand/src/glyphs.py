@@ -5,7 +5,7 @@ Grammar:
 * 16 px: content in 2..14 (1 px margin plus 1 px breathing room); 22 px: content in 3..19, the 16 px drawing
   scaled by 4/3, still with a 1 px line;
 * straight lines sit on pixel centres (x.5) at both sizes, so they render as one crisp pixel;
-* three motifs recur: a half day (morning), a leaf blade (someday) and a 45-degree gap (missed);
+* three motifs recur: a half day (morning), the mark's leaf (someday) and a 45-degree gap (missed);
 * every file carries the Breeze `ColorScheme-Text` stylesheet so Plasma recolours it.
 
 Each glyph is written once in 16 px coordinates.
@@ -216,9 +216,10 @@ def draw(name, P):
         P.poly((2.5, 6.5), (13.5, 6.5))
         P.poly((5.6, 10), (7.3, 11.6), (10.6, 8.4))
     elif name == "someday":
-        P.curve((3, 13), (3, 8), (7, 3.5), (13, 3))
-        P.curve((13, 3), (13, 9), (8, 13), (3, 13))
-        P.poly((5.5, 10.5), (10, 6))
+        # The mark's leaf, on a short stem.
+        P.curve((4.5, 11.5), (3.4, 6.6), (6.4, 3.1), (13, 3))
+        P.curve((13, 3), (12.9, 9.6), (9.4, 12.6), (4.5, 11.5))
+        P.poly((2.5, 13.5), (8, 8))
     elif name == "bin-day":
         P.poly((2.5, 4.5), (13.5, 4.5))
         P.poly((6, 4.5), (6, 2.5), (10, 2.5), (10, 4.5))
@@ -283,11 +284,11 @@ def build(out):
 
 
 def sheet_svg():
-    """Contact sheet: every glyph at 16 and 22 px (true size) and enlarged, on paper and on walnut."""
+    """Contact sheet: every glyph at 16 and 22 px (true size) and enlarged, on cream and on night plum."""
     from colors import oklch_hex
     cw, ch, cols = 150, 132, 5
     w, h = cw * cols, ch * 4
-    faces = ((oklch_hex(.95, .025, 86)[0], oklch_hex(.24, .035, 50)[0]), (oklch_hex(.24, .028, 50)[0], oklch_hex(.94, .022, 85)[0]))
+    faces = ((oklch_hex(.95, .025, 86)[0], oklch_hex(.24, .06, 325)[0]), (oklch_hex(.22, .055, 325)[0], oklch_hex(.94, .022, 85)[0]))
     body = []
     for fi, (bg, fg) in enumerate(faces):
         body.append(f'<rect y="{fi * h}" width="{w}" height="{h}" fill="{bg}"/>')

@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/design/brand/banners/readme-header-walnut.png">
-  <img alt="Thyme. Tend your time. Your tasks, calendars and routines, in view on KDE Plasma 6." src="docs/design/brand/banners/readme-header-paper.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/design/brand/banners/readme-header-dark.png">
+  <img alt="Thyme. Tend your time. Your tasks, calendars and routines, in view on KDE Plasma 6." src="docs/design/brand/banners/readme-header-light.png">
 </picture>
 
 # Thyme

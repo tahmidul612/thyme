@@ -39,10 +39,10 @@ def text(s, x, y, px, fill, wght=400, opsz=None, track=0.0, anchor="start"):
 
 def pal(theme):
     if theme == "paper":
-        return dict(fg=B.H(.24, .035, 50), fg2=B.H(.38, .035, 55), fg3=B.H(.47, .035, 60), line=B.H(.80, .035, 75),
-                    ink=B.H(.30, .035, 50), bg=(B.H(.965, .02, 86), B.H(.915, .034, 80)))
-    return dict(fg=B.H(.94, .022, 85), fg2=B.H(.83, .028, 80), fg3=B.H(.73, .03, 75), line=B.H(.42, .03, 55),
-                ink=B.H(.16, .02, 45), bg=(B.H(.29, .034, 50), B.H(.185, .026, 45)))
+        return dict(fg=B.H(.24, .06, 325), fg2=B.H(.38, .06, 330), fg3=B.H(.47, .05, 335), line=B.H(.80, .035, 60),
+                    ink=B.H(.30, .07, 328), bg=(B.H(.965, .02, 86), B.H(.915, .034, 80)))
+    return dict(fg=B.H(.94, .022, 85), fg2=B.H(.83, .03, 40), fg3=B.H(.73, .045, 350), line=B.H(.42, .06, 328),
+                ink=B.H(.17, .045, 325), bg=(B.H(.30, .07, 328), B.H(.18, .05, 322)))
 
 
 def backdrop(theme, w, h, pre):
@@ -59,6 +59,29 @@ def placed_mark(theme, cx, cy, height, pre, small=False):
     fills = B.THEME[theme]["flat"] if small else B.shaded(pre)
     return (("" if small else B.grads(theme, pre)) + f'<g transform="translate({f(cx)} {f(cy)}) scale({s:.5f}) translate({f(-(x0 + x1) / 2)} {f(-(y0 + y1) / 2)})">'
             f'{B.leaves(fills, small)}</g>')
+
+
+def blend(stops, t):
+    """Colour at t (0 to 1) along evenly spaced hex stops."""
+    t = min(max(t, 0), 1) * (len(stops) - 1)
+    i = min(int(t), len(stops) - 2)
+    a, b = ([int(c[k:k + 2], 16) for k in (1, 3, 5)] for c in stops[i:i + 2])
+    return "#" + "".join(f"{round(p + (q - p) * (t - i)):02x}" for p, q in zip(a, b))
+
+
+def field(theme, x, y, cell, cols, rows, skip=()):
+    """The leaf field: the mark repeated on a grid, its leaves coloured by where they fall in the day,
+    from morning on the left to night on the right. `skip` holds (column, row, leaf) to leave out."""
+    k, out = cell / 880, []
+    for c in range(cols):
+        for r in range(rows):
+            for i, d in enumerate(mark.parts(False)):
+                if (c, r, i) in skip:
+                    continue
+                t = (c + (.75 if i < 2 else .25)) / cols
+                out.append(f'<path fill="{blend(B.THEME[theme]["ramp"], t)}" transform="translate({f(x + c * cell)} {f(y + r * cell)}) '
+                           f'scale({k:.5f}) translate(-72 -72)" d="{d}"/>')
+    return "".join(out)
 
 
 def lockup(theme, x, base, px, pre):
@@ -125,7 +148,7 @@ def paste(p, src, crop, x, y, w, radius, shadow=True, pin=None, edge="#150a06"):
         # A blur filter is fine here: this SVG is only a step towards a PNG and is never saved.
         soft = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {cw} {ch}"><filter id="b" filterUnits="userSpaceOnUse" '
                 f'x="{x - 120}" y="{y - 120}" width="{w + 240}" height="{h + 240}"><feGaussianBlur stdDeviation="24"/></filter>'
-                f'<rect x="{x}" y="{y + 18}" width="{w}" height="{h}" rx="{radius}" fill="#1a0b05" fill-opacity=".42" '
+                f'<rect x="{x}" y="{y + 18}" width="{w}" height="{h}" rx="{radius}" fill="#1a0a1e" fill-opacity=".42" '
                 f'filter="url(#b)"/></svg>')
         p.drawImage(0, 0, raster(soft, cw, ch))
         p.fillPath(rrect(x, y + 3, w, h, radius), QColor(edge))
@@ -209,16 +232,15 @@ SUB = "Your tasks, calendars and routines,"
 SUB2 = "in view on KDE Plasma 6."
 
 
-def wide(theme, w, h, x, base, px, tag_px, sub_px, mark_c, mark_h, pre):
-    """Wordmark and tagline on the left; the mark, cropped by the canvas, on the right."""
+# Leaves left out on the morning side, so the field grows in instead of starting at a wall.
+LOOSE = {(0, 0, 3), (0, 0, 2), (0, 0, 1), (0, 1, 3), (0, 2, 2), (0, 2, 3), (0, 2, 0), (0, 3, 2), (0, 1, 0), (1, 0, 2), (1, 2, 3)}
+
+
+def wide(theme, w, h, x, base, px, tag_px, sub_px, grid, pre):
+    """Lockup and tagline on the left; the leaf field on the right."""
     c = pal(theme)
-    fam = instance_font(FONT, 500, 96, alias="ThymeBrandWord")
-    p = text_path(fam, "Thyme", 400, -1.5)
-    k = px / 400
-    word = (f'<path fill="{c["fg"]}" transform="translate({f(x - p.boundingRect().x() * k)} {f(base)}) scale({k:.5f})" '
-            f'd="{path_to_d(p)}"/>')
     y = base + px * .30 + tag_px
-    inner = (backdrop(theme, w, h, pre) + placed_mark(theme, *mark_c, mark_h, pre) + word
+    inner = (backdrop(theme, w, h, pre) + field(theme, *grid, skip=LOOSE) + lockup(theme, x, base, px, pre + "l")
              + text(TAG, x, y, tag_px, c["fg"], 500)
              + text(SUB, x, y + sub_px * 1.75, sub_px, c["fg2"])
              + text(SUB2, x, y + sub_px * 3.1, sub_px, c["fg2"]))
@@ -226,17 +248,19 @@ def wide(theme, w, h, x, base, px, tag_px, sub_px, mark_c, mark_h, pre):
 
 
 def build_banners(shots):
-    for theme in ("paper", "walnut"):
-        s = wide(theme, 1600, 400, 96, 176, 168, 36, 24, (1210, 205), 560, f"h{theme[0]}-")
-        B.out(f"banners/readme-header-{theme}.svg", s)
-        save(raster(s, 1600, 400), f"banners/readme-header-{theme}.png")
-    s = wide("paper", 800, 400, 56, 172, 112, 28, 19, (668, 200), 340, "c-")
+    for theme, tag in (("paper", "light"), ("walnut", "dark")):
+        s = wide(theme, 1600, 400, 96, 180, 140, 36, 24, (800, 0, 400 / 3, 6, 3), f"h{theme[0]}-")
+        B.out(f"banners/readme-header-{tag}.svg", s)
+        save(raster(s, 1600, 400), f"banners/readme-header-{tag}.png")
+        B.out(f"pattern/thyme-field-{tag}.svg", B.svg(backdrop(theme, 1600, 800, "f-") + field(theme, 0, 0, 200, 8, 4), 1600, 800,
+                                                      "Thyme leaf field"))
+    s = wide("paper", 800, 400, 48, 178, 88, 28, 19, (432, 0, 400 / 3, 3, 3), "c-")
     B.out("banners/store-cover-800x400.svg", s)
     save(raster(s, 800, 400), "banners/store-cover-800x400.png")
 
     c = pal("paper")
     w, h = 1280, 640
-    back = B.svg(backdrop("paper", w, h, "s-") + lockup("paper", 80, 262, 112, "sl-")
+    back = B.svg(backdrop("paper", w, h, "s-") + field("paper", 800, 0, 160, 3, 4) + lockup("paper", 80, 262, 112, "sl-")
                  + text(TAG, 82, 350, 40, c["fg"], 500) + text(SUB, 82, 406, 25, c["fg2"])
                  + text(SUB2, 82, 440, 25, c["fg2"]), w, h)
     img = raster(back, w, h)
@@ -248,13 +272,13 @@ def build_banners(shots):
 
     c = pal("walnut")
     w, h = 1920, 1080
-    back = B.svg(backdrop("walnut", w, h, "b-") + lockup("walnut", 110, 208, 124, "bl-")
+    back = B.svg(backdrop("walnut", w, h, "b-") + field("walnut", 960, 0, 120, 8, 2, LOOSE) + lockup("walnut", 110, 208, 124, "bl-")
                  + text(TAG, 112, 304, 46, c["fg"], 500) + text(SUB, 112, 366, 29, c["fg2"])
                  + text(SUB2, 112, 406, 29, c["fg2"]), w, h)
     img = raster(back, w, h)
     p = painter(img)
     paste(p, shots["lock/lock-day-today"], (0, 0, 1920, 1080), 800, 251, 1028, 14)
-    p.setPen(QPen(QColor(B.H(.42, .03, 55)), 2))
+    p.setPen(QPen(QColor(B.H(.42, .06, 328)), 2))
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(rrect(800, 251, 1028, 578.25, 14))
     popup = shots["paper-popup"]
@@ -327,14 +351,13 @@ def build_favicon():
 
 
 # ---------------------------------------------------------------- illustrations
-def blade(base, tip, width, fill):
-    """Half a leaf: one straight edge, one full edge, a sharp tip."""
-    L = math.dist(base, tip)
-    u = ((tip[0] - base[0]) / L, (tip[1] - base[1]) / L)
-    n = (-u[1], u[0])
-    c1 = (base[0] + u[0] * L * .16 + n[0] * width, base[1] + u[1] * L * .16 + n[1] * width)
-    c2 = (base[0] + u[0] * L * .72 + n[0] * width * 1.25, base[1] + u[1] * L * .72 + n[1] * width * 1.25)
-    return f'<path fill="{fill}" d="M{f(base[0])} {f(base[1])}C{f(c1[0])} {f(c1[1])} {f(c2[0])} {f(c2[1])} {f(tip[0])} {f(tip[1])}Z"/>'
+def leaf_at(base, tip, fill):
+    """The mark's leaf, laid from base to tip."""
+    a, b = mark.axes(False)[0]
+    k = math.dist(base, tip) / math.dist(a, b)
+    turn = math.degrees(math.atan2(tip[1] - base[1], tip[0] - base[0]) - math.atan2(b[1] - a[1], b[0] - a[0]))
+    return (f'<path fill="{fill}" transform="translate({f(base[0])} {f(base[1])}) rotate({f(turn)}) scale({k:.5f}) '
+            f'translate({f(-a[0])} {f(-a[1])})" d="{mark.parts(False)[0]}"/>')
 
 
 def line(x0, y0, x1, y1, color, w=2.5, extra=""):
@@ -350,14 +373,14 @@ def illustration(name, theme):
     day, leaf = f"url(#{pre}day)", f"url(#{pre}leaf)"
     if name == "nothing-left":
         # The day has set behind the horizon; a leaf rests beside it.
-        g = (f'<path fill="{day}" d="M92 132A48 48 0 0 1 188 132Z"/>' + blade((206, 132), (262, 82), 30, leaf)
+        g = (f'<path fill="{day}" d="M92 132A48 48 0 0 1 188 132Z"/>' + leaf_at((204, 131), (256, 86), leaf)
              + line(52, 140, 268, 140, c["ink"] if theme == "paper" else c["fg3"])
              + line(108, 152, 172, 152, th["day"][0], 3) + line(121, 162, 159, 162, c["line"], 3)
              + line(133, 172, 147, 172, c["line"], 3))
         g = f'<g transform="translate(0 -26)">{g}</g>'
         title = "Nothing left today"
     elif name == "offline":
-        # The mark, with one leaf drifted off on a thread of dots. In the UI accents, like the other drawings.
+        # The mark, with one leaf drifted off on a thread of dots.
         (x0, y0, x1, y1), ds = mark.bbox_points(False), mark.parts(False)
         s = 112 / (y1 - y0)
         base, tip = mark.axes(False)[0]
@@ -373,13 +396,13 @@ def illustration(name, theme):
             g += f'<circle cx="{f(ox + ux * r)}" cy="{f(oy + uy * r)}" r="2.6" fill="{c["fg3"]}"/>'
         title = "Offline"
     else:
-        # A first pair of leaves under the arc the day will take; the sun is just up.
+        # The first opposite pair of leaves under the arc the day will take; the sun is just up.
         a = math.radians(205)
         g = (f'<path fill="none" stroke="{c["fg3"]}" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="0.1 9" '
              f'd="M66 150A94 94 0 0 1 254 150"/>'
              f'<circle cx="{f(160 + 94 * math.cos(a))}" cy="{f(150 + 94 * math.sin(a))}" r="17" fill="{day}"/>'
              + line(160, 150, 160, 118, c["ink"] if theme == "paper" else c["fg3"])
-             + blade((162, 124), (204, 76), 24, leaf) + blade((136, 100), (158, 128), -13, leaf)
+             + leaf_at((163, 119), (208, 79), leaf) + leaf_at((157, 119), (112, 79), leaf)
              + line(52, 150, 268, 150, c["ink"] if theme == "paper" else c["fg3"]))
         title = "Getting started"
     return B.svg(defs + g, 320, 200, title)
@@ -400,7 +423,7 @@ def build_spec():
     g, mw, mh = mark.params(False)["gap"] * s, (x1 - x0) * s, 260
     m = 2 * g
     cx, cy = 100 + m + mw / 2, 120 + m + mh / 2
-    acc = B.TOK["terracotta"]
+    acc = B.TOK["rose"]
     dash = ' stroke-dasharray="5 5"'
     inner = [f'<rect width="1200" height="560" fill="{B.H(.97, .015, 86)}"/>', placed_mark("paper", cx, cy, mh, "p-")]
     inner.append(f'<rect x="{f(cx - mw / 2)}" y="{f(cy - mh / 2)}" width="{f(mw)}" height="{f(mh)}" fill="none" stroke="{c["line"]}" stroke-width="1.5"/>')
