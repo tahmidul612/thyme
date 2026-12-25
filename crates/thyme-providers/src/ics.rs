@@ -15,7 +15,7 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Span, Timestamp, ToSpan};
 use thyme_auth::Secret;
 use thyme_model::domain::global_id;
-use thyme_model::{Event, EventWhen};
+use thyme_model::{CalendarRef, Event, EventWhen};
 
 use crate::net::{client, net_err, status_err};
 use crate::recur::{Budget, Rule, RuleError, Series};
@@ -155,6 +155,7 @@ impl IcsProvider {
             account: &self.account,
             calendar: &self.calendar,
             color: self.color.as_deref(),
+            calendar_ref: None,
         }
     }
 }
@@ -168,6 +169,8 @@ pub struct FeedMeta<'a> {
     pub calendar: &'a str,
     /// Colour.
     pub color: Option<&'a str>,
+    /// Which calendar of the account, when it has several.
+    pub calendar_ref: Option<&'a CalendarRef>,
 }
 
 /// Refuse a body that isn't a whole calendar, such as a login page or a cut
@@ -374,6 +377,8 @@ struct RawEvent {
     exdates: Vec<IcsTime>,
     recurrence_id: Option<IcsTime>,
     cancelled: bool,
+    /// The user declined it.
+    declined: bool,
     url: Option<String>,
 }
 
@@ -423,9 +428,16 @@ fn parse_time_list(p: Prop<'_>, default_tz: &TimeZone) -> impl Iterator<Item = I
     })
 }
 
-/// Reads the `VEVENT`s of a feed.
+/// Whether `text` opens and closes a calendar.
+pub(crate) fn is_whole_calendar(text: &str) -> bool {
+    check_calendar(text).is_ok()
+}
+
+/// Reads the `VEVENT`s of one calendar, from one or more texts.
 #[derive(Default)]
-struct Reader {
+pub(crate) struct FeedReader {
+    /// The user's addresses, to find declined invitations.
+    me: Vec<String>,
     events: Vec<RawEvent>,
     current: Option<RawEvent>,
     /// Open components inside the current event, such as `VALARM`.
@@ -435,13 +447,44 @@ struct Reader {
     truncated: bool,
 }
 
-impl Reader {
+impl FeedReader {
+    pub(crate) fn new(me: Vec<String>) -> Self {
+        Self {
+            me,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn read(&mut self, text: &str, default_tz: &TimeZone) {
+        for_each_line(text, |line| self.line(line, default_tz));
+        self.current = None;
+        self.nested = 0;
+    }
+
+    /// Expand what was read inside the context's window.
+    pub(crate) fn finish(self, meta: &FeedMeta<'_>, ctx: &SyncContext) -> Feed {
+        let raw = self.events;
+        let unsupported = raw
+            .iter()
+            .filter(|e| e.recurrence_id.is_none() && !e.cancelled)
+            .filter(|e| {
+                let rule = e.start.as_ref().and_then(|start| parse_rule(e, start));
+                matches!(rule, Some(Err(_)))
+            })
+            .count();
+        Feed {
+            events: occurrences(&raw, meta, ctx),
+            unsupported,
+            truncated: self.truncated,
+        }
+    }
+
     fn line(&mut self, line: &str, default_tz: &TimeZone) {
         let Some(p) = parse_prop(line) else { return };
         let is_event = p.value.trim().eq_ignore_ascii_case("VEVENT");
         if p.is("END") && is_event {
             self.nested = 0;
-            self.finish();
+            self.end_event();
             return;
         }
         let Some(ev) = self.current.as_mut() else {
@@ -454,6 +497,8 @@ impl Reader {
             self.nested = self.nested.saturating_add(1);
         } else if p.is("END") {
             self.nested = self.nested.saturating_sub(1);
+        } else if self.nested == 0 && p.is("ATTENDEE") {
+            ev.declined |= declined_by(&p, &self.me);
         } else if self.nested == 0 {
             let left = MAX_DATES - self.dates;
             let before = ev.exdates.len() + ev.rdates.len();
@@ -464,10 +509,11 @@ impl Reader {
         }
     }
 
-    fn finish(&mut self) {
-        let Some(ev) = self.current.take() else {
+    fn end_event(&mut self) {
+        let Some(mut ev) = self.current.take() else {
             return;
         };
+        ev.cancelled |= ev.declined;
         // Without a start only an override means anything: it can cancel.
         if ev.start.is_none() && ev.recurrence_id.is_none() {
             return;
@@ -478,6 +524,20 @@ impl Reader {
             self.truncated = true;
         }
     }
+}
+
+/// Whether an `ATTENDEE` is one of `me` and declined.
+fn declined_by(p: &Prop<'_>, me: &[String]) -> bool {
+    let value = p.value.trim();
+    let mail = match value.split_at_checked(7) {
+        Some((scheme, rest)) if scheme.eq_ignore_ascii_case("mailto:") => rest,
+        _ => value,
+    };
+    // iCloud can name attendees by an internal address and add EMAIL.
+    let is_me = |a: &str| me.iter().any(|m| m.eq_ignore_ascii_case(a));
+    (is_me(mail) || p.param("EMAIL").is_some_and(is_me))
+        && p.param("PARTSTAT")
+            .is_some_and(|s| s.eq_ignore_ascii_case("DECLINED"))
 }
 
 impl RawEvent {
@@ -642,12 +702,12 @@ fn overlaps(when: &EventWhen, ctx: &SyncContext) -> bool {
 }
 
 /// What a feed holds.
-struct Feed {
-    events: Vec<Event>,
+pub(crate) struct Feed {
+    pub(crate) events: Vec<Event>,
     /// Series whose rule we can't expand.
-    unsupported: usize,
+    pub(crate) unsupported: usize,
     /// Events or dates were left out by a cap.
-    truncated: bool,
+    pub(crate) truncated: bool,
 }
 
 /// Parse a feed into event occurrences inside the context's window.
@@ -656,22 +716,9 @@ pub fn parse_feed(text: &str, meta: &FeedMeta<'_>, ctx: &SyncContext) -> Vec<Eve
 }
 
 fn read_feed(text: &str, meta: &FeedMeta<'_>, ctx: &SyncContext) -> Feed {
-    let mut reader = Reader::default();
-    for_each_line(text, |line| reader.line(line, &ctx.tz));
-    let raw = reader.events;
-    let unsupported = raw
-        .iter()
-        .filter(|e| e.recurrence_id.is_none() && !e.cancelled)
-        .filter(|e| {
-            let rule = e.start.as_ref().and_then(|start| parse_rule(e, start));
-            matches!(rule, Some(Err(_)))
-        })
-        .count();
-    Feed {
-        events: occurrences(&raw, meta, ctx),
-        unsupported,
-        truncated: reader.truncated,
-    }
+    let mut reader = FeedReader::default();
+    reader.read(text, &ctx.tz);
+    reader.finish(meta, ctx)
 }
 
 fn occurrences(raw: &[RawEvent], meta: &FeedMeta<'_>, ctx: &SyncContext) -> Vec<Event> {
@@ -834,7 +881,11 @@ fn build_event(
         Some(s) => s.trim().is_empty() || s.trim().eq_ignore_ascii_case("busy"),
     };
     Event {
-        id: global_id(meta.account, &fnv(id_key)),
+        id: match meta.calendar_ref {
+            None => global_id(meta.account, &fnv(id_key)),
+            // Two calendars of an account can hold the same event.
+            Some(c) => global_id(meta.account, &fnv(&format!("{}|{id_key}", c.id))),
+        },
         account: meta.account.to_owned(),
         calendar: meta.calendar.to_owned(),
         uid: uid.to_owned(),
@@ -848,6 +899,7 @@ fn build_event(
         url: source.url.clone().or_else(|| master.url.clone()),
         busy_only,
         recurring: master.rrule.is_some() || !master.rdates.is_empty(),
+        calendar_ref: meta.calendar_ref.cloned(),
     }
 }
 
@@ -870,6 +922,7 @@ mod tests {
         account: "ics-test",
         calendar: "Test",
         color: Some("#87b188"),
+        calendar_ref: None,
     };
 
     const FEED: &str = include_str!("../fixtures/calendar.ics");

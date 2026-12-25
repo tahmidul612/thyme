@@ -152,6 +152,7 @@ impl DemoProvider {
                     url: e.url,
                     busy_only: e.busy,
                     recurring: e.recurring,
+                    calendar_ref: None,
                 })
             })
             .collect();

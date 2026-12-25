@@ -18,6 +18,7 @@ use thyme_model::ids::PAYLOAD_VERSION;
 use thyme_model::views::RoutineState;
 use thyme_model::views::{AccountStatus, LearningStatus, LockState, Status, SyncInfo, SyncState};
 use thyme_model::{ClockTime, Due, Event, Task};
+use thyme_providers::caldav::CaldavProvider;
 use thyme_providers::demo::{DEMO_ACCOUNT, DemoProvider};
 use thyme_providers::ics::IcsProvider;
 use thyme_providers::todoist::TodoistProvider;
@@ -26,7 +27,7 @@ use thyme_rank::LearnedModel;
 use thyme_routine::DoneOccurrence;
 use tokio::sync::{Notify, watch};
 
-use crate::dedupe::{dedupe, detect_mirrors};
+use crate::dedupe::{Source, dedupe, detect_mirrors};
 use crate::learning::Learning;
 use crate::lockctl::{LockControl, Switch, next_occurrence};
 use crate::sanitize::{sanitize, to_bounded_json};
@@ -210,7 +211,7 @@ struct State {
     fingerprint: u64,
     store: Store,
     locked: Option<bool>,
-    mirrors: HashSet<String>,
+    mirrors: HashSet<Source>,
     // Tasks our own actions removed, kept until the account syncs again so
     // lock-screen exclusions still apply to their done records.
     closed: Vec<Task>,
@@ -318,13 +319,16 @@ impl State {
     }
 
     fn visible_events(&self) -> Vec<Event> {
-        let mut skip: HashSet<String> = self.mirrors.clone();
-        for a in &self.cfg.accounts {
-            if a.mirror_of_todoist || a.disabled {
-                skip.insert(a.id.clone());
-            }
-        }
-        dedupe(self.events.clone(), &skip, &self.account_order())
+        let off = |id: &str| {
+            let account = self.cfg.account(id);
+            account.is_some_and(|a| a.mirror_of_todoist || a.disabled)
+        };
+        let events = self.events.iter().filter(|e| !off(&e.account));
+        dedupe(
+            events.cloned().collect(),
+            &self.mirrors,
+            &self.account_order(),
+        )
     }
 
     fn done(&self) -> Vec<DoneOccurrence> {
@@ -976,6 +980,14 @@ impl Engine {
                     p
                 })
             }
+            AccountKind::Caldav => {
+                let p = CaldavProvider::new(a.clone(), secret);
+                AnyProvider::Caldav(Box::new(if self.opts.allow_http {
+                    p.allow_http()
+                } else {
+                    p
+                }))
+            }
         })
     }
 
@@ -1054,6 +1066,10 @@ impl Engine {
             .visible_events()
             .into_iter()
             .filter(|e| st.lock_visible(&e.account, None))
+            .filter(|e| {
+                let account = st.cfg.account(&e.account);
+                account.is_none_or(|a| !a.hides_on_lock(e.calendar_ref.as_ref()))
+            })
             .collect();
         let tasks: Vec<Task> = st
             .tasks
@@ -1716,6 +1732,9 @@ fn demo_account() -> AccountConfig {
         lock_hidden: false,
         mirror_of_todoist: false,
         disabled: false,
+        url: None,
+        username: None,
+        calendars: Vec::new(),
     }
 }
 

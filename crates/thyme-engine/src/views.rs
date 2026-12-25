@@ -1058,6 +1058,7 @@ mod tests {
             url: url.then(|| "https://meet.google.com/x".to_owned()),
             busy_only: false,
             recurring: false,
+            calendar_ref: None,
         }
     }
 
@@ -1241,6 +1242,7 @@ mod tests {
             url: Some("https://meet.google.com/x".into()),
             busy_only: false,
             recurring: false,
+            calendar_ref: None,
         };
         let events = vec![ev(Timestamp::MIN, Timestamp::MAX), ev(now, Timestamp::MAX)];
         let tasks = vec![Task {

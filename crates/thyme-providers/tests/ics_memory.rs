@@ -65,6 +65,7 @@ fn measure(head: &str, unit: &str) -> usize {
         account: "a",
         calendar: "c",
         color: None,
+        calendar_ref: None,
     };
     let mut text = String::with_capacity(MAX_BYTES);
     text.push_str(head);

@@ -5,6 +5,8 @@
 //! trait objects and the async methods stay native.
 #![deny(missing_docs)]
 
+pub mod caldav;
+mod dav;
 pub mod demo;
 pub mod ics;
 mod net;
@@ -124,6 +126,8 @@ pub enum AnyProvider {
     Todoist(todoist::TodoistProvider),
     /// ICS URL.
     Ics(ics::IcsProvider),
+    /// CalDAV server.
+    Caldav(Box<caldav::CaldavProvider>),
     /// Demo fixtures.
     Demo(demo::DemoProvider),
 }
@@ -134,6 +138,7 @@ impl AnyProvider {
         match self {
             Self::Todoist(p) => p.account(),
             Self::Ics(p) => p.account(),
+            Self::Caldav(p) => p.account(),
             Self::Demo(p) => p.account(),
         }
     }
@@ -146,6 +151,7 @@ impl AnyProvider {
         match self {
             Self::Todoist(p) => p.sync(ctx).await,
             Self::Ics(p) => p.sync(ctx).await,
+            Self::Caldav(p) => p.sync(ctx).await,
             Self::Demo(p) => Ok(p.sync(ctx)),
         }
     }
@@ -157,7 +163,9 @@ impl AnyProvider {
     pub async fn act(&mut self, action: &Action, tz: &TimeZone) -> Result<(), ProviderError> {
         match self {
             Self::Todoist(p) => p.act(action, tz).await,
-            Self::Ics(_) => Err(ProviderError::Unsupported("calendars are read-only")),
+            Self::Ics(_) | Self::Caldav(_) => {
+                Err(ProviderError::Unsupported("calendars are read-only"))
+            }
             Self::Demo(p) => p.act(action),
         }
     }
