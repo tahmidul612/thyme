@@ -1,10 +1,15 @@
-//! The weekly review, and which days the routine log covers.
+//! The weekly review, which days the routine log covers, and what "move
+//! overdue to today" does to a task.
 
 use std::collections::BTreeSet;
 
+use jiff::Timestamp;
 use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
+use thyme_model::config::Config;
 use thyme_model::views::{HeaviestDay, NextWeek, WeeklyReview};
+use thyme_model::{Due, Task};
 
 use crate::views::{self, ViewInput, add_days, is_overdue, is_routine};
 
@@ -43,6 +48,26 @@ impl Coverage {
     }
 }
 
+/// Overdue and safe to move: it doesn't repeat (moving could lose the
+/// recurrence) and isn't a routine item.
+pub(crate) fn is_movable(t: &Task, cfg: &Config, now: Timestamp, today: Date) -> bool {
+    !t.recurring && !is_routine(t, cfg) && is_overdue(t, now, today)
+}
+
+/// Today at the task's own time of day or, if that has passed or it has
+/// none, today without a time.
+pub(crate) fn moved_to_today(due: &Due, now: Timestamp, today: Date, tz: &TimeZone) -> Due {
+    if let Due::At(ts) = due {
+        let time = ts.to_zoned_datetime(tz.clone()).time();
+        if let Ok(z) = today.to_datetime(time).to_zoned_datetime(tz.clone())
+            && z.timestamp() > now
+        {
+            return Due::At(z.timestamp());
+        }
+    }
+    Due::Date(today)
+}
+
 fn count<T>(items: impl Iterator<Item = T>) -> u32 {
     u32::try_from(items.count()).unwrap_or(u32::MAX)
 }
@@ -72,6 +97,7 @@ pub(crate) fn weekly_review(inp: &ViewInput<'_>, today: Date) -> Option<WeeklyRe
         logged_days,
         incomplete: logged_days < 7,
         triage: count(tasks().filter(|t| is_overdue(t, inp.now, today))),
+        overdue_movable: count(tasks().filter(|t| is_movable(t, inp.cfg, inp.now, today))),
         unscheduled: count(tasks().filter(|t| t.due.is_none() && t.deadline.is_none())),
         note: note(&next_week),
         next_week,
@@ -129,5 +155,22 @@ mod tests {
         c.note(day(27), day(24));
         assert!(c.covers(day(24)));
         assert!(!c.covers(day(23)));
+    }
+
+    #[test]
+    fn moving_keeps_a_time_that_is_still_to_come() {
+        let tz = TimeZone::get("Europe/London").unwrap();
+        let today = date(2026, 6, 15);
+        // 12:00 in London; the clocks changed since the winter due dates.
+        let now: Timestamp = "2026-06-15T11:00:00Z".parse().unwrap();
+        let moved = |s: &str| moved_to_today(&Due::At(s.parse().unwrap()), now, today, &tz);
+        let at = |s: &str| Due::At(s.parse().unwrap());
+        assert_eq!(moved("2026-01-05T15:00:00Z"), at("2026-06-15T14:00:00Z"));
+        assert_eq!(moved("2026-01-05T11:30:00Z"), Due::Date(today));
+        assert_eq!(moved("2026-01-05T12:00:00Z"), Due::Date(today), "just now");
+        assert_eq!(
+            moved_to_today(&Due::Date(date(2026, 1, 5)), now, today, &tz),
+            Due::Date(today)
+        );
     }
 }

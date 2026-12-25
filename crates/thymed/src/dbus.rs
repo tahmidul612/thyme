@@ -47,6 +47,11 @@ impl Agenda {
         self.engine.catch_up().await
     }
 
+    /// Move every overdue task that doesn't repeat to today.
+    async fn move_overdue(&self) -> u32 {
+        self.engine.move_overdue().await
+    }
+
     /// Open the event's meeting link; clients never see the URL.
     fn join(&self, event_id: String) -> bool {
         self.engine.join(&event_id)

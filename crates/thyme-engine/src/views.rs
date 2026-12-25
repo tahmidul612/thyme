@@ -19,7 +19,7 @@ use thyme_rank::{
 };
 use thyme_routine::{DoneOccurrence, Occurrence, RoutineInput, late_label};
 
-use crate::review::{Coverage, weekly_review};
+use crate::review::{Coverage, is_movable, weekly_review};
 use crate::store::LogEntry;
 
 /// Everything a view is built from.
@@ -431,6 +431,10 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
         .iter()
         .filter(|t| is_overdue(t, now, today))
         .count();
+    let movable = candidates
+        .iter()
+        .filter(|t| is_movable(t, inp.cfg, now, today))
+        .count();
 
     let occ = routine(inp);
     let mut drift_alerts: Vec<DriftAlert> = occ
@@ -476,6 +480,7 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
         ranked,
         folded: ranking.folded,
         overdue: u32::try_from(overdue).unwrap_or(u32::MAX),
+        overdue_movable: u32::try_from(movable).unwrap_or(u32::MAX),
         drift_alerts,
         month,
     }

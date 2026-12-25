@@ -226,6 +226,9 @@ pub struct DayView {
     /// All overdue tasks, ranked or folded; routine items are not counted.
     #[serde(default)]
     pub overdue: u32,
+    /// Those of `overdue` that `MoveOverdue` would move to today.
+    #[serde(default)]
+    pub overdue_movable: u32,
     /// Drift alerts.
     pub drift_alerts: Vec<DriftAlert>,
     /// Current month, for the popup's mini-month dots.
@@ -355,6 +358,8 @@ pub struct WeeklyReview {
     pub incomplete: bool,
     /// Overdue tasks to triage (`DayView.overdue`).
     pub triage: u32,
+    /// Those that `MoveOverdue` would move to today.
+    pub overdue_movable: u32,
     /// Tasks with neither a due date nor a deadline.
     pub unscheduled: u32,
     /// One short sentence about the seven days after today.

@@ -249,7 +249,11 @@ fn review(o: &mut String, r: &Value) {
         n("done"),
         n("missed")
     );
-    let _ = writeln!(o, "  To triage: {} overdue", n("triage"));
+    let hint = match n("overdue_movable") {
+        0 => String::new(),
+        m => format!(" (`thyme move-overdue` moves {m} to today)"),
+    };
+    let _ = writeln!(o, "  To triage: {} overdue{hint}", n("triage"));
     let _ = writeln!(o, "  Unscheduled: {}", n("unscheduled"));
     let w = &r["next_week"];
     let heaviest = &w["heaviest"];
@@ -345,14 +349,14 @@ mod tests {
     fn ahead_shows_the_review_and_says_when_it_is_incomplete() {
         let mut v = serde_json::json!({"range_label": "Mon 30 – Wed 2", "summary": "", "days": [],
             "review": {"range_label": "Mon 23 – Sun 29", "done": 24, "missed": 5,
-                "logged_days": 4, "triage": 4, "unscheduled": 31,
+                "logged_days": 4, "triage": 4, "overdue_movable": 3, "unscheduled": 31,
                 "next_week": {"range_label": "Mon 30 – Sun 6", "load_pct": 45, "heaviest":
                     {"date": "2026-12-01", "label": "Tuesday", "load_pct": 80, "load_label": "2 events · 6 h"}}}});
         let out = ahead(&v);
         for line in [
             "Weekly review · Mon 23 – Sun 29",
             "Routine: 24 done, 5 missed (incomplete: 4 of 7 days logged)",
-            "To triage: 4 overdue",
+            "To triage: 4 overdue (`thyme move-overdue` moves 3 to today)",
             "Unscheduled: 31",
             "Next week: Mon 30 – Sun 6, load 45%, heaviest on Tuesday (2 events · 6 h)",
         ] {
@@ -362,6 +366,7 @@ mod tests {
             );
         }
         v["review"]["logged_days"] = 7.into();
+        v["review"]["overdue_movable"] = 0.into();
         v["review"]["next_week"]["heaviest"] = Value::Null;
         let out = ahead(&v);
         assert!(

@@ -29,7 +29,7 @@ use tokio::sync::{Notify, watch};
 use crate::dedupe::{dedupe, detect_mirrors};
 use crate::learning::Learning;
 use crate::lockctl::{LockControl, Switch, next_occurrence};
-use crate::review::Coverage;
+use crate::review::{Coverage, is_movable, moved_to_today};
 use crate::sanitize::{sanitize, to_bounded_json};
 use crate::store::{HealthRow, LogEntry, Store, StoreError};
 use crate::views::{self, LockInput, ViewInput};
@@ -1451,6 +1451,68 @@ impl Engine {
             }
         }
         if moved > 0 {
+            self.after_action();
+        }
+        moved
+    }
+
+    /// `Agenda1.MoveOverdue`: move every overdue one-off task to today.
+    /// Returns how many the provider accepted.
+    pub async fn move_overdue(&self) -> u32 {
+        let movable = |t: &Task, st: &State| {
+            let now = self.now();
+            is_movable(t, &st.cfg, now, local_date(now, &st.tz))
+        };
+        let ids: Vec<String> = {
+            let st = self.st();
+            let tasks = st.tasks.iter().filter(|t| movable(t, &st));
+            tasks.map(|t| t.id.clone()).collect()
+        };
+        let mut moved = 0u32;
+        // Each attempt can take until the timeout, so an account that cannot
+        // be reached twice is left for later.
+        let mut unreachable: HashMap<String, u32> = HashMap::new();
+        for id in ids {
+            // A sync may have changed it since the last one was sent.
+            let (task, due) = {
+                let st = self.st();
+                let Some(t) = st.tasks.iter().find(|t| t.id == id && movable(t, &st)) else {
+                    continue;
+                };
+                let Some(due) = &t.due else { continue };
+                let now = self.now();
+                let due = moved_to_today(due, now, local_date(now, &st.tz), &st.tz);
+                (t.clone(), due)
+            };
+            if unreachable.get(&task.account).is_some_and(|n| *n >= 2) {
+                continue;
+            }
+            let action = Action::Reschedule {
+                native_id: task.native_id.clone(),
+                due: due.clone(),
+            };
+            match self.act(&task, action).await {
+                Ok(()) => {
+                    moved += 1;
+                    if let Some(t) = self.st().tasks.iter_mut().find(|t| t.id == id) {
+                        t.due = Some(due);
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(task = %id, error = %e, "move to today failed");
+                    if matches!(
+                        e,
+                        ProviderError::Network(_)
+                            | ProviderError::RateLimited
+                            | ProviderError::Unauthorized
+                    ) {
+                        *unreachable.entry(task.account).or_default() += 1;
+                    }
+                }
+            }
+        }
+        if moved > 0 {
+            tracing::info!(moved, "overdue tasks moved to today");
             self.after_action();
         }
         moved
