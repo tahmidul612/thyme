@@ -174,7 +174,7 @@ The engine uses timer coalescing: one scheduler wheel, minute-aligned clock upda
 The source of truth is `docs/design/tokens.md` and `docs/design/mockups/Hearth*.dc.html`.
 
 - **Horizontal panel compact:** date, time, and a pill that alternates every 8 s between the next event (shown 30 min ahead, with a progress underline during it) and the #1 ranked task. Hover gives a tooltip (date, week, next, counts). Click or **Meta+A** opens the popup.
-- **Vertical panel compact:** HH over MM; a day rail sized to the spare height (routine segments in sage, tasks in terracotta, past dimmed, an accent now-tick); task count plus an overdue dot. Each part can be toggled per instance.
+- **Vertical panel compact:** HH over MM; a day rail sized to the spare height (routine segments in green, tasks in amber, past dimmed, an accent now-tick); task count plus an overdue dot. Each part can be toggled per instance.
 - **Popup (Today with actions):**
   - Today timeline with event blocks and Join (shown only within 10 min of an event with a link);
   - a mini month with dots;
@@ -243,6 +243,8 @@ Each milestone is done only when its proof passes.
 | **M4** | Todoist OAuth (after the loopback spike), optional verified Google client, KDE Store listing | OAuth flow e2e against the real service (manual); store page live |
 | **M5+** | Desktop planning app, socket API; then the phone companion and its sync story | Separate plans |
 
+**Progress (2026-12-25).** v0.1.0 has the engine, the CLI, the pure-QML plasmoid and the lock screen. Built since, on `feature/v0-2`: the M2 parts CalDAV (not tested against real servers), LearnedRanker, nudges with DND (not tried on a real session) and the weekly-review card. M2 is not done: the 72 h soak has not run, and idle context switches are over the wakeup budget (`docs/planning/reviews/pass-2.md`). Still open from M1: Google OAuth, the encrypted secrets fallback, the KCM with `Settings1`, the PKGBUILD, i18n.
+
 ## 10. Spikes
 
 | Spike | Before | Question |
@@ -262,4 +264,4 @@ Each milestone is done only when its proof passes.
 4. **Phone companion sync** for engine-only state (routine history, learned weights): which user-owned storage (a file in their cloud, Todoist comments, CalDAV)?
 5. **Haiku pricing and models** for M3: verify on Anthropic's pricing page when M3 starts.
 6. **Ship Bricolage Grotesque (OFL) in the package,** or depend on a system font package?
-7. **DND integration:** Plasma's notification inhibition API from a user daemon (`org.freedesktop.Notifications` `Inhibit`): verify the M2 approach.
+7. ~~**DND integration**~~ Resolved 2026-12-25: Plasma's `Inhibit` works from a user daemon and ends with its bus connection. Evidence: `docs/planning/briefs/nudges-notes.md`.

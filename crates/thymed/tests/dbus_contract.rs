@@ -22,7 +22,13 @@ struct PrivateBus {
 impl PrivateBus {
     fn start() -> Self {
         let mut child = Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--print-address=1"])
+            // No service activation: an installed thymed must never answer a test.
+            .arg(concat!(
+                "--config-file=",
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../scripts/test-bus.conf"
+            ))
+            .args(["--nofork", "--print-address=1"])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
@@ -286,6 +292,41 @@ async fn snooze_rejects_unknown_preset() {
     .await
     .unwrap();
     assert!(ok);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn move_overdue_moves_what_today_says_it_would() {
+    let f = fixture().await;
+    let movable = async || {
+        let s: String = call(&f.client, AGENDA_IFACE, "Today", &()).await.unwrap();
+        json(&s)["overdue_movable"].as_u64().unwrap()
+    };
+    let before = movable().await;
+    assert!(before > 0, "the demo has overdue tasks");
+    let moved: u32 = call(&f.client, AGENDA_IFACE, "MoveOverdue", &())
+        .await
+        .unwrap();
+    assert_eq!(u64::from(moved), before);
+    assert_eq!(movable().await, 0);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn learning_is_reported_and_can_be_reset() {
+    let f = fixture().await;
+    let ok: bool = call(&f.client, AGENDA_IFACE, "Complete", &("demo:t-call",))
+        .await
+        .unwrap();
+    assert!(ok);
+    let events = async || {
+        let s: String = call(&f.client, CONTROL_IFACE, "Status", &()).await.unwrap();
+        json(&s)["learning"]["events"].as_u64()
+    };
+    assert_eq!(events().await, Some(1));
+    let removed: bool = call(&f.client, AGENDA_IFACE, "ResetLearning", &())
+        .await
+        .unwrap();
+    assert!(removed);
+    assert_eq!(events().await, Some(0));
 }
 
 #[tokio::test(flavor = "current_thread")]

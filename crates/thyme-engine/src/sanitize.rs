@@ -10,6 +10,8 @@
 
 use thyme_model::views::LockSnapshot;
 
+use crate::views::{ahead_kind_title, kind_title};
+
 /// Longest string on the lock screen, in characters.
 pub const MAX_CHARS: usize = 80;
 /// Largest snapshot JSON, in bytes.
@@ -83,6 +85,12 @@ pub fn clean(s: &str) -> String {
     cap(&words.join(" "))
 }
 
+/// [`clean`] a title; one with nothing left to show becomes `kind`.
+fn clean_title(s: &str, kind: &str) -> String {
+    let out = clean(s);
+    if out.is_empty() { kind.to_owned() } else { out }
+}
+
 /// Cap at [`MAX_CHARS`] characters with an ellipsis.
 pub fn cap(s: &str) -> String {
     if s.chars().count() <= MAX_CHARS {
@@ -112,7 +120,7 @@ pub fn sanitize(s: &mut LockSnapshot) {
         *a = clean(a);
     }
     if let Some(n) = &mut s.next {
-        n.title = clean(&n.title);
+        n.title = clean_title(&n.title, "Event");
         n.day_label = n.day_label.as_deref().map(clean);
         n.end_day_label = n.end_day_label.as_deref().map(clean);
         n.start = cap(&n.start);
@@ -120,18 +128,18 @@ pub fn sanitize(s: &mut LockSnapshot) {
     }
     s.timeline.truncate(MAX_TIMELINE);
     for t in &mut s.timeline {
-        t.title = clean(&t.title);
+        t.title = clean_title(&t.title, kind_title(t.kind));
         t.end_day_label = t.end_day_label.as_deref().map(clean);
         t.color = color(t.color.as_deref());
     }
     s.routine.items.truncate(MAX_ROUTINE);
     for r in &mut s.routine.items {
-        r.title = clean(&r.title);
+        r.title = clean_title(&r.title, "Routine");
         r.day_label = r.day_label.as_deref().map(clean);
     }
     s.ranked.truncate(MAX_RANKED);
     for r in &mut s.ranked {
-        r.title = clean(&r.title);
+        r.title = clean_title(&r.title, "Task");
         r.reason = clean(&r.reason);
     }
     s.drift_alert = s.drift_alert.as_deref().map(clean);
@@ -145,7 +153,7 @@ pub fn sanitize(s: &mut LockSnapshot) {
         d.routine_summary = clean(&d.routine_summary);
         d.items.truncate(MAX_AHEAD_ITEMS);
         for i in &mut d.items {
-            i.title = clean(&i.title);
+            i.title = clean_title(&i.title, ahead_kind_title(i.kind));
             i.time = cap(&i.time);
         }
     }
@@ -157,7 +165,7 @@ pub fn sanitize(s: &mut LockSnapshot) {
     }
     s.morning.top3.truncate(3);
     for t in &mut s.morning.top3 {
-        t.title = clean(&t.title);
+        t.title = clean_title(&t.title, "Task");
         t.detail = clean(&t.detail);
     }
     if s.layout.move_style != "fade" {

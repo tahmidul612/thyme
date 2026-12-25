@@ -50,7 +50,7 @@
    "title": "Call a friend",
    "start": "13:45",
    "end": "14:00",
-   "color": "#ea8b60",
+   "color": "#f0a45e",
    "past": false
   },
   {
@@ -68,7 +68,7 @@
    "title": "Desk reset",
    "start": "15:00",
    "end": "15:45",
-   "color": "#ea8b60",
+   "color": "#f0a45e",
    "past": false
   },
   {
@@ -178,7 +178,8 @@
    "meta": "Overdue by 2 days · P1",
    "overdue": true,
    "priority": 4,
-   "duration_min": 15
+   "duration_min": 15,
+   "recurring": false
   },
   {
    "task_id": "t2",
@@ -188,7 +189,8 @@
    "meta": "Today · 20 min",
    "overdue": false,
    "priority": 3,
-   "duration_min": 20
+   "duration_min": 20,
+   "recurring": false
   },
   {
    "task_id": "t3",
@@ -198,7 +200,8 @@
    "meta": "Today · P3",
    "overdue": false,
    "priority": 2,
-   "duration_min": 30
+   "duration_min": 30,
+   "recurring": false
   },
   {
    "task_id": "t4",
@@ -208,7 +211,8 @@
    "meta": "Tomorrow · 1 h",
    "overdue": false,
    "priority": 2,
-   "duration_min": 60
+   "duration_min": 60,
+   "recurring": false
   },
   {
    "task_id": "t5",
@@ -218,10 +222,13 @@
    "meta": "Every 2 days · 1 h",
    "overdue": true,
    "priority": 1,
-   "duration_min": 60
+   "duration_min": 60,
+   "recurring": true
   }
  ],
  "folded": 4,
+ "overdue": 2,
+ "overdue_movable": 1,
  "drift_alerts": [
   {
    "title": "Morning stretch",

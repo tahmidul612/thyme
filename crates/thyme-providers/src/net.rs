@@ -8,7 +8,20 @@ use crate::ProviderError;
 /// request or redirect to a non-https URL fails, so a server cannot
 /// downgrade a feed to plaintext.
 pub(crate) fn client(https_only: bool) -> Result<reqwest::Client, ProviderError> {
-    reqwest::Client::builder()
+    build(reqwest::Client::builder(), https_only)
+}
+
+/// The same, but a redirect is returned as the answer.
+pub(crate) fn client_without_redirects(https_only: bool) -> Result<reqwest::Client, ProviderError> {
+    let builder = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+    build(builder, https_only)
+}
+
+fn build(
+    builder: reqwest::ClientBuilder,
+    https_only: bool,
+) -> Result<reqwest::Client, ProviderError> {
+    builder
         .user_agent(concat!("thyme/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(30))
         .connect_timeout(Duration::from_secs(10))

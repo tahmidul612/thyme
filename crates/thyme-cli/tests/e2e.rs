@@ -49,7 +49,13 @@ fn demo_daemon_serves_the_done_criteria_commands() {
     };
     let home = tempfile::tempdir().unwrap();
     let mut bus = Command::new("dbus-daemon")
-        .args(["--session", "--nofork", "--print-address=1"])
+        // No service activation: an installed thymed must never answer a test.
+        .arg(concat!(
+            "--config-file=",
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scripts/test-bus.conf"
+        ))
+        .args(["--nofork", "--print-address=1"])
         .stdout(Stdio::piped())
         .spawn()
         .expect("dbus-daemon");
@@ -88,6 +94,23 @@ fn demo_daemon_serves_the_done_criteria_commands() {
     assert!(text.contains("Do next"), "{text}");
     assert!(text.contains("#1 "), "{text}");
 
+    // A reader that stops at once (`thyme today | head -0`) is not a crash.
+    for args in [
+        &["today"][..],
+        &["today", "--json"],
+        &["ahead"],
+        &["status"],
+    ] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let status = env_cmd(&thyme, &addr, home.path())
+            .args(args)
+            .stdout(writer)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{args:?}: {status}");
+    }
+
     let ahead = run(&thyme, &addr, home.path(), &["ahead"]);
     assert!(ahead.status.success());
     assert!(
@@ -115,7 +138,17 @@ fn demo_daemon_serves_the_done_criteria_commands() {
     let bad = run(&thyme, &addr, home.path(), &["lockscreen", "sideways"]);
     assert!(!bad.status.success());
 
-    // Demo mode never writes a cache or config.
+    let reset = run(&thyme, &addr, home.path(), &["learning", "reset"]);
+    assert!(reset.status.success());
+    let status = run(&thyme, &addr, home.path(), &["status"]);
+    let text = String::from_utf8(status.stdout).unwrap();
+    assert!(
+        text.contains("Learned ranking: not active yet, 0 events"),
+        "{text}"
+    );
+
+    // Demo mode never writes a cache, config or learned ranking.
+    assert!(!home.path().join(".local/state").exists());
     assert!(!home.path().join("cache").exists());
     assert!(!home.path().join("config").exists());
 }

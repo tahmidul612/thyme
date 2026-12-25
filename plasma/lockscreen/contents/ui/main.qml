@@ -15,8 +15,8 @@ WallpaperItem {
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0.0; color: "#21110a" }
-            GradientStop { position: 1.0; color: "#0e0503" }
+            GradientStop { position: 0.0; color: "#210d22" }
+            GradientStop { position: 1.0; color: "#0a030c" }
         }
     }
 
@@ -25,7 +25,7 @@ WallpaperItem {
         anchors.centerIn: parent
         visible: !root.agendaLive
         textFormat: Text.PlainText
-        color: "#c0b6a5"
+        color: "#c7b3a8"
         font.pixelSize: Math.max(48, Math.round(root.height * 0.13))
         font.weight: Font.Light
         text: Qt.formatTime(new Date(), "HH:mm")

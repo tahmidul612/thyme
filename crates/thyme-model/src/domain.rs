@@ -2,6 +2,7 @@
 
 use jiff::Timestamp;
 use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 
 /// When a task is due.
@@ -42,6 +43,32 @@ pub struct Task {
     pub recurring: bool,
     /// Human-readable recurrence (Todoist's due string), e.g. "every day".
     pub recurrence: Option<String>,
+    /// The IANA zone a timed due is fixed to. `None` for a floating one,
+    /// which keeps its clock time wherever the user is.
+    #[serde(default)]
+    pub due_zone: Option<String>,
+    /// The provider's id of the project. Names can change; this doesn't.
+    #[serde(default)]
+    pub project_id: Option<String>,
+    /// In a shared project, someone else is responsible for it.
+    #[serde(default)]
+    pub assigned_to_other: bool,
+}
+
+impl Task {
+    /// Give a floating due that was read in the zone `from` the same clock
+    /// time in the zone `to`.
+    pub fn move_zone(&mut self, from: &TimeZone, to: &TimeZone) {
+        if let Some(Due::At(ts)) = &mut self.due
+            && self.due_zone.is_none()
+            && let Ok(moved) = ts
+                .to_zoned_datetime(from.clone())
+                .datetime()
+                .to_zoned_datetime(to.clone())
+        {
+            *ts = moved.timestamp();
+        }
+    }
 }
 
 /// When an event happens.
@@ -87,9 +114,29 @@ pub struct Event {
     pub busy_only: bool,
     /// Part of a recurring series.
     pub recurring: bool,
+    /// Which calendar of the account, when it has several.
+    #[serde(default)]
+    pub calendar_ref: Option<CalendarRef>,
+}
+
+/// One calendar of an account that has several.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CalendarRef {
+    /// Stable id: the last part of the calendar's address on the server.
+    /// Names are not stable; whoever shares a calendar can change its name.
+    pub id: String,
+    /// Whether the server says it belongs to the user. False when unknown.
+    pub own: bool,
 }
 
 impl Event {
+    /// Names the calendar this event comes from: the account, plus the
+    /// calendar when the account has several.
+    pub fn source(&self) -> (&str, Option<&str>) {
+        let calendar = self.calendar_ref.as_ref().map(|c| c.id.as_str());
+        (&self.account, calendar)
+    }
+
     /// Start instant of a timed event.
     pub fn timed_range(&self) -> Option<(Timestamp, Timestamp)> {
         match self.when {

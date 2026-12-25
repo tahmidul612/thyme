@@ -46,9 +46,26 @@ mutate "dynamic Qt member"     Agenda.qml         's/^(\s*)function fetch\(\) \{
 mutate "numeric textFormat"    lock/QuietView.qml 's/^(\s*)PlainText \{/\1PlainText { textFormat: 2/'
 mutate "unpinned PlainText"    lock/PlainText.qml '/onTextFormatChanged/d'
 mutate "Popup"                 lock/LockView.qml  's/^(\s*)property real dx: 0/\1Popup { }\n\1property real dx: 0/'
+mutate "print()"               Agenda.qml         's/^(\s*)function fetch\(\) \{/\1function fetch() { print("x")/'
+mutate "aliased Qt"            Agenda.qml         's/^(\s*)function fetch\(\) \{/\1function fetch() { const q = Qt; q.beep()/'
+mutate "aliased console"       Agenda.qml         's/^(\s*)function fetch\(\) \{/\1function fetch() { const c = [console]/'
+mutate "eval"                  Agenda.qml         's/^(\s*)function fetch\(\) \{/\1function fetch() { eval("1")/'
+mutate "code after ' //'"      Agenda.qml         "s/^(\s*)function fetch\(\) \{/\1function fetch() { const s = 'a \/\/'; Qt.quit()/"
+mutate "accessible action"     lock/LockView.qml  's/^(\s*)property real dx: 0/\1Accessible.onPressAction: {}\n\1property real dx: 0/'
+mutate "BorderImage"           lock/LockView.qml  's/^(\s*)property real dx: 0/\1BorderImage { }\n\1property real dx: 0/'
+mutate "preview in QML"        lock/LockView.qml  's/^(\s*)property real dx: 0/\1property url p: "..\/..\/images\/x"\n\1property real dx: 0/'
 mutate "SystemBus"             Agenda.qml         's/DBus\.SessionBus\.asyncCall/DBus.SystemBus.asyncCall/'
 
 rm -rf "$work/pkg"; cp -r "$root/plasma/lockscreen" "$work/pkg"; : > "$work/pkg/contents/ui/libplugin.so"
 if "$check" "$work/pkg" "$ids" >/dev/null 2>&1; then echo "FAIL: compiled plugin not caught"; status=1; else echo "ok: compiled plugin"; fi
+
+images="$work/pkg/contents/images"
+rm -rf "$work/pkg"; cp -r "$root/plasma/lockscreen" "$work/pkg"; mkdir -p "$images"
+printf '\x89PNG\r\n\x1a\n' >"$images/lock-thumbnail-400x250.png"
+"$check" "$work/pkg" "$ids" >/dev/null 2>&1 || { echo "FAIL: preview picture rejected"; status=1; }
+cp "$images/lock-thumbnail-400x250.png" "$images/other.png"
+if "$check" "$work/pkg" "$ids" >/dev/null 2>&1; then echo "FAIL: unlisted picture not caught"; status=1; else echo "ok: unlisted picture"; fi
+rm "$images/other.png"; echo '<svg/>' >"$images/lock-thumbnail-400x250.png"
+if "$check" "$work/pkg" "$ids" >/dev/null 2>&1; then echo "FAIL: fake PNG not caught"; status=1; else echo "ok: fake PNG"; fi
 
 exit $status

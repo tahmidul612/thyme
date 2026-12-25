@@ -47,7 +47,7 @@ Maintainers only. Versions follow [SemVer](https://semver.org); the changelog is
 3. Open a PR titled `chore(release): vX.Y.Z` and merge it once CI passes.
 4. Tag the merge on `main` with a signed tag and push it: `git tag -s vX.Y.Z -m "Thyme X.Y.Z" && git push origin vX.Y.Z`.
 
-The tag starts `.github/workflows/release.yml`. It builds `thymed` and `thyme` for x86_64 and aarch64, zips both Plasma packages, writes `SHA256SUMS` and build-provenance attestations, and publishes the GitHub release with that version's changelog section.
+The tag starts `.github/workflows/release.yml`. It builds `thymed` and `thyme` for x86_64 and aarch64, packs them with the Plasma packages and the install scripts, zips both Plasma packages on their own too, writes `SHA256SUMS` and build-provenance attestations, and publishes the GitHub release with that version's changelog section.
 
 ## License
 

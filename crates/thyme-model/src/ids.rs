@@ -25,6 +25,8 @@ pub const XDG_DIR: &str = "thyme";
 pub const CONFIG_FILE: &str = "config.toml";
 /// Cache database file name inside `$XDG_CACHE_HOME/thyme/`.
 pub const CACHE_DB: &str = "cache.sqlite";
+/// Learned ranking file name inside `$XDG_STATE_HOME/thyme/`.
+pub const LEARNED_FILE: &str = "learned-ranking.json";
 /// `application` attribute on every Secret Service item we create.
 pub const SECRET_APP_ATTR: &str = "io.github.tahmidul612.thyme";
 /// Payload version carried in every JSON payload as `"v"`.

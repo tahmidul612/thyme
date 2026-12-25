@@ -47,7 +47,7 @@ Item {
 
     Glow {
         visible: !glows.secondary
-        tint: Theme.glowSage
+        tint: Theme.glowPlum
         size: 900
         x: 720
         y: 300

@@ -35,7 +35,8 @@ Item {
         return carriedHeight + (m - startMin) / (endMin - startMin) * (height - carriedHeight)
     }
 
-    // Routine steps grouped by time, so steps at the same minute share a row.
+    // Routine steps grouped into rows: steps too close to draw apart share one.
+    // A crowded row shows its two most relevant steps and counts the rest.
     readonly property var routineRows: {
         const rows = []
         for (const r of routineItems) {
@@ -43,32 +44,52 @@ Item {
             if (m < 0)
                 continue
             const last = rows.length ? rows[rows.length - 1] : null
-            if (last && last.min === m)
+            if (last && (last.min === m || Math.abs(yAt(m) - yAt(last.min)) < 16))
                 last.parts.push(r)
             else
-                rows.push({ min: m, parts: [r] })
+                rows.push({ min: m, parts: [r], more: 0 })
+        }
+        const weight = { next: 0, missed: 1, upcoming: 2, done: 3 }
+        const w = r => weight[r.state] === undefined ? 2 : weight[r.state]
+        for (const row of rows) {
+            if (row.parts.length > 2) {
+                const keep = row.parts.slice().sort((a, b) => w(a) - w(b)).slice(0, 2)
+                row.more = row.parts.length - 2
+                row.parts = row.parts.filter(p => keep.indexOf(p) >= 0)
+            }
         }
         return rows
     }
 
     readonly property int minBlockMin: Math.ceil(20 / Math.max(1, height - carriedHeight) * (endMin - startMin))
 
-    // Blocks with a greedy two-column split when they overlap.
+    // Overlapping blocks share the width in as many columns as they need.
     readonly property var blocks: {
         const out = []
-        let colEnd = [-1, -1]
         for (const t of timeline) {
             const s = Theme.toMin(t.start), e = Theme.toMin(t.end)
             if (s < 0)
                 continue
             // Short items still draw 18 px tall, so overlap uses the drawn extent.
-            const end = Math.max(e > s ? e : s + 15, s + lane.minBlockMin)
-            const col = s >= colEnd[0] ? 0 : 1
-            colEnd[col] = end
-            out.push({ item: t, start: s, end: end, col: col, overlap: false })
+            out.push({ item: t, start: s, end: Math.max(e > s ? e : s + 15, s + lane.minBlockMin), col: 0, cols: 1 })
         }
-        for (const b of out)
-            b.overlap = out.some(o => o !== b && o.start < b.end && b.start < o.end)
+        out.sort((a, b) => a.start - b.start)
+        let group = [], groupEnd = -1, colEnds = []
+        for (const b of out) {
+            if (b.start >= groupEnd) {
+                group = []
+                colEnds = []
+            }
+            let col = colEnds.findIndex(end => end <= b.start)
+            if (col < 0)
+                col = colEnds.length
+            colEnds[col] = b.end
+            b.col = col
+            group.push(b)
+            groupEnd = Math.max(group.length > 1 ? groupEnd : -1, b.end)
+            for (const g of group)
+                g.cols = colEnds.length
+        }
         return out
     }
 
@@ -89,7 +110,7 @@ Item {
                 width: 30
                 text: String(hourMark.modelData % 24).padStart(2, "0")
                 numSize: 13
-                color: Theme.fg4
+                color: Theme.fg3
             }
             Rectangle { x: 34; width: parent.width - 34; height: 1; color: Theme.line }
         }
@@ -138,13 +159,26 @@ Item {
             y: lane.yAt(modelData.min) - 9
             height: 18
             spacing: 10
-            readonly property real partWidth: (lane.blockX - 34 - 12) / modelData.parts.length - 21
+            readonly property real partWidth: (lane.blockX - 34 - 12) / modelData.parts.length - 21 - (modelData.more > 0 ? 18 : 0)
+
+            // Of two steps, a short one leaves its spare width to the other.
+            property var natural: ({})
+            function report(index, w) {
+                natural = Object.assign({}, natural, { [index]: w })
+            }
+            function widthFor(index) {
+                const other = modelData.parts.length === 2 ? natural[1 - index] : undefined
+                return other === undefined ? partWidth : Math.max(partWidth, 2 * partWidth - other)
+            }
 
             Repeater {
                 model: rrow.modelData.parts
                 delegate: Row {
                     id: step
                     required property var modelData
+                    required property int index
+                    readonly property real textWidth: stepTitle.implicitWidth
+                    onTextWidthChanged: rrow.report(index, textWidth)
                     spacing: 7
                     height: 18
                     Marker {
@@ -152,14 +186,23 @@ Item {
                         state_: String(step.modelData.state)
                     }
                     PlainText {
+                        id: stepTitle
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, rrow.partWidth)
+                        width: Math.min(implicitWidth, rrow.widthFor(step.index))
                         text: Theme.title(lane.snapshot, step.modelData.title, "routine")
                         font.pixelSize: 15
                         font.strikeout: step.modelData.state === "done"
-                        color: step.modelData.state === "done" ? Theme.fg4 : (step.modelData.state === "missed" ? Theme.warn : Theme.fg)
+                        color: step.modelData.state === "done" ? Theme.fg3 : (step.modelData.state === "missed" ? Theme.warn : Theme.fg)
                     }
                 }
+            }
+
+            PlainText {
+                visible: rrow.modelData.more > 0
+                anchors.verticalCenter: parent.verticalCenter
+                text: "+" + rrow.modelData.more
+                font.pixelSize: 15
+                color: Theme.fg3
             }
         }
     }
@@ -172,17 +215,18 @@ Item {
             readonly property var it: modelData.item
             readonly property bool suggested: it.kind === "suggested"
             readonly property bool busy: it.kind === "busy"
+            readonly property string fill: Theme.safeColor(it.color, "#ea9764")
             readonly property real fullW: lane.width - lane.blockX
-            x: lane.blockX + (modelData.overlap && modelData.col === 1 ? fullW / 2 + 2 : 0)
+            x: lane.blockX + modelData.col * (fullW + 4) / modelData.cols
             y: lane.yAt(modelData.start) + 1
-            width: modelData.overlap ? fullW / 2 - 2 : fullW
+            width: (fullW + 4) / modelData.cols - 4
             height: Math.max(18, lane.yAt(modelData.end) - lane.yAt(modelData.start) - 2)
 
             Rectangle {
                 anchors.fill: parent
                 visible: !blk.suggested
                 radius: 6
-                color: blk.busy ? Theme.track : Theme.safeColor(blk.it.color, Theme.calTask)
+                color: blk.busy ? Theme.track : blk.fill
                 border.width: blk.busy ? 0 : 1.5
                 border.color: Theme.ink
             }
@@ -220,7 +264,7 @@ Item {
                 text: Theme.title(lane.snapshot, blk.it.title, blk.it.kind)
                 font.pixelSize: 14
                 font.weight: Font.DemiBold
-                color: blk.suggested ? Theme.accent : (blk.busy ? Theme.fg3 : Theme.blockInk)
+                color: blk.suggested ? Theme.accent : (blk.busy ? Theme.fg3 : Theme.inkOn(blk.fill))
             }
         }
     }

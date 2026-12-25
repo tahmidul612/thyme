@@ -24,13 +24,13 @@ KCM.SimpleKCM {
 
         RadioButton {
             Kirigami.FormData.label: i18n("Face:")
-            text: i18n("Walnut (dark)")
+            text: i18n("Night plum (dark)")
             checked: page.cfg_face === "walnut" || page.cfg_face === ""
             ButtonGroup.group: faceGroup
             onToggled: if (checked) page.cfg_face = "walnut"
         }
         RadioButton {
-            text: i18n("Paper (light)")
+            text: i18n("Cream (light)")
             checked: page.cfg_face === "paper"
             ButtonGroup.group: faceGroup
             onToggled: if (checked) page.cfg_face = "paper"

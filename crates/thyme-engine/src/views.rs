@@ -14,9 +14,13 @@ use thyme_model::views::{
     TimelineItem, TimelineKind, WeekDay,
 };
 use thyme_model::{Due, Event, EventWhen, Task};
-use thyme_rank::{DayContext, Ranker, RuleRanker, human_mins};
+use thyme_rank::{
+    DayContext, LearnedModel, LearnedRanker, Ranker, RuleRanker, TaskFeatures, human_mins,
+};
 use thyme_routine::{DoneOccurrence, Occurrence, RoutineInput, late_label};
 
+use crate::hidden::HiddenProjects;
+use crate::review::{Coverage, is_movable, weekly_review};
 use crate::store::LogEntry;
 
 /// Everything a view is built from.
@@ -36,19 +40,104 @@ pub struct ViewInput<'a> {
     pub done: &'a [DoneOccurrence],
     /// Routine log for the week strip.
     pub log: &'a [LogEntry],
+    /// The days the routine log covers.
+    pub coverage: &'a Coverage,
+    /// Projects the lock screen hides, whatever they are called now.
+    pub hidden: &'a HiddenProjects,
     /// Sync health.
     pub sync: &'a SyncInfo,
+    /// The learned ranking, or `None` to rank by the plain rules.
+    pub model: Option<&'a LearnedModel>,
     /// Current generation.
     pub generation: u64,
 }
 
-/// Colour of suggested slots: the Hearth `accent` (walnut), `docs/design/tokens.md`.
-pub const SUGGESTED_COLOR: &str = "#ea8b60";
+fn busy_today(inp: &ViewInput<'_>, today: Date) -> Vec<(Timestamp, Timestamp)> {
+    timed_today(inp, today)
+        .iter()
+        .filter_map(|e| e.timed_range())
+        .collect()
+}
+
+/// What the learner needs to know about `task` as it is ranked now; `None`
+/// for routine tasks, which are never ranked.
+pub(crate) fn features(inp: &ViewInput<'_>, task: &Task) -> Option<TaskFeatures> {
+    if is_routine(task, inp.cfg) {
+        return None;
+    }
+    let today = inp.now.to_zoned_datetime(inp.tz.clone()).date();
+    Some(TaskFeatures::capture(
+        task,
+        &DayContext {
+            tasks: &[],
+            now: inp.now,
+            tz: inp.tz,
+            busy: &busy_today(inp, today),
+            cfg: &inp.cfg.ranking,
+        },
+    ))
+}
+
+/// The task id handed to clients: it also names the occurrence shown, so an
+/// action can tell whether that is still the current one. A recurring task
+/// keeps its id when it moves on.
+fn occurrence_id(t: &Task) -> String {
+    match &t.due {
+        Some(Due::At(ts)) => format!("{}@{}", t.id, ts.as_second()),
+        Some(Due::Date(d)) => format!("{}@{d}", t.id),
+        None => format!("{}@-", t.id),
+    }
+}
+
+/// [`day_view`] as clients get it, with ids that name the occurrence.
+pub(crate) fn client_day_view(inp: &ViewInput<'_>) -> DayView {
+    let mut day = day_view(inp);
+    for r in &mut day.ranked {
+        if let Some(t) = inp.tasks.iter().find(|t| t.id == r.task_id) {
+            r.task_id = occurrence_id(t);
+        }
+    }
+    day
+}
+
+/// The due date of the occurrence a client saw.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Seen(pub(crate) Option<Due>);
+
+/// Split an id from a client into the task id and, unless it is a plain id,
+/// the due date of the occurrence it names.
+pub(crate) fn split_occurrence(id: &str) -> (&str, Option<Seen>) {
+    let parse = |s: &str| {
+        if s == "-" {
+            return Some(Seen(None));
+        }
+        if let Ok(secs) = s.parse::<i64>() {
+            return Some(Seen(Some(Due::At(Timestamp::from_second(secs).ok()?))));
+        }
+        Some(Seen(Some(Due::Date(s.parse().ok()?))))
+    };
+    match id.rsplit_once('@').map(|(task, s)| (task, parse(s))) {
+        Some((task, Some(seen))) => (task, Some(seen)),
+        _ => (id, None),
+    }
+}
+
+/// The same test as `ranked[].overdue`.
+pub(crate) fn is_overdue(t: &Task, now: Timestamp, today: Date) -> bool {
+    match t.due {
+        Some(Due::At(ts)) => ts < now,
+        Some(Due::Date(d)) => d < today,
+        None => false,
+    }
+}
+
+/// Colour of suggested slots: the dark Hearth `accent`, `docs/design/tokens.md`.
+pub const SUGGESTED_COLOR: &str = "#f0a45e";
 
 /// Minutes in a "full" day for load bars.
 const FULL_DAY_MIN: i64 = 8 * 60;
 
-fn weekday_name(w: Weekday) -> &'static str {
+pub(crate) fn weekday_name(w: Weekday) -> &'static str {
     match w {
         Weekday::Monday => "Monday",
         Weekday::Tuesday => "Tuesday",
@@ -113,6 +202,11 @@ fn short(d: Date) -> String {
     format!("{} {}", &weekday_name(d.weekday())[..3], d.day())
 }
 
+/// e.g. "Sat 28 – Mon 30".
+pub(crate) fn range_label(first: Date, last: Date) -> String {
+    format!("{} – {}", short(first), short(last))
+}
+
 fn hhmm(ts: Timestamp, tz: &TimeZone) -> String {
     let t = ts.to_zoned_datetime(tz.clone()).time();
     format!("{:02}:{:02}", t.hour(), t.minute())
@@ -132,7 +226,7 @@ fn day_bounds(d: Date, tz: &TimeZone) -> (Timestamp, Timestamp) {
     (start, end)
 }
 
-fn add_days(d: Date, n: i64) -> Date {
+pub(crate) fn add_days(d: Date, n: i64) -> Date {
     d.checked_add(jiff::Span::new().days(n)).unwrap_or(d)
 }
 
@@ -154,7 +248,7 @@ fn task_date(t: &Task, tz: &TimeZone) -> Option<Date> {
     }
 }
 
-fn is_bin(title: &str) -> bool {
+pub(crate) fn is_bin(title: &str) -> bool {
     let t = title.to_lowercase();
     [
         "bin",
@@ -181,7 +275,7 @@ pub fn routine(inp: &ViewInput<'_>) -> Vec<Occurrence> {
     })
 }
 
-fn is_routine(t: &Task, cfg: &Config) -> bool {
+pub(crate) fn is_routine(t: &Task, cfg: &Config) -> bool {
     thyme_routine::is_routine_task(t, &cfg.routine)
 }
 
@@ -229,14 +323,14 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
         .collect();
 
     let timed = timed_today(inp, today);
-    let busy: Vec<(Timestamp, Timestamp)> = timed.iter().filter_map(|e| e.timed_range()).collect();
+    let busy = busy_today(inp, today);
     let next_ev = inp
         .events
         .iter()
         .filter_map(|e| e.timed_range().map(|r| (e, r)))
         .filter(|(_, (s, e))| *e > now && *s < plus(now, SignedDuration::from_hours(24)))
         .filter(|(e, _)| !thyme_routine::is_routine_event(e, &inp.cfg.routine))
-        .min_by_key(|(_, (s, _))| *s);
+        .min_by_key(|(_, (s, _))| next_order(*s, now));
     let next = next_ev.map(|(e, (s, en))| {
         let in_min = if s <= now {
             0
@@ -268,12 +362,13 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
     };
 
     let (ds, de) = day_bounds(today, tz);
-    let mut timeline: Vec<TimelineItem> = timed
+    // Sorted by instant: wall times repeat when the clocks go back.
+    let mut timeline: Vec<((Timestamp, Timestamp), TimelineItem)> = timed
         .iter()
         .filter_map(|e| {
             let (s, en) = e.timed_range()?;
             let (end, end_day_label) = end_parts(en, today, today, tz);
-            Some(TimelineItem {
+            let item = TimelineItem {
                 id: e.id.clone(),
                 kind: if e.busy_only {
                     TimelineKind::Busy
@@ -289,7 +384,8 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                 joinable: e.url.is_some()
                     && en > now
                     && minus(s, SignedDuration::from_mins(10)) <= now,
-            })
+            };
+            Some(((s.max(ds), en), item))
         })
         .collect();
     let candidates: Vec<Task> = inp
@@ -311,7 +407,7 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                 )),
             );
             let (end_s, end_day_label) = end_parts(end, today, today, tz);
-            timeline.push(TimelineItem {
+            let item = TimelineItem {
                 id: t.id.clone(),
                 kind: TimelineKind::Task,
                 title: t.title.clone(),
@@ -321,22 +417,27 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                 color: None,
                 past: end <= now,
                 joinable: false,
-            });
+            };
+            timeline.push(((ts, end), item));
         }
     }
 
     // The ranker orders on a quarter-hour clock itself (stable order) and
     // writes reasons against the real time.
-    let ranking = RuleRanker.rank(&DayContext {
+    let day = DayContext {
         tasks: &candidates,
         now,
         tz,
         busy: &busy,
         cfg: &inp.cfg.ranking,
-    });
+    };
+    let ranking = match inp.model {
+        Some(m) => LearnedRanker::new(m).rank(&day),
+        None => RuleRanker.rank(&day),
+    };
     for s in &ranking.suggestions {
         if let Some(t) = candidates.iter().find(|t| t.id == s.task_id) {
-            timeline.push(TimelineItem {
+            let item = TimelineItem {
                 id: t.id.clone(),
                 kind: TimelineKind::Suggested,
                 title: t.title.clone(),
@@ -346,10 +447,12 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                 color: Some(SUGGESTED_COLOR.to_owned()),
                 past: false,
                 joinable: false,
-            });
+            };
+            timeline.push(((s.start, s.end), item));
         }
     }
-    timeline.sort_by(|a, b| a.start.cmp(&b.start).then_with(|| a.end.cmp(&b.end)));
+    timeline.sort_by_key(|(span, _)| *span);
+    let timeline = timeline.into_iter().map(|(_, item)| item).collect();
 
     let ranked = ranking
         .ranked
@@ -366,9 +469,19 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                 overdue: r.overdue,
                 priority: t.priority,
                 duration_min: t.duration_min,
+                recurring: t.recurring,
             })
         })
         .collect();
+
+    let overdue = candidates
+        .iter()
+        .filter(|t| is_overdue(t, now, today))
+        .count();
+    let movable = candidates
+        .iter()
+        .filter(|t| is_movable(t, inp.cfg, now, today))
+        .count();
 
     let occ = routine(inp);
     let mut drift_alerts: Vec<DriftAlert> = occ
@@ -413,6 +526,8 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
         routine,
         ranked,
         folded: ranking.folded,
+        overdue: u32::try_from(overdue).unwrap_or(u32::MAX),
+        overdue_movable: u32::try_from(movable).unwrap_or(u32::MAX),
         drift_alerts,
         month,
     }
@@ -467,15 +582,15 @@ fn month_view(inp: &ViewInput<'_>, today: Date) -> MonthView {
     }
 }
 
-struct DayLoad {
+pub(crate) struct DayLoad {
     items: Vec<AheadItem>,
-    minutes: i64,
+    pub(crate) minutes: i64,
     chores: usize,
     events: usize,
     routine: usize,
 }
 
-fn load_for(inp: &ViewInput<'_>, d: Date) -> DayLoad {
+pub(crate) fn load_for(inp: &ViewInput<'_>, d: Date) -> DayLoad {
     let tz = inp.tz;
     let (ds, de) = day_bounds(d, tz);
     let mut timed: Vec<(Timestamp, AheadItem)> = Vec::new();
@@ -548,11 +663,11 @@ fn load_for(inp: &ViewInput<'_>, d: Date) -> DayLoad {
     }
 }
 
-fn pct(minutes: i64) -> u8 {
+pub(crate) fn pct(minutes: i64) -> u8 {
     u8::try_from((minutes * 100 / FULL_DAY_MIN).clamp(0, 100)).unwrap_or(100)
 }
 
-fn load_label(l: &DayLoad) -> String {
+pub(crate) fn load_label(l: &DayLoad) -> String {
     let mut parts = Vec::new();
     if l.chores > 0 {
         parts.push(format!(
@@ -664,6 +779,7 @@ pub fn ahead_view(inp: &ViewInput<'_>, days: u32) -> AheadView {
         days: out_days,
         week,
         someday_pick,
+        review: weekly_review(inp, today),
     }
 }
 
@@ -699,7 +815,7 @@ pub struct LockInput {
     pub state: LockState,
 }
 
-fn kind_title(kind: TimelineKind) -> &'static str {
+pub(crate) fn kind_title(kind: TimelineKind) -> &'static str {
     match kind {
         TimelineKind::Event => "Event",
         TimelineKind::Task | TimelineKind::Suggested => "Task",
@@ -707,7 +823,7 @@ fn kind_title(kind: TimelineKind) -> &'static str {
     }
 }
 
-fn ahead_kind_title(kind: AheadKind) -> &'static str {
+pub(crate) fn ahead_kind_title(kind: AheadKind) -> &'static str {
     match kind {
         AheadKind::Task => "Task",
         AheadKind::Event | AheadKind::Allday => "Event",
@@ -960,6 +1076,24 @@ pub fn lock_snapshot(
     }
 }
 
+/// How long before its start an event takes over `next` from a running one:
+/// when the panel starts to show it.
+const NEXT_LEAD: SignedDuration = SignedDuration::from_mins(30);
+
+/// Sort key for `next`, lowest first: an event about to start, then the
+/// running one that started last (so a meeting inside a conference stays
+/// until it ends), then the first of the later ones.
+fn next_order(start: Timestamp, now: Timestamp) -> (u8, SignedDuration) {
+    let wait = start.duration_since(now);
+    if wait <= SignedDuration::ZERO {
+        (1, wait.abs())
+    } else if wait <= NEXT_LEAD {
+        (0, wait)
+    } else {
+        (2, wait)
+    }
+}
+
 /// Instants today at which the views may roll over.
 pub fn boundaries(inp: &ViewInput<'_>) -> Vec<Timestamp> {
     let today = inp.now.to_zoned_datetime(inp.tz.clone()).date();
@@ -969,7 +1103,7 @@ pub fn boundaries(inp: &ViewInput<'_>) -> Vec<Timestamp> {
     let mut out = vec![midnight];
     for e in inp.events {
         if let Some((s, en)) = e.timed_range() {
-            out.extend([minus(s, join), s, en]);
+            out.extend([minus(s, NEXT_LEAD), minus(s, join), s, en]);
         }
     }
     for t in inp.tasks {
@@ -1003,6 +1137,7 @@ mod tests {
             url: url.then(|| "https://meet.google.com/x".to_owned()),
             busy_only: false,
             recurring: false,
+            calendar_ref: None,
         }
     }
 
@@ -1018,7 +1153,10 @@ mod tests {
             events,
             done: &[],
             log: &[],
+            coverage: &Coverage::default(),
+            hidden: &HiddenProjects::default(),
             sync: &sync,
+            model: None,
             generation: 1,
         };
         let day = day_view(&inp);
@@ -1070,6 +1208,73 @@ mod tests {
         )];
         let (day, _) = build("2026-11-27T10:00:00Z", "Europe/London", &events);
         assert_eq!(day.next.unwrap().day_label, None);
+    }
+
+    #[test]
+    fn an_event_about_to_start_takes_over_next_from_a_running_one() {
+        let events = [
+            ev(
+                "conference",
+                "2026-11-26T09:00:00Z",
+                "2026-11-28T17:00:00Z",
+                false,
+            ),
+            ev(
+                "dentist",
+                "2026-11-27T15:00:00Z",
+                "2026-11-27T15:30:00Z",
+                false,
+            ),
+            ev(
+                "call",
+                "2026-11-27T15:20:00Z",
+                "2026-11-27T15:50:00Z",
+                false,
+            ),
+        ];
+        for (now, want, in_min) in [
+            ("14:29:59", "conference", 0),
+            ("14:30:00", "dentist", 30),
+            ("14:59:00", "dentist", 1),
+            ("15:20:00", "call", 0),
+            ("15:49:59", "call", 0),
+            ("15:50:00", "conference", 0),
+        ] {
+            let (day, lock) = build(&format!("2026-11-27T{now}Z"), "Europe/London", &events);
+            let n = day.next.unwrap();
+            assert_eq!((n.title.as_str(), n.in_min), (want, in_min), "at {now}");
+            assert_eq!(lock.next.unwrap().title, want, "lock screen at {now}");
+        }
+        // Once it has started, the event stays until it ends.
+        let (day, _) = build("2026-11-27T15:10:00Z", "Europe/London", &events[..2]);
+        assert_eq!(day.next.unwrap().title, "dentist");
+    }
+
+    #[test]
+    fn the_views_roll_over_when_next_changes_hands() {
+        let events = [ev(
+            "dentist",
+            "2026-11-27T15:00:00Z",
+            "2026-11-27T15:30:00Z",
+            false,
+        )];
+        let tz = TimeZone::UTC;
+        let inp = ViewInput {
+            now: "2026-11-27T14:00:00Z".parse().unwrap(),
+            tz: &tz,
+            cfg: &Config::default(),
+            tasks: &[],
+            events: &events,
+            done: &[],
+            log: &[],
+            coverage: &Coverage::default(),
+            hidden: &HiddenProjects::default(),
+            sync: &SyncInfo::default(),
+            model: None,
+            generation: 1,
+        };
+        let first = boundaries(&inp).into_iter().min().unwrap();
+        assert_eq!(first, "2026-11-27T14:30:00Z".parse().unwrap());
     }
 
     #[test]
@@ -1185,6 +1390,7 @@ mod tests {
             url: Some("https://meet.google.com/x".into()),
             busy_only: false,
             recurring: false,
+            calendar_ref: None,
         };
         let events = vec![ev(Timestamp::MIN, Timestamp::MAX), ev(now, Timestamp::MAX)];
         let tasks = vec![Task {
@@ -1200,6 +1406,9 @@ mod tests {
             duration_min: Some(u32::MAX),
             recurring: true,
             recurrence: None,
+            due_zone: None,
+            project_id: None,
+            assigned_to_other: false,
         }];
         let sync = SyncInfo::default();
         let inp = ViewInput {
@@ -1210,7 +1419,10 @@ mod tests {
             events: &events,
             done: &[],
             log: &[],
+            coverage: &Coverage::default(),
+            hidden: &HiddenProjects::default(),
             sync: &sync,
+            model: None,
             generation: 1,
         };
         let day = day_view(&inp);

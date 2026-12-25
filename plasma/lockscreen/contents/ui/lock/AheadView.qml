@@ -8,9 +8,10 @@ Item {
     property var snapshot: ({})
     property bool shown: true
     property bool dimmed: false
+    property bool stale: false
     property bool reduceMotion: false
 
-    opacity: shown ? (dimmed ? 0.35 : 1) : 0
+    opacity: shown ? (dimmed ? Theme.asideOpacity : 1) : 0
     visible: opacity > 0
     Behavior on opacity {
         NumberAnimation { duration: ahead.reduceMotion ? 0 : Theme.fade; easing.type: Easing.InOutSine }
@@ -27,12 +28,23 @@ Item {
         width: Theme.canvasWidth - 144 - (chip.visible ? chip.width + 40 : 0)
         spacing: 0
 
-        PlainText {
-            text: qsTr("AHEAD")
-            font.pixelSize: 14
-            font.weight: Font.DemiBold
-            font.letterSpacing: 1.7
-            color: Theme.fg3
+        Row {
+            spacing: 14
+            PlainText {
+                id: headLabel
+                text: qsTr("AHEAD")
+                font.pixelSize: 14
+                font.weight: Font.DemiBold
+                font.letterSpacing: 1.7
+                color: Theme.fg3
+            }
+            PlainText {
+                visible: ahead.stale
+                anchors.baseline: headLabel.baseline
+                text: qsTr("Not synced recently")
+                font.pixelSize: 15
+                color: Theme.fg3
+            }
         }
         PlainText {
             width: parent.width
@@ -44,7 +56,7 @@ Item {
         PlainText {
             width: parent.width
             topPadding: 12
-            visible: ahead.snapshot.titles !== false
+            visible: Theme.showTitles(ahead.snapshot)
             text: Theme.str(ahead.aheadData.summary)
             font.pixelSize: 20
             color: Theme.fg2
@@ -73,6 +85,16 @@ Item {
             font.pixelSize: 16
             color: Theme.fg2
         }
+    }
+
+    PlainText {
+        visible: ahead.days.length === 0
+        x: 72
+        anchors.top: head.bottom
+        anchors.topMargin: 56
+        text: qsTr("The next days aren’t available yet")
+        font.pixelSize: 20
+        color: Theme.fg2
     }
 
     Row {
@@ -161,17 +183,24 @@ Item {
                             width: parent.width - 77
                             text: Theme.title(ahead.snapshot, entry.modelData.title, entry.modelData.kind)
                             font.pixelSize: 17
-                            lineHeight: 1.35
                         }
                     }
                 }
 
                 PlainText {
+                    visible: Theme.list(day.modelData.items, 1).length === 0
+                    text: qsTr("Nothing planned")
+                    font.pixelSize: 17
+                    color: Theme.fg3
+                }
+
+                PlainText {
+                    visible: text.length > 0
                     width: parent.width
                     topPadding: 4
                     text: Theme.str(day.modelData.routine_summary)
                     font.pixelSize: 15
-                    color: Theme.fg4
+                    color: Theme.fg3
                 }
             }
         }

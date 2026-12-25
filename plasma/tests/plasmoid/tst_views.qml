@@ -3,6 +3,8 @@ import QtTest
 
 import "../../build/io.github.tahmidul612.thyme.clock/contents/ui"
 import "../../build/io.github.tahmidul612.thyme.clock/contents/ui/Util.js" as Util
+import "../../build/io.github.tahmidul612.thyme.clock/contents/ui/Glyphs.js" as Glyphs
+import "../../dev/Scenarios.js" as Sc
 import "FixtureTokens.js" as F
 
 // Every plasmoid view renders the contract fixtures without a single QML
@@ -44,6 +46,7 @@ TestCase {
             calls: calls,
             complete: (id, done) => { calls.push(["Complete", id]); done(ok) },
             snooze: (id, preset, done) => { calls.push(["Snooze", id, preset]); done(ok) },
+            moveOverdue: done => { calls.push(["MoveOverdue"]); done(ok ? 5 : 0, true, false) },
             catchUp: done => { calls.push(["CatchUp"]); if (done) done(1) },
             join: id => { calls.push(["Join", id]) },
             requestSync: () => { calls.push(["Refresh"]) }
@@ -270,7 +273,7 @@ TestCase {
         const d = clone(dayFixture)
         d.timeline = [
             { id: "a", kind: "task", title: "Order a birthday card", start: "10:30", end: "10:40", color: "#e3966a", past: false },
-            { id: "b", kind: "suggested", title: "Call a friend", start: "10:40", end: "10:55", color: "#ea8b60", past: false },
+            { id: "b", kind: "suggested", title: "Call a friend", start: "10:40", end: "10:55", color: "#f0a45e", past: false },
             { id: "c", kind: "event", title: "Dentist check-up", start: "11:00", end: "11:15", color: "#669ca9", past: false }
         ]
         const p = make(popupC, { tokens: tokensFor("walnut"), day: d, now: lunchSoon })
@@ -355,5 +358,433 @@ TestCase {
         compare(Util.parsePayload("{oops"), null)
         compare(Util.parsePayload("{\"v\":2}"), null)
         compare(Util.parsePayload("{\"v\":1,\"a\":3}").a, 3)
+    }
+
+    // ── Pass 3 ───────────────────────────────────────────────
+
+    // Every view draws every stress day, at 1x and 1.5x fonts, without a warning
+    // and without a visible control outside the popup.
+    function test_stress_days_data() {
+        const rows = []
+        const d = dayFixture, a = aheadFixture
+        const days = { plain: d, long: Sc.dayLong(d), empty: Sc.dayEmpty(d), crowded: Sc.dayCrowded(d), offline: Sc.daySync(d, "offline", 1500), silent: Sc.daySync(d, "silent", 3) }
+        for (const k in days)
+            for (const s of [1, 1.5])
+                rows.push({ tag: k + "/" + s, day: days[k], ahead: k === "long" ? Sc.aheadLong(a) : (k === "empty" ? Sc.aheadEmpty(a) : a), scale: s })
+        return rows
+    }
+    function test_stress_days(data) {
+        const t = tokensFor("walnut")
+        t.s = data.scale
+        const p = createTemporaryObject(popupC, tc, { tokens: t, day: clone(data.day), now: lunchSoon })
+        p.width = p.implicitWidth
+        waitForRendering(p)
+        for (const b of controls(p)) {
+            const r = b.mapToItem(p, 0, 0, b.width, b.height)
+            verify(r.x >= 0 && r.x + r.width <= p.width + 0.5, (b.Accessible.name || b.text) + " is inside the popup: " + r)
+        }
+        const catchUp = findChild(p, "catchUp")
+        for (const l of catchUp.parent.children)
+            if (l !== catchUp && l.visible && l.text)
+                verify(l.x + l.width <= catchUp.x || !catchUp.visible, "'" + l.text + "' stays clear of Catch up")
+        make(deskC, { tokens: t, day: clone(data.day), ahead: clone(data.ahead), now: lunchSoon })
+        make(hC, { tokens: t, day: clone(data.day), now: lunchSoon })
+        make(vC, { tokens: t, day: clone(data.day), now: lunchSoon, width: 30 })
+        make(tipC, { tokens: t, day: clone(data.day), now: lunchSoon })
+    }
+
+    // Visible, enabled buttons under an item.
+    function controls(item, out) {
+        out = out || []
+        if (!item || !item.visible)
+            return out
+        if (item.focusPolicy !== undefined && item.clicked !== undefined)
+            out.push(item)
+        for (const k of item.children)
+            controls(k, out)
+        return out
+    }
+
+    // Before the first payload the popup and the card say so, and never call the day empty.
+    function test_waiting_is_not_empty_data() {
+        return [{ tag: "waiting", problem: "" }, { tag: "silent", problem: "silent" }, { tag: "unreadable", problem: "unreadable" }]
+    }
+    function test_waiting_is_not_empty(data) {
+        for (const c of [popupC, deskC]) {
+            const v = make(c, { tokens: tokensFor("walnut"), day: null, now: lunchSoon, problem: data.problem })
+            const n = findChild(v, "notRunning")
+            verify(n.visible)
+            compare(n.mode, data.tag)
+            verify(textsOf(v).indexOf("Nothing left today") < 0)
+        }
+    }
+
+    function test_desktop_stale_and_empty() {
+        const stale = make(deskC, { tokens: tokensFor("walnut"), day: Sc.daySync(dayFixture, "stale", 47), ahead: clone(aheadFixture), now: lunchSoon })
+        verify(textsOf(stale).indexOf("Stale · updated 47 min ago") >= 0, textsOf(stale).join("|"))
+        const signin = make(deskC, { tokens: tokensFor("walnut"), day: Sc.daySync(dayFixture, "needs_signin"), ahead: clone(aheadFixture), now: lunchSoon })
+        verify(findChild(signin, "attentionBanner").visible)
+        const empty = make(deskC, { tokens: tokensFor("walnut"), day: Sc.dayEmpty(dayFixture), ahead: Sc.aheadEmpty(aheadFixture), now: lunchSoon })
+        compare(textsOf(empty).filter(t => t === "Nothing planned").length, 3)
+    }
+
+    // A slow "no" arrives after the row has left: the row returns and the user is told.
+    function test_late_refusal_brings_the_row_back() {
+        let answer = null
+        const acts = fakeActions(true)
+        acts.complete = (id, done) => { answer = done }
+        const p = make(popupC, { tokens: tokensFor("walnut"), day: clone(dayFixture), now: lunchSoon, actions: acts })
+        mouseClick(findChild(findChild(p, "taskRow-t1"), "check"))
+        tryVerify(() => findChild(p, "taskRow-t1") === null, 2000, "the row leaves")
+        p.day = clone(dayFixture) // a poll in between doesn't bring it back early
+        wait(50)
+        verify(findChild(p, "taskRow-t1") === null)
+        answer(false, true)
+        tryVerify(() => findChild(p, "taskRow-t1") !== null, 1000, "the row is back")
+        const notice = findChild(p, "notice")
+        verify(notice.visible && notice.text.indexOf("Reply to landlord") >= 0, notice.text)
+        mouseClick(findChild(notice, "dismissNotice"))
+        verify(!notice.visible)
+    }
+
+    function test_other_failures_are_told() {
+        const d = clone(dayFixture)
+        d.next.joinable = true
+        const acts = fakeActions(true)
+        acts.join = (id, done) => done(false, true)
+        acts.catchUp = done => done(0, true)
+        acts.requestSync = done => done(false, false)
+        const p = make(popupC, { tokens: tokensFor("walnut"), day: d, now: new Date(2026, 10, 27, 13, 52), actions: acts })
+        const notice = findChild(p, "notice")
+        mouseClick(findAll(p, "join").filter(j => j.visible)[0])
+        verify(notice.text.indexOf("meeting link") >= 0, notice.text)
+        waitForRendering(p)
+        mouseClick(findChild(p, "catchUp"))
+        verify(notice.text.indexOf("routine") >= 0, notice.text)
+        findAll(p, "")
+        controls(p).filter(b => b.Accessible.name === "Sync now")[0].clicked()
+        verify(notice.text.indexOf("sync") >= 0, notice.text)
+    }
+
+    // A poll with the same tasks keeps the rows, the focus and the open chips.
+    function test_poll_keeps_focus_and_snooze() {
+        const p = make(popupC, { tokens: tokensFor("walnut"), day: clone(dayFixture), now: lunchSoon, actions: fakeActions(true) })
+        const row = findChild(p, "taskRow-t2")
+        const snooze = findChild(row, "snooze")
+        snooze.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Space)
+        verify(row.snoozing)
+        const d = clone(dayFixture)
+        d.generation = 43
+        d.now = "13:43"
+        p.day = d
+        wait(20)
+        verify(findChild(p, "taskRow-t2") === row, "same row object")
+        verify(snooze.activeFocus && row.snoozing)
+        keyClick(Qt.Key_Escape)
+        verify(!row.snoozing && snooze.activeFocus, "Escape closes the chips and keeps the focus")
+    }
+
+    function test_keyboard_reaches_and_works() {
+        const acts = fakeActions(true)
+        const d = clone(dayFixture)
+        d.next.joinable = true
+        const p = make(popupC, { tokens: tokensFor("walnut"), day: d, now: new Date(2026, 10, 27, 13, 52), actions: acts })
+        const want = controls(p)
+        const seen = []
+        for (let i = 0; i < want.length + 3; ++i) {
+            keyClick(Qt.Key_Tab)
+            const f = p.Window.activeFocusItem
+            if (want.indexOf(f) >= 0 && seen.indexOf(f) < 0) {
+                seen.push(f)
+                verify(f.visualFocus, "focus is visible on " + f.Accessible.name)
+                verify(f.Accessible.name.length > 0, "the control has a name")
+            }
+        }
+        compare(seen.length, want.length, "Tab reaches every control")
+        findChild(findChild(p, "taskRow-t1"), "check").forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Return)
+        compare(acts.calls[0][0], "Complete")
+        tryVerify(() => findChild(p, "taskRow-t1") === null, 2000)
+        tryVerify(() => findChild(findChild(p, "taskRow-t2"), "check").activeFocus, 1000, "the next task takes the focus")
+    }
+
+    // A popup shorter than its day scrolls, and follows the keyboard.
+    function test_short_popup_scrolls_to_focus() {
+        const p = make(popupC, { tokens: tokensFor("walnut"), day: clone(dayFixture), now: lunchSoon, height: 420 })
+        const s = findChild(p, "scroller")
+        verify(s.interactive)
+        findChild(p, "catchUp").forceActiveFocus(Qt.TabFocusReason)
+        const b = findChild(p, "catchUp")
+        tryVerify(() => { const r = b.mapToItem(p, 0, 0, b.width, b.height); return r.y >= 0 && r.y + r.height <= 420 }, 1000)
+    }
+
+    // WCAG AA for each token pair the views use, over a black and a white backdrop.
+    function test_contrast_data() {
+        const rows = []
+        for (const f of ["walnut", "paper"])
+            for (const back of ["#000000", "#ffffff"])
+                rows.push({ tag: f + " over " + back, face: Theme[f], back: back })
+        return rows
+    }
+    function test_contrast(data) {
+        const t = data.face
+        const a = hex => hex.length === 9 ? parseInt(hex.substr(1, 2), 16) / 255 : 1
+        const on = (top, under) => Util.mix(top, under, a(top))
+        const surface = on(t.surface, data.back)
+        const check = (name, fg, bg, need) => verify(Util.contrast(fg, bg) >= need, name + ": " + Util.contrast(fg, bg).toFixed(2) + " < " + need)
+        const pairs = { surface: ["fg", "fg2", "fg3", "accentText", "warn"], chip: ["fg", "fg2", "fg3", "accentText"], warnSoft: ["fg", "fg3", "accentText", "warn"],
+                        accentSoft: ["fg", "fg3", "accentText"], track: ["fg3"] }
+        for (const bg in pairs)
+            for (const fg of pairs[bg])
+                check(fg + " on " + bg, t[fg], bg === "surface" ? surface : on(t[bg], surface), 4.5)
+        check("accentInk on accent", t.accentInk, t.accent, 4.5)
+        check("check ring", t.fg3, surface, 3)
+        check("load bar", t.accent, on(t.track, surface), 3)
+        // Blocks in any calendar colour, past ones and stale ones.
+        for (const c of [t.calWork, t.calHome, t.calTask, "#0b3d91", "#7a1f3d", "#ffe082", "#808080", "#ff0000", "#000000", "#ffffff"]) {
+            check("ink on " + c, Util.inkOn(c), c, 4.5)
+            check("ink on stale " + c, Util.inkOn(Util.faded(c)), Util.faded(c), 4.5)
+        }
+        for (const c of [t.calWork, t.calHome, t.calTask, "#0b3d91", "#ffe082"])
+            check("past " + c, t.fg, Util.mix(c, t.surface, 0.35), 4.5)
+        // Any Plasma accent the user follows.
+        for (const c of ["#3daee9", "#81a1c1", "#ffff00", "#1d1d6b"])
+            check("accent " + c, Util.readable(c, Util.mix(c, t.surface, 0.16), t.fg, 4.5), Util.mix(c, t.surface, 0.16), 4.5)
+    }
+
+    function test_reduced_motion() {
+        const t = tokensFor("walnut")
+        t.quick = t.standard = t.slow = t.exit = t.exitDelay = t.breathe = 0
+        const p = make(popupC, { tokens: t, day: clone(dayFixture), now: lunchSoon, actions: fakeActions(true) })
+        mouseClick(findChild(findChild(p, "taskRow-t1"), "check"))
+        tryVerify(() => findChild(p, "taskRow-t1") === null, 100, "the row goes at once")
+    }
+
+    function test_normalize() {
+        compare(Util.normalizeDay({ v: 1 }), null)
+        compare(Util.normalizeDay({ v: 1, date: "2026-11-27", timeline: "x", ranked: [] }), null)
+        compare(Util.normalizeAhead({ v: 1 }), null)
+        const d = Util.normalizeDay(clone(dayFixture))
+        compare(JSON.stringify(d.timeline.map(t => [t.id, t.start, t.end, t.color])), JSON.stringify(dayFixture.timeline.map(t => [t.id, t.start, t.end, t.color])))
+        compare(d.ranked.length, dayFixture.ranked.length)
+        compare(Util.normalizeAhead(clone(aheadFixture)).days.length, aheadFixture.days.length)
+    }
+
+    // ── Brand files ──────────────────────────────────────────
+
+    // The drawings load in both faces, and only in the states they belong to.
+    function test_illustrations_data() {
+        return [{ tag: "walnut" }, { tag: "paper" }]
+    }
+    function test_illustrations(data) {
+        const t = tokensFor(data.tag)
+        const empty = make(popupC, { tokens: t, day: Sc.dayEmpty(dayFixture), now: lunchSoon })
+        verify(findChild(findChild(empty, "emptyDay"), "illustration").visible)
+        const full = make(popupC, { tokens: t, day: clone(dayFixture), now: lunchSoon })
+        verify(!findChild(findChild(full, "emptyDay"), "illustration").visible)
+        const names = { "": "", silent: "offline", unreadable: "offline" }
+        for (const problem in names) {
+            const p = make(popupC, { tokens: t, day: null, problem: problem, now: lunchSoon })
+            const i = findChild(findChild(p, "notRunning"), "illustration")
+            compare(i.name, names[problem])
+            compare(i.visible, names[problem] !== "")
+        }
+        const off = make(popupC, { tokens: t, running: false })
+        verify(findChild(findChild(off, "notRunning"), "illustration").visible)
+    }
+
+    Component { id: iconC; Icon {} }
+    function test_glyph_cuts() {
+        for (const g of [Glyphs.settings, Glyphs.offline, Glyphs.secretsLocked, Glyphs.snooze]) {
+            for (const size of [16, 22]) {
+                const i = createTemporaryObject(iconC, tc, { path: g, size: size })
+                compare(i.grid, size)
+                verify(g[size].length > 0)
+            }
+        }
+        compare(createTemporaryObject(iconC, tc, { path: "M0 0L1 1" }).grid, 24)
+    }
+
+    // ── v0.2 fields ──────────────────────────────────────────
+
+    // The total covers folded tasks; an older daemon leaves only the ranked ones to count.
+    function test_overdue_total() {
+        const d = clone(dayFixture)
+        d.overdue = 7
+        const p = make(popupC, { tokens: tokensFor("walnut"), day: d, now: lunchSoon })
+        verify(textsOf(p).indexOf("7 overdue") >= 0, textsOf(p).join("|"))
+        compare(make(tipC, { tokens: tokensFor("walnut"), day: d, now: lunchSoon }).overdue, 7)
+        const folded = clone(dayFixture)
+        folded.ranked.forEach(t => { t.overdue = false })
+        folded.overdue = 1
+        verify(make(vC, { tokens: tokensFor("walnut"), day: folded, now: lunchSoon }).anyOverdue)
+        const old = Sc.dayOldDaemon(dayFixture)
+        compare(make(tipC, { tokens: tokensFor("walnut"), day: old, now: lunchSoon }).overdue, 2)
+        compare(Util.overdueCount(Util.normalizeDay(clone(old))), 2)
+        compare(Util.overdueCount(Util.normalizeDay(Object.assign(clone(old), { overdue: "lots" }))), 2)
+        compare(Util.overdueCount(Util.normalizeDay(Object.assign(clone(old), { overdue: 0 }))), 0)
+    }
+
+    function test_repeating_tasks_have_no_snooze() {
+        const p = make(popupC, { tokens: tokensFor("walnut"), day: Util.normalizeDay(clone(dayFixture)), now: lunchSoon })
+        verify(!findChild(findChild(p, "taskRow-t5"), "snooze").visible)
+        verify(findChild(findChild(p, "taskRow-t1"), "snooze").visible)
+        const old = make(popupC, { tokens: tokensFor("walnut"), day: Util.normalizeDay(Sc.dayOldDaemon(dayFixture)), now: lunchSoon, actions: fakeActions(false) })
+        const row = findChild(old, "taskRow-t5")
+        verify(findChild(row, "snooze").visible, "an older daemon doesn't say, so the button stays")
+        mouseClick(findChild(row, "snooze"))
+        waitForRendering(old)
+        mouseClick(findChild(row, "snooze-tomorrow"))
+        verify(findChild(old, "notice").text.indexOf("Repeating") >= 0, "and the refusal is explained")
+    }
+
+    function test_weekly_review_card() {
+        for (const s of [1, 1.5]) {
+            const t = tokensFor("walnut")
+            t.s = s
+            const v = make(deskC, { tokens: t, day: clone(dayFixture), ahead: Util.normalizeAhead(Sc.aheadReview(aheadFixture, 7)), now: lunchSoon })
+            v.width = v.implicitWidth
+            const c = findChild(v, "weeklyReview")
+            verify(c.visible)
+            const shown = textsOf(c)
+            for (const text of ["24", "5", "7", "31", "done", "missed", "to triage", "unscheduled", "Mon 23 – Sun 29",
+                                "Next week is heaviest on Tuesday (2 events · 6 h 24)."])
+                verify(shown.some(x => String(x) === text), text)
+        }
+        const other = make(deskC, { tokens: tokensFor("walnut"), day: clone(dayFixture), ahead: clone(aheadFixture), now: lunchSoon })
+        verify(!findChild(other, "weeklyReview").visible)
+        verify(textsOf(other).indexOf("AHEAD") >= 0)
+    }
+
+    function test_review_says_when_days_are_missing() {
+        const of = days => make(deskC, { tokens: tokensFor("walnut"), day: clone(dayFixture), ahead: Util.normalizeAhead(Sc.aheadReview(aheadFixture, days)), now: lunchSoon })
+        verify(textsOf(of(4)).indexOf("Done and missed: 4 of 7 days logged") >= 0)
+        verify(textsOf(of(7)).join("|").indexOf("days logged") < 0)
+    }
+
+    function test_review_is_optional() {
+        compare(Util.normalizeAhead(clone(aheadFixture)).review, null)
+        const old = clone(aheadFixture)
+        delete old.review
+        for (const r of [undefined, null, "x", [], {}, { done: "3", missed: 1 }])
+            compare(Util.normalizeAhead(Object.assign(clone(old), { review: r })).review, null)
+        const v = make(deskC, { tokens: tokensFor("walnut"), day: Sc.dayOldDaemon(dayFixture), ahead: old, now: lunchSoon })
+        verify(!findChild(v, "weeklyReview").visible)
+    }
+
+    // Both places with the button: the popup's banner and the review card.
+    function moveHost(where, day, acts) {
+        const props = { tokens: tokensFor("walnut"), day: day, now: lunchSoon, actions: acts }
+        if (where === "popup")
+            return make(popupC, props)
+        return make(deskC, Object.assign(props, { ahead: Util.normalizeAhead(Sc.aheadReview(aheadFixture, 7)) }))
+    }
+
+    function test_move_overdue_asks_first_data() {
+        return [{ tag: "popup" }, { tag: "desktop" }]
+    }
+    function test_move_overdue_asks_first(data) {
+        const acts = fakeActions(true)
+        const v = moveHost(data.tag, Sc.dayOverdue(dayFixture), acts)
+        const b = findChild(v, "movePress")
+        verify(b.visible)
+        compare(b.text, "Move 5 to today")
+        mouseDoubleClickSequence(b)
+        compare(acts.calls.length, 0, "a double click only asks")
+        compare(b.text, "Yes, move 5 tasks")
+        verify(textsOf(v).some(t => String(t).indexOf("There is no undo") >= 0))
+        waitForRendering(v)
+        mouseClick(findChild(v, "moveCancel"))
+        compare(b.text, "Move 5 to today")
+        compare(acts.calls.length, 0)
+        mouseClick(b)
+        wait(650)
+        waitForRendering(v)
+        mouseClick(b)
+        compare(acts.calls.length, 1)
+        compare(acts.calls[0][0], "MoveOverdue")
+        compare(findChild(v, "notice").text, "Moved 5 tasks to today.")
+    }
+
+    function test_move_overdue_by_keyboard() {
+        const acts = fakeActions(true)
+        const v = moveHost("popup", Sc.dayOverdue(dayFixture), acts)
+        const b = findChild(v, "movePress")
+        b.forceActiveFocus(Qt.TabFocusReason)
+        keyClick(Qt.Key_Return)
+        compare(b.text, "Yes, move 5 tasks")
+        keyClick(Qt.Key_Escape)
+        compare(b.text, "Move 5 to today")
+        keyClick(Qt.Key_Return)
+        wait(650)
+        keyClick(Qt.Key_Return)
+        compare(acts.calls.length, 1)
+    }
+
+    function test_move_overdue_is_offered_only_when_possible() {
+        const none = Sc.dayOverdue(dayFixture)
+        none.overdue_movable = 0
+        for (const day of [none, Object.assign(Sc.dayOldDaemon(dayFixture), { ranked: Sc.dayCrowded(Sc.dayOldDaemon(dayFixture)).ranked })]) {
+            const v = moveHost("popup", day, fakeActions(true))
+            verify(findChild(v, "overdueBanner").visible || day === none)
+            verify(!findChild(v, "moveOverdue").visible)
+        }
+        const all = Sc.dayOverdue(dayFixture)
+        all.overdue = 5
+        compare(findChild(moveHost("popup", all, fakeActions(true)), "movePress").text, "Move all 5 to today")
+    }
+
+    Component {
+        id: moverC
+        OverdueMover {
+            property var said: []
+            overdue: 7
+            movable: 5
+            onFinished: (text, complete) => said = said.concat([[text, complete]])
+        }
+    }
+    function started(acts) {
+        const m = createTemporaryObject(moverC, tc, { actions: acts })
+        m.press()
+        m.armedAt -= 1000
+        m.press()
+        return m
+    }
+
+    function test_mover_reports_honestly_data() {
+        return [
+            { tag: "all", args: [5, true, false], says: "Moved 5 tasks to today.", complete: true },
+            { tag: "some", args: [3, true, false], says: "Moved 3 of 5 tasks to today. The others kept their dates.", complete: false },
+            { tag: "none", args: [0, true, false], says: "No tasks were moved. They all kept their dates.", complete: false },
+            { tag: "gone", args: [false, false, false], says: "Thyme stopped answering, so only some tasks may have moved. Check your list before trying again.", complete: false }
+        ]
+    }
+    function test_mover_reports_honestly(data) {
+        const m = started({ moveOverdue: done => done(...data.args) })
+        compare(m.phase, "idle")
+        compare(JSON.stringify(m.said), JSON.stringify([[data.says, data.complete]]))
+    }
+
+    function test_mover_follows_the_day_after_a_timeout() {
+        let calls = 0
+        const m = started({ moveOverdue: done => { calls++; done(false, false, true) } })
+        compare(m.phase, "waiting")
+        m.press()
+        compare(calls, 1, "it can't be started twice")
+        m.movable = 3
+        compare(m.label, "Moved 2 of 5…")
+        compare(m.said.length, 0)
+        m.movable = 0
+        compare(m.said[0][0], "Moved 5 tasks to today.")
+        compare(m.phase, "idle")
+    }
+
+    // The question names a number; if that changes, it is asked again.
+    function test_mover_asks_again_when_the_count_changes() {
+        const m = createTemporaryObject(moverC, tc)
+        m.press()
+        m.movable = 6
+        compare(m.phase, "idle")
     }
 }

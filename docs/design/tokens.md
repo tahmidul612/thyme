@@ -1,51 +1,53 @@
 # Design tokens: Hearth (default theme)
 
-These are the tokens of the approved Hearth mockups (`docs/design/mockups/Hearth*.dc.html`). Each token maps one-to-one to a property on the QML `Theme` singleton: OKLCH is the source of truth, and hex is what QML consumes. Other themes (Tide, Instrument, StandBy; M3) supply the same token names. See `docs/planning/interview.md` § Theming.
+The layout, type and spacing come from the approved Hearth mockups (`docs/design/mockups/Hearth*.dc.html`). The colours were replaced after the owner chose the Turning leaves logo, so the mockups still show the old walnut and terracotta. Each token maps one-to-one to a property on the QML `Theme` singleton: OKLCH is the source of truth, and hex is what QML consumes. Other themes (Tide, Instrument, StandBy; M3) supply the same token names. See `docs/planning/interview.md` § Theming.
 
 ## Colour
 
-Hearth has two widget faces, walnut (dark) and paper (light), plus a lock-screen palette. With "Follow Plasma accent" on, `accent` is replaced by `Kirigami.Theme.highlightColor`, and `accent-ink` is chosen for contrast.
+Hearth has two widget faces, night plum (dark) and cream (light), called `walnut` and `paper` in code and saved settings, plus a lock-screen palette. With "Follow Plasma accent" on, `accent` is replaced by `Kirigami.Theme.highlightColor`, and `accent-ink` is chosen for contrast.
 
-### Walnut (dark)
+### Night plum (dark, `walnut`)
 
 | Token | OKLCH | Hex |
 | --- | --- | --- |
-| `surface` (95 % opaque) | `oklch(0.24 0.028 50)` | `#2a1b13` |
-| `ink` (card outline) | `oklch(0.16 0.02 45)` | `#150a06` |
+| `surface` (95 % opaque) | `oklch(0.235 0.05 325)` | `#2a152b` |
+| `ink` (card outline) | `oklch(0.16 0.04 325)` | `#160717` |
 | `fg` | `oklch(0.94 0.022 85)` | `#f2eadb` |
-| `fg-2` | `oklch(0.83 0.028 80)` | `#d1c6b3` |
-| `fg-3` | `oklch(0.73 0.03 75)` | `#b3a593` |
-| `line` | `oklch(0.36 0.028 55)` | `#49392f` |
-| `track` | `oklch(0.30 0.028 52)` | `#392a21` |
-| `chip` | `oklch(0.31 0.028 52)` | `#3c2c23` |
-| `accent` | `oklch(0.73 0.13 45)` | `#ea8b60` |
-| `accent-ink` | `oklch(0.20 0.03 45)` | `#21110a` |
-| `warn` (overdue, missed) | `oklch(0.76 0.12 18)` | `#f49194` |
+| `fg-2` | `oklch(0.83 0.028 50)` | `#d7c3b8` |
+| `fg-3` | `oklch(0.74 0.035 10)` | `#c0a2a6` |
+| `line` | `oklch(0.37 0.055 328)` | `#50354e` |
+| `track` | `oklch(0.30 0.05 327)` | `#3b253b` |
+| `chip` | `oklch(0.32 0.055 328)` | `#422841` |
+| `accent` | `oklch(0.78 0.125 62)` | `#f0a45e` |
+| `accent-text` (accent as text) | `oklch(0.80 0.115 62)` | `#f3ad6d` |
+| `accent-ink` | `oklch(0.20 0.05 325)` | `#210d22` |
+| `warn` (overdue, missed) | `oklch(0.75 0.13 14)` | `#f48a95` |
 | `ok` (done) | `oklch(0.72 0.075 145)` | `#87b188` |
 | `cal-work` | `oklch(0.66 0.06 215)` | `#669ca9` |
-| `cal-home` | `oklch(0.72 0.075 145)` | `#87b188` |
-| `cal-task` | `oklch(0.74 0.11 50)` | `#e3966a` |
-| `pin` | `oklch(0.66 0.13 30)` | `#d67161` |
+| `cal-home` | `oklch(0.70 0.09 335)` | `#c289b5` |
+| `cal-task` | `oklch(0.75 0.12 52)` | `#ea9764` |
+| `pin` | `oklch(0.65 0.15 12)` | `#da6377` |
 
-### Paper (light)
+### Cream (light, `paper`)
 
 | Token | OKLCH | Hex |
 | --- | --- | --- |
 | `surface` (97 % opaque) | `oklch(0.95 0.025 86)` | `#f6eedc` |
-| `ink` | `oklch(0.30 0.035 50)` | `#3c291e` |
-| `fg` | `oklch(0.24 0.035 50)` | `#2d1a10` |
-| `fg-2` | `oklch(0.38 0.035 55)` | `#513e31` |
-| `fg-3` | `oklch(0.47 0.035 60)` | `#6a5647` |
-| `line` | `oklch(0.86 0.03 75)` | `#ddcfbc` |
-| `track` / `chip` | `oklch(0.90 0.03 80)` | `#e9dcc8` |
-| `accent` | `oklch(0.55 0.14 42)` | `#b35025` |
+| `ink` | `oklch(0.30 0.07 328)` | `#40203f` |
+| `fg` | `oklch(0.24 0.06 325)` | `#2d142f` |
+| `fg-2` | `oklch(0.38 0.06 330)` | `#543652` |
+| `fg-3` | `oklch(0.46 0.055 335)` | `#6c4c64` |
+| `line` | `oklch(0.86 0.03 60)` | `#e0cdbe` |
+| `track` / `chip` | `oklch(0.90 0.03 70)` | `#ebdbc9` |
+| `accent` | `oklch(0.43 0.12 338)` | `#783166` |
+| `accent-text` | `oklch(0.40 0.115 338)` | `#6d2a5d` |
 | `accent-ink` | `oklch(0.97 0.015 85)` | `#faf5ea` |
-| `warn` | `oklch(0.50 0.16 22)` | `#ac3037` |
+| `warn` | `oklch(0.50 0.17 20)` | `#af2938` |
 | `ok` | `oklch(0.52 0.08 145)` | `#4a754c` |
 | `cal-work` | `oklch(0.62 0.06 215)` | `#5a909d` |
-| `cal-home` | `oklch(0.66 0.08 145)` | `#73a074` |
-| `cal-task` | `oklch(0.62 0.13 50)` | `#c36c36` |
-| `pin` | `oklch(0.55 0.15 28)` | `#b9473d` |
+| `cal-home` | `oklch(0.66 0.10 340)` | `#bb79a5` |
+| `cal-task` | `oklch(0.68 0.13 55)` | `#d58042` |
+| `pin` | `oklch(0.55 0.16 12)` | `#bb3f58` |
 
 ### Lock screen
 
@@ -53,19 +55,26 @@ Text never goes above L 0.88, to limit burn-in.
 
 | Token | OKLCH | Hex |
 | --- | --- | --- |
-| `bg-top` → `bg-bottom` (170° linear gradient) | `oklch(0.20 0.03 45)` → `oklch(0.13 0.02 40)` | `#21110a` → `#0e0503` |
-| `glow-amber` (38 % alpha, radial) | `oklch(0.40 0.10 55)` | `#6f3600` |
-| `glow-sage` (26 % alpha, radial) | `oklch(0.34 0.06 150)` | `#1f4127` |
-| `fg` / `fg-2` / `fg-3` / `fg-4` | L 0.88 / 0.78 / 0.68 / 0.58, hue 70–85 | `#ded7c8` / `#c0b6a5` / `#a39684` / `#867867` |
-| `accent` | `oklch(0.74 0.13 50)` | `#ec915c` |
-| `warn` | `oklch(0.74 0.12 20)` | `#ed8b8b` |
+| `bg-top` → `bg-bottom` (170° linear gradient) | `oklch(0.20 0.05 325)` → `oklch(0.12 0.03 320)` | `#210d22` → `#0a030c` |
+| `glow-amber` (38 % alpha, radial) | `oklch(0.38 0.10 20)` | `#6e282b` |
+| `glow-plum` (34 % alpha, radial) | `oklch(0.36 0.10 325)` | `#562759` |
+| `fg` / `fg-2` / `fg-3` / `fg-4` | L 0.88 / 0.78 / 0.69 / 0.58, hue 85 / 50 / 10 / 350 | `#ded7c8` / `#c7b3a8` / `#b09396` / `#8b727d` |
+| `accent` | `oklch(0.77 0.12 62)` | `#eba25f` |
+| `warn` | `oklch(0.74 0.13 14)` | `#f18792` |
 | `ok` | `oklch(0.72 0.075 145)` | `#87b188` |
-| `night-clock` (70–80 % opacity) | `oklch(0.56 0.12 38)` | `#af583d` |
+| `night-clock` (70–80 % opacity) † | `oklch(0.65 0.128 14)` | `#d16b77` |
+| `night-dim` ("Next:", the time) † | `oklch(0.63 0.11 20)` | `#c36c6d` |
+| `night-hi` (the next step) † | `oklch(0.71 0.10 40)` | `#d78c71` |
+| `aside-opacity` (Ahead beside the morning briefing, no glow behind it) † | 85 % | |
 | `line` / `track` | `fg` at 10 % / 7 % alpha | |
+
+† Brighter than the approved mockups, to meet the contrast rules below, as the owner confirmed (board #233).
 
 ### Contrast rules
 
-- All text meets WCAG AA against its surface; `fg-3` is the lowest level allowed for text.
+- All text meets WCAG AA against its surface; `fg-3` is the lowest level allowed for text, so the lock's `fg-4` is for marks only.
+- `accent` is for fills, lines and marks; accent-coloured text uses `accent-text`. With "Follow Plasma accent" on, it is derived until it reaches 4.5:1.
+- Large lock text at night (24 px and up) keeps 3:1 at its reduced opacity. Text on a calendar's own colour is dark or light, whichever reaches 4.5:1.
 - State is never conveyed by colour alone. Overdue and missed also get a clock icon or a ring marker; done gets a strike-through; next gets a filled dot.
 
 ## Type

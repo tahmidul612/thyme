@@ -19,6 +19,8 @@ scripts/install-dev.sh --enable   # also enable --now (or restart if running)
 thyme account add todoist
 thyme account add ics "Personal" --calendar-color '#87b188' --email you@example.com
 thyme account add ics "Work" --lock-hidden
+thyme account add caldav "Cloud" --url https://cloud.example.com/remote.php/dav/ --username you
+thyme account calendars caldav-cloud   # ids, names, and which show on the lock screen
 thyme account list | remove <id>
 ```
 
@@ -32,11 +34,11 @@ thyme account list | remove <id>
 | --- | --- |
 | `thyme-model` | `ids` (every identifier), domain types, contract payload types, config schema. No I/O |
 | `thyme-auth` | `Secret` (redacting `Debug`, zeroised, no `Display`/`Serialize`), `SecretStore` over `oo7`, `MemoryStore`, `atomic_write` (write, fsync, rename, fsync dir; 0600) |
-| `thyme-providers` | Todoist v1 sync, ICS (download cap, bounded RRULE expansion), demo fixtures |
+| `thyme-providers` | Todoist v1 sync, ICS (download cap, bounded RRULE expansion), read-only CalDAV, demo fixtures |
 | `thyme-routine` | Routine detection, done/missed/next/upcoming, catch-up plan |
-| `thyme-rank` | `RuleRanker` with one-line reasons, folding, suggested slots |
-| `thyme-engine` | Scheduler, SQLite cache, dedupe, view builders, sanitiser, lock state, Join |
-| `thymed` | zbus 5 server for `Agenda1`, `LockView1`, `Control1`; logind watcher |
+| `thyme-rank` | `RuleRanker` with one-line reasons, folding, suggested slots; `LearnedRanker` on top (`learner-notes.md`) |
+| `thyme-engine` | Scheduler, SQLite cache, dedupe, view builders, sanitiser, lock state, Join, nudge planner (`nudges-notes.md`) |
+| `thymed` | zbus 6 server for `Agenda1`, `LockView1`, `Control1`; logind watcher; notification sender |
 | `thyme-cli` | The `thyme` binary |
 
 ## Decisions
@@ -50,7 +52,7 @@ thyme account list | remove <id>
   - `morning.top3` as `{title, detail}` objects;
   - suggested slots coloured with the Hearth accent `#ea8b60`.
 
-  Deferred to M2 by the driver: a sign-in method, weekly-review data, and a move-all-overdue method.
+  Weekly-review data (`Ahead().review`) and `MoveOverdue` came after v0.1. A sign-in method is still deferred.
 - **`Status()` has an extra `demo: bool`.** Additive.
 - **`Changed` cadence:** the scheduler wakes only on boundaries: event start/end, 10 min before a start (Join), routine times plus grace, task times, lock one-shots, night edges, midnight and the next sync, with at most 15 min of sleep. A view fingerprint decides whether the generation bumps. It ignores minute-by-minute text (countdowns, lateness, gap sizes), and the ranker runs on a quarter-hour clock, so the order can't churn every minute.
 - **Todoist writes use sync `commands`.** They are idempotent by uuid and are checked per command in `sync_status`.
@@ -69,7 +71,7 @@ thyme account list | remove <id>
   - recurring timed events from `routine.calendars` (account name or id).
 - **Routine states:**
   - **Missed:** an item is missed `grace_min` (15) after its time. A task due on an earlier day is one `missed` item with no "N days" count.
-  - **Done:** recorded when we complete a task, when the demo says so, or when a routine task's due moves past today between syncs (completed elsewhere). The sync data can't tell a completion from a postpone, so a forward move counts as done only from an hour before the item's time; an earlier move (a morning postpone of an evening item) just removes it from today (review L9).
+  - **Done:** recorded when we complete a task, when the demo says so, or when a routine task's due moves past today between syncs (completed elsewhere). The sync data can't tell a completion from a postpone, so a forward move counts as done only from an hour before the item's time; an earlier move (a morning postpone of an evening item) just removes it from today (review L9). A task that is gone after a sync is not counted, because it can't be told from a deleted one; so the last occurrence of a series, completed elsewhere, isn't counted either.
   - **Carried-over misses** keep their original `HH:MM`, get a `day_label` ("Wed") and sort first (review H1).
   - **Calendar routines can't be checked off.** A past one counts as done, never missed, and CatchUp skips them.
 - **Ranking:**
@@ -87,7 +89,10 @@ thyme account list | remove <id>
   - **Night:** off until both `lock.night_start` and `night_end` are set.
 - **Lock exclusions:**
   - `accounts[].lock_hidden` hides an account;
-  - `lock.hidden_projects` lists project names to hide;
+  - on a CalDAV account only the user's own calendars show; `accounts.calendars[].lock_hidden` changes that per calendar (see **CalDAV**);
+  - `lock.hidden_projects` lists project names to hide. A project that has matched a name stays hidden when it is renamed: the engine remembers its id until that name is removed from the list. `thyme status` names such a project, so the config can be updated.
+    - The ids are in the cache database. **If the cache is cleared or replaced because it was damaged, they are gone**, and a project renamed before that shows until its new name is listed.
+    - A project renamed before the engine first saw it under the hidden name can't be recognised either;
   - `lock.titles = false` replaces each title with its kind.
 
   These apply before the snapshot is built. The sanitiser then:
@@ -108,7 +113,37 @@ thyme account list | remove <id>
   - a sync on resume (`PrepareForSleep(false)`).
 - **Feeds over https only:** production HTTP clients are `https_only`, which also refuses a redirect to `http://` (review L4).
 - **Times for clients:** `DayView` and `LockSnapshot` carry `now_epoch`, `tz` and `utc_offset_min`, so clients use the daemon's clock and zone (review L6). Blocks ending at or after midnight end at `"24:00"` with `end_day_label` (H5), and a `next` on another day has a `day_label` (H4).
-- **RRULE `UNTIL`:** it is normalised before expansion. A date-only `UNTIL` on an all-day series becomes UTC midnight (H2); with a TZID start, a date-only or floating `UNTIL` is read in that zone and converted to UTC (H6). A series that still fails falls back to one occurrence and logs the UID's hash at debug.
+- **RRULE:** `thyme-providers/src/recur.rs` expands rules on `jiff`. No jiff-based crate was mature enough in December 2026 (`occur` was three weeks old and `jiff-rrule` four days old, each with one maintainer).
+  - **Local time:** rules expand in the wall time of DTSTART's zone, so a series keeps its local hour across DST. A time in a DST gap moves forward by the gap; an ambiguous time is the first of the two.
+  - **`HOURLY`** counts wall-clock hours, so every 8 hours from 06:00 stays at 06:00, 14:00 and 22:00. On the spring change day an hour that doesn't exist falls on the next one (shown once, but both count towards `COUNT`), and the time between two occurrences is an hour shorter. On the autumn day the repeated hour shows once, and that time is an hour longer.
+  - **`UNTIL`:** on an all-day series only its date counts (H2). With a timed start, a date-only `UNTIL` lasts to the end of that day in the start's zone, and a floating one is read in that zone (H6).
+  - **Fallback:** an unsupported rule, or an `UNTIL` before DTSTART, keeps one occurrence. An unsupported rule logs the UID's hash at debug.
+  - **DTSTART that doesn't match its rule** is not an occurrence, as before (RFC 5545 leaves this undefined).
+  - **Bounds:** work is counted in steps of about one day (an hour for `HOURLY`): 100,000 per series and 10 million per feed (about 0.2 s in a release build). Series past the feed's limit show nothing. UIDs over 1 KiB are hashed, and longer titles are cut.
+  - **Memory:** the ICS parser reads a feed line by line and copies only folded lines. It keeps at most 40,000 `VEVENT`s and 200,000 `EXDATE`/`RDATE` values, and warns when it leaves some out. The worst feed under the 8 MiB cap adds about 14 MB (229 MB before); `tests/ics_memory.rs` holds it under 24 MB, because the systemd unit stops the daemon at 64 MB.
+  - **Differences from `rrule` 0.14**, from 24,000 random rules, also checked against `occur` and python-dateutil:
+    - `BYDAY=1MO,FR` gives both kinds of day; `rrule` kept only days matching both.
+    - `BYDAY=-5FR` works; `rrule` refused it.
+    - Times in a DST gap are kept; `rrule` dropped them, and refused a DTSTART in a gap or overlap.
+    - `BYSETPOS` in a weekly rule counts from the start of the first week; `rrule` counted from DTSTART.
+    - `BYWEEKNO` without `BYDAY` uses DTSTART's weekday (RFC 5545 §3.3.10); `rrule` gave all seven days. Week numbers match the ISO calendar; `rrule` and dateutil put some days around New Year in the wrong week.
+- **Time zones:** a `TZID` can be an IANA name or a Windows name (CLDR's default mapping). Anything else falls back to the user's zone.
+- **Changed occurrences:** `RDATE` adds occurrences (a period gives only its start). A `RECURRENCE-ID` override also shows when it moves an occurrence into the window from outside.
+- **Bad provider data:**
+  - **ICS:** a 200 response must open with `BEGIN:VCALENDAR` and close with `END:VCALENDAR`, or the sync fails and the old events stay. A calendar without events still clears the list.
+  - **Todoist sync token:** a 400 on an incremental sync drops the token and retries once with a full sync. Todoist's docs name no error for a stale token, only 400 for a bad request. Auth, rate-limit and server errors keep the token.
+  - **Todoist items:** an odd priority, duration or deadline is dropped. Any other unreadable item is skipped and counted in a warning, with ids at debug and never the title. If a full sync has no readable item at all, it fails. `Delta.skipped` lists their global ids, and the engine keeps the last known version of those tasks and never logs them as done.
+- **CalDAV (`caldav.rs`, `dav.rs`):** read-only, `PROPFIND` and `REPORT` only. **Not tested against a real server.** The tests use invented answers after the RFC examples and the documented habits of Nextcloud, Fastmail and iCloud.
+  - **Discovery:** the given address, then `/.well-known/caldav`, then `/`; from there the principal, the calendar home and the calendars. It repeats after a failed sync. There is no DNS (`SRV`) lookup, and only the first calendar home is used.
+  - **Every sync** lists the home once. A calendar is fetched again only when its `getctag` or `sync-token`, its settings or the sync window changed. That makes `sync-collection` unnecessary: we need the events in the window, not every change.
+  - **Fetching** is a `calendar-query` for the window plus a day on each side. The ICS parser reads the result, so its rules, limits and zone handling apply. Invitations the user declined (by `email` or `username`) are hidden.
+  - **All or nothing:** if one calendar fails, the sync fails and the old events stay, shown as stale. The log names the calendar's id; `disabled = true` skips it.
+  - **Settings per calendar:** one account holds all calendars. `[[accounts.calendars]]` with an `id` can set `name`, `calendar_color`, `lock_hidden` and `disabled`. The id is the last part of the calendar's address: names can be changed by whoever shares the calendar, and an exclusion must not depend on them.
+  - **Lock screen:** an account's `lock_hidden = true` hides everything. Otherwise the calendar's own setting counts. Without one, only calendars whose owner is the user show (interview, "Trims"); shared calendars and those with no known owner stay hidden. The engine decides this for every lock view, so a changed config also covers cached events.
+  - **Colour:** the calendar's setting, then the server's, then the account's.
+  - **Mirrors of Todoist** are detected per calendar, so one does not hide the rest of the account.
+  - **The password** goes only to the scheme, host and port in the account's `url`, with one exception: from `caldav.icloud.com` also to `pNN-caldav.icloud.com`. The rule is checked before every request, redirects included. A server that names any other host gives an error that says to use that host's address. So a domain whose well-known address leads to another host needs that host's address in the config.
+  - **XML:** `roxmltree` with DTDs refused, so there are no entities. Limits per answer: 4 MiB, 100,000 nodes, 50,000 attributes, 32 levels. Hostile answers add under 18 MB (`tests/caldav_memory.rs`). Errors hold no address, user name or part of an answer.
 - **Lock timeline:** blocks that ended over an hour ago are dropped first, then the oldest past ones, so the next 12 fit (L1).
 - **Busy blocks:** ICS events titled `Busy` (or untitled) become `busy` timeline blocks.
 - **Bin days:** a title with the word bin, bins, recycling, rubbish, trash, garbage or compost shows as `bin` in Ahead, even when it is a routine task.
@@ -123,14 +158,14 @@ thyme account list | remove <id>
   - **Options and why they fail:** a daemon has no UI to ask for a password. A key stored next to the file is plaintext in disguise. A key derived from machine data (machine-id, uid) is readable by anything that can read the file.
   - **What a real fix needs:** an unlock step (`thyme secrets unlock` reading a passphrase, or a KCM prompt) that hands the passphrase to `thymed` over D-Bus for the session. That is a design decision for the owner, so the `AGENTS.md` invariant ("they go to an encrypted file") needs a v0.1 exception note or that step in M1b.
 - **Todoist:** there is no OAuth and no `RotatingTokenStore` (personal tokens don't rotate). `atomic_write` is in place, with a simulated-crash test, for when OAuth lands.
-- **Google:** there is no Google OAuth; the ICS secret address covers v0.1. The rest of M1b (CalDAV, M2) is not built.
+- **Google:** there is no Google OAuth; the ICS secret address covers v0.1. The rest of M1b is not built.
 - **Missing Todoist data:** labels, sections and saved filters aren't fetched beyond what items carry (label names).
 - **Recurrence history:**
   - The "Every 2 days, missed the last 4" reason needs history we don't have, so recurring overdue chores read "Every week, catch up".
   - The week strip's done/missed counts come only from the local log, starting at install.
-- **ICS:** TZIDs that aren't IANA (Windows names) fall back to the user's zone. A DTSTART inside a DST gap or overlap expands in UTC, an hour off after the change. `RDATE` and `EXRULE` are ignored.
+- **ICS:** `FREQ=MINUTELY` and `SECONDLY`, `RSCALE`, `HOURLY` on an all-day event and more than 48 times a day (or an hour, for `HOURLY`) fall back to one occurrence. The log warns with a count per feed when that count changes. `EXRULE`, `RANGE=THISANDFUTURE`, the length of an `RDATE` period, and custom `VTIMEZONE` rules are ignored.
 - **Month dots:** they cover the sync window (today − 7 to today + 9 days), not the whole month.
-- **Not built (later milestones):** `Settings1` (KCM), nudges, notifications, DND, the Unix-socket API and the 72 h soak.
+- **Not built (later milestones):** `Settings1` (KCM), the Unix-socket API and the 72 h soak. Nudges, notifications and DND are in `nudges-notes.md`.
 - **Identifiers:** every name comes from `thyme_model::ids`, except the zbus `#[interface(name = …)]` and `#[proxy]` literals, which the macros require. A contract test checks the served names against `ids`. A rename also touches `packaging/dbus/io.github.tahmidul612.Thyme.service.in`.
 
 ## Budget

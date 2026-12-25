@@ -19,13 +19,12 @@ thyme-engine = { path = "crates/thyme-engine" }
 
 anyhow = "1"
 clap = { version = "4.6", features = ["derive"] }
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 jiff = { version = "1", features = ["serde"] }
 oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
+roxmltree = "0.21.3"
 rpassword = "7"
-rrule = "0.14"
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

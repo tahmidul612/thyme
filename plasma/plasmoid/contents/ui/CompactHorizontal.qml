@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 import "Icons.js" as Icons
+import "Phrases.js" as Phrases
 import "Util.js" as Util
 
 // Horizontal panel: date, time, and a pill that alternates every 8 s between
@@ -21,7 +22,7 @@ Item {
     property color panelFg2: "#c0b5a6"
 
     readonly property var next: day ? day.next : null
-    readonly property int inMin: Util.nextIn(next, day, now)
+    readonly property real inMin: Util.nextIn(next, day, now)
     readonly property real progress: {
         if (!next || isNaN(inMin) || inMin > 0 || next.day_label)
             return -1
@@ -41,19 +42,24 @@ Item {
 
     implicitWidth: row.implicitWidth + 20
     implicitHeight: 28
+    // Sizes follow the system font, up to what a thin panel can hold.
+    readonly property real room: (height > 0 ? height : 28) / tokens.s
+    readonly property real textSize: Math.min(12.5, room * 0.5)
+    readonly property real pillHeight: Math.min(22 * tokens.s, height > 0 ? height - 2 : 22)
+
     Accessible.role: Accessible.Button
     Accessible.name: {
         let s = i18n("Clock %1", Util.hhmm(now))
-        if (eventDue)
-            s += ". " + i18n("Next: %1 in %2 minutes", next.title, Math.max(0, inMin))
-        if (topTask)
+        if (running && eventDue)
+            s += ". " + i18n("Next: %1 %2", next.title, Phrases.until(inMin))
+        if (running && topTask)
             s += ". " + i18n("Do next: %1", topTask.title)
         return s
     }
 
     Timer {
         interval: compact.tokens.pillEvery
-        running: compact.eventDue && compact.topTask !== null && compact.visible
+        running: compact.running && compact.eventDue && compact.topTask !== null && compact.visible
         repeat: true
         onTriggered: compact.phase = 1 - compact.phase
     }
@@ -68,14 +74,14 @@ Item {
             visible: compact.showDate
             tokens: compact.tokens
             text: Qt.formatDate(compact.now, "ddd d MMM")
-            size: 12.5
+            size: compact.textSize
             color: compact.panelFg2
         }
         Num {
             anchors.verticalCenter: parent.verticalCenter
             tokens: compact.tokens
             text: Util.hhmm(compact.now)
-            size: 16
+            size: Math.min(16, compact.room * 0.62)
             opticalSize: 16
             weight: Font.Medium
             color: compact.panelFg
@@ -85,7 +91,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             visible: compact.pill !== ""
             width: compact.pill === "event" ? eventPill.implicitWidth : taskPill.implicitWidth
-            height: 22
+            height: compact.pillHeight
 
             Pill {
                 id: eventPill
@@ -101,17 +107,17 @@ Item {
                 }
                 PText {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(implicitWidth, 180)
+                    width: Math.min(implicitWidth, 180 * compact.tokens.s)
                     tokens: compact.tokens
                     text: compact.next ? compact.next.title : ""
-                    size: 12.5
+                    size: compact.textSize
                     color: compact.panelFg
                 }
                 Num {
                     anchors.verticalCenter: parent.verticalCenter
                     tokens: compact.tokens
                     text: compact.progress >= 0 ? i18n("now") : i18n("%1m", Math.max(0, compact.inMin))
-                    size: 12.5
+                    size: compact.textSize
                     color: compact.panelFg2
                 }
 
@@ -142,10 +148,10 @@ Item {
                 }
                 PText {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(implicitWidth, 220)
+                    width: Math.min(implicitWidth, 220 * compact.tokens.s)
                     tokens: compact.tokens
                     text: compact.topTask ? i18n("Do next: %1", compact.topTask.title) : ""
-                    size: 12.5
+                    size: compact.textSize
                     color: compact.panelFg
                 }
             }
@@ -162,8 +168,8 @@ Item {
 
         implicitWidth: inner.implicitWidth + 18
         width: implicitWidth
-        height: 22
-        radius: 11
+        height: compact.pillHeight
+        radius: height / 2
         color: fill
         border.width: outline.a > 0 ? 1 : 0
         border.color: outline

@@ -20,6 +20,13 @@ Item {
     property bool ready: false
     property double lastOkMs: 0
     readonly property int maxSnapshotChars: 16384
+    // Replies are numbered, so a late one never replaces a newer snapshot.
+    property int asked: 0
+    property int answered: 0
+    property int failures: 0
+    readonly property int retryMs: Math.min(300, 10 * Math.pow(2, Math.min(failures, 6) - 1)) * 1000
+    // The daemon's calendar day the snapshot was taken on.
+    property int snapshotDay: 0
 
     function accept(text) {
         if (typeof text !== "string" || text.length === 0 || text.length > maxSnapshotChars)
@@ -38,19 +45,49 @@ Item {
         // utc_offset_min); without them, fall back to the system clock.
         skewMs = typeof parsed.now_epoch === "number" ? parsed.now_epoch * 1000 - lastOkMs : 0
         offsetMin = typeof parsed.utc_offset_min === "number" ? parsed.utc_offset_min : NaN
+        snapshotDay = dayNumber()
         ready = true
         tick()
         return true
     }
 
+    function dayNumber() {
+        const t = Date.now() + skewMs
+        const offset = isNaN(offsetMin) ? -new Date(t).getTimezoneOffset() : offsetMin
+        return Math.floor((t / 60000 + offset) / 1440)
+    }
+
     function fetch() {
+        const n = ++asked
         DBus.SessionBus.asyncCall({
             service: Ids.SERVICE,
             path: Ids.PATH,
             iface: Ids.IFACE_LOCK,
             member: "Snapshot",
             arguments: []
-        }, reply => agenda.accept(String(reply.value)), () => {})
+        }, reply => {
+            if (!agenda || n < agenda.answered) // the screen may be gone by now
+                return
+            if (agenda.accept(String(reply.value))) {
+                agenda.answered = n
+                agenda.failures = 0
+                retry.stop()
+            } else {
+                agenda.tryLater()
+            }
+        }, () => { if (agenda) agenda.tryLater() })
+    }
+
+    // No answer or a bad one: ask again after 10 s, 20 s, 40 s … up to 5 min.
+    function tryLater() {
+        failures++
+        retry.interval = retryMs
+        retry.restart()
+    }
+
+    Timer {
+        id: retry
+        onTriggered: agenda.fetch()
     }
 
     // Coalesce bursts of Changed signals into one pull.
@@ -92,6 +129,13 @@ Item {
 
     function tick() {
         const t = Date.now() + skewMs
+        // A jump means the machine slept: the snapshot may be hours old.
+        if (ready && t / 1000 - epochS > 60)
+            debounce.restart()
+        // Yesterday's day is worse than none: without a fresh snapshot after
+        // midnight, fall back to the root's clock.
+        if (ready && stale && dayNumber() !== snapshotDay && Date.now() - lastOkMs > 15 * 60 * 1000)
+            ready = false
         let min
         if (isNaN(offsetMin)) {
             const d = new Date(t)
@@ -113,7 +157,7 @@ Item {
         onTriggered: agenda.tick()
     }
 
-    readonly property bool stale: ready && (snapshot.stale === true || epochS * 1000 - lastOkMs > 15 * 60 * 1000)
+    readonly property bool stale: ready && (snapshot.stale === true || epochS * 1000 - skewMs - lastOkMs > 15 * 60 * 1000)
 
     // ── Layout parameters ──────────────────────────────────────
     readonly property var layoutCfg: snapshot && snapshot.layout ? snapshot.layout : ({})
