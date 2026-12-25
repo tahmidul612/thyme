@@ -295,6 +295,25 @@ async fn snooze_rejects_unknown_preset() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn learning_is_reported_and_can_be_reset() {
+    let f = fixture().await;
+    let ok: bool = call(&f.client, AGENDA_IFACE, "Complete", &("demo:t-call",))
+        .await
+        .unwrap();
+    assert!(ok);
+    let events = async || {
+        let s: String = call(&f.client, CONTROL_IFACE, "Status", &()).await.unwrap();
+        json(&s)["learning"]["events"].as_u64()
+    };
+    assert_eq!(events().await, Some(1));
+    let removed: bool = call(&f.client, AGENDA_IFACE, "ResetLearning", &())
+        .await
+        .unwrap();
+    assert!(removed);
+    assert_eq!(events().await, Some(0));
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn control_changes_display_state_and_reports_status() {
     let f = fixture().await;
     let () = call(&f.client, CONTROL_IFACE, "SetLockscreen", &("off",))

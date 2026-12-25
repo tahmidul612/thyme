@@ -12,6 +12,7 @@ Column {
 
     property var tokens
     property string mode: "stopped"
+    property bool illustrated: false // the popup has room for a drawing
 
     readonly property string title: {
         switch (mode) {
@@ -34,6 +35,12 @@ Column {
     objectName: "notRunning"
     spacing: 10
 
+    Illustration {
+        objectName: "illustration"
+        tokens: notRunning.tokens
+        name: !notRunning.illustrated || notRunning.mode === "waiting" ? ""
+              : (notRunning.mode === "stopped" ? "getting-started" : "offline")
+    }
     PText {
         width: parent.width
         wrapMode: Text.Wrap

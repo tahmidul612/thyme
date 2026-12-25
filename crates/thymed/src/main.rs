@@ -75,6 +75,11 @@ async fn main() -> Result<()> {
         demo: args.demo,
         config_path: if args.demo { None } else { config_path },
         cache_path: if args.demo { None } else { paths::cache_db() },
+        learned_path: if args.demo {
+            None
+        } else {
+            paths::learned_file()
+        },
         secret_connector,
         config_error,
         ..EngineOptions::default()

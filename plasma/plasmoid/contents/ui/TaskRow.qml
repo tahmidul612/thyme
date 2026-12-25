@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
+import "Glyphs.js" as Glyphs
 import "Icons.js" as Icons
 
 // A ranked task: check to complete (the check fills, then the row leaves),
@@ -121,7 +122,7 @@ Item {
                 objectName: "snooze"
                 tokens: row.tokens
                 kind: "ghost"
-                iconPath: Icons.snooze
+                iconPath: Glyphs.snooze
                 tip: i18n("Snooze %1", row.task.title)
                 checkable: false
                 Accessible.description: row.snoozing ? i18n("Snooze options shown") : ""

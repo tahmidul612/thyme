@@ -8,6 +8,7 @@
 pub mod dedupe;
 mod engine;
 pub mod join;
+mod learning;
 pub mod lockctl;
 pub mod nudges;
 pub mod paths;

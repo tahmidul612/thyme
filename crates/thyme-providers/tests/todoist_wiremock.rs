@@ -343,4 +343,5 @@ async fn a_deleted_item_is_removed_even_when_the_rest_is_unreadable() {
     };
     assert_eq!(upsert, []);
     assert_eq!(remove, ["todoist:1", "todoist:2"]);
+    assert_eq!(d.skipped, ["todoist:3"]);
 }

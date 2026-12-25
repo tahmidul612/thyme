@@ -86,4 +86,4 @@ All workflows: `permissions: contents: read` by default, actions pinned to full 
 - [x] `v0.1.0` release (§6): git-cliff changelog, tag-triggered release workflow.
 - [ ] Audit item 5: decide which `docs/planning/` documents stay public.
 - [x] MSRV corrected to 1.95 (`oo7` needs it); it was declared as 1.88.
-- Follow-ups from `cargo deny`: #2 zbus 6 (done in #11); #3 replace `chrono` pulled in by `rrule` (still ignored in `deny.toml`).
+- Follow-ups from `cargo deny`: #2 zbus 6 (done in #11); #3 replace `chrono` pulled in by `rrule` (done: `thyme-providers` expands rules on `jiff`, and `deny.toml` has no ignores).

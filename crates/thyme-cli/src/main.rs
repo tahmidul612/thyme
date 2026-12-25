@@ -21,6 +21,7 @@ trait Agenda {
     fn complete(&self, task_id: &str) -> zbus::Result<bool>;
     fn snooze(&self, task_id: &str, preset: &str) -> zbus::Result<bool>;
     fn catch_up(&self) -> zbus::Result<u32>;
+    fn reset_learning(&self) -> zbus::Result<bool>;
     fn refresh(&self) -> zbus::Result<()>;
 }
 
@@ -90,11 +91,23 @@ enum Cmd {
     },
     /// Sync now and reload the config.
     Refresh,
+    /// The order learned from the tasks you complete and snooze. To turn it
+    /// off, set `learn = false` under `[ranking]` in the config.
+    Learning {
+        #[command(subcommand)]
+        cmd: LearningCmd,
+    },
     /// Manage accounts (secrets go to the keyring).
     Account {
         #[command(subcommand)]
         cmd: accounts::AccountCmd,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum LearningCmd {
+    /// Forget what was learned and rank by the plain rules again.
+    Reset,
 }
 
 async fn bus() -> Result<Connection> {
@@ -221,6 +234,16 @@ async fn main() -> Result<()> {
         Cmd::Refresh => {
             agenda.refresh().await.map_err(unreachable_hint)?;
             println!("Refresh requested.");
+        }
+        Cmd::Learning {
+            cmd: LearningCmd::Reset,
+        } => {
+            if !agenda.reset_learning().await.map_err(unreachable_hint)? {
+                bail!(
+                    "reset only until thymed restarts: the saved file could not be removed (see thymed's log)"
+                );
+            }
+            println!("Learned ranking reset.");
         }
         Cmd::Account { .. } => {}
     }

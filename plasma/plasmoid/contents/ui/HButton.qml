@@ -11,7 +11,7 @@ T.AbstractButton {
 
     property var tokens
     property string kind: "chip"
-    property string iconPath: ""
+    property var iconPath: "" // see Icon.path
     property real size: 12.5
     property string tip: ""
     property color ringColor: tokens ? tokens.accentText : "orange"
