@@ -11,7 +11,7 @@ mkdir -p "$tmp/src/docs/design" "$tmp/home"
 cp -r "$root/scripts" "$tmp/src/"
 cp -r "$root/docs/design/brand" "$tmp/src/docs/design/"
 mkdir "$tmp/src/plasma"
-cp -r "$root"/plasma/{common,desktop,plasmoid,lockscreen,stage.sh,glyphs.py} "$tmp/src/plasma/"
+cp -r "$root"/plasma/{kcm,common,desktop,plasmoid,lockscreen,stage.sh,glyphs.py} "$tmp/src/plasma/"
 export HOME="$tmp/home" QT_QPA_PLATFORM=offscreen
 unset DBUS_SESSION_BUS_ADDRESS XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME
 data="$HOME/.local/share"
@@ -45,6 +45,21 @@ for pkg in clock lock; do
     meta="$(find "$data/plasma" -path "*thyme.$pkg/metadata.json")"
     grep -q '"Icon": "io.github.tahmidul612.thyme"' "$meta" || fail "$pkg does not name the installed icon"
 done
+# The settings page, where it can be built: found through its menu entry, and
+# never by programs that don't ask, such as the lock screen.
+page="$data/applications/$id.settings.desktop"
+if [[ -f "$data/thyme/qt-plugins/plasma/kcms/systemsettings/kcm_thyme.so" ]]; then
+    line="$(sed -n 's/^Exec=env \(QT_PLUGIN_PATH=[^ ]*\) kcmshell6 kcm_thyme$/\1/p' "$page")"
+    [[ -n "$line" ]] || fail "unexpected Exec line in $page"
+    if command -v kcmshell6 >/dev/null; then
+        list() { dbus-run-session --config-file="$root/scripts/test-bus.conf" -- env "$@" kcmshell6 --list 2>/dev/null; }
+        list "$line" | grep -c '^kcm_thyme ' >/dev/null || fail "kcmshell6 does not find the settings page"
+        ! list -u QT_PLUGIN_PATH | grep -c '^kcm_thyme ' >/dev/null || [[ -f /usr/lib/qt6/plugins/plasma/kcms/systemsettings/kcm_thyme.so ]] || fail "the page is found without its path"
+    fi
+elif ! grep -q 'settings page left out (it needs' "$tmp/log"; then
+    cat "$tmp/log"
+    fail "the settings page is neither installed nor explained"
+fi
 run # upgrade
 echo '<svg xmlns="http://www.w3.org/2000/svg"/>' >"$tmp/src/docs/design/brand/icons/hicolor/scalable/apps/io.github.tahmidul612.thyme.svg"
 run # a rebrand replaces our own file

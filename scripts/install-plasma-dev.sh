@@ -5,6 +5,10 @@
 #   scripts/install-plasma-dev.sh              install or upgrade both packages
 #   scripts/install-plasma-dev.sh --uninstall  remove both (--remove also works)
 #
+# From a source checkout it also builds the settings page (kcm_thyme) if CMake, a
+# C++ compiler and KDE's development files are there, and adds "Thyme Settings"
+# to the application menu.
+#
 # It places packages under ~/.local/share/plasma, Thyme's icons under
 # ~/.local/share/icons/hicolor, and two files that list Thyme in Plasma's
 # notification settings (applications/ and knotifications6/). It notes the files
@@ -64,6 +68,47 @@ make_dir() { # path relative to $data: create it and its parents, noting new one
     [[ "$1" == */* ]] && make_dir "${1%/*}"
     mkdir -p "$data/$1"
     echo "dir $1" >>"$manifest"
+}
+
+# The settings page is a compiled plugin, and Qt looks for those only in the
+# system's folder and in $QT_PLUGIN_PATH. Setting that for the whole session would
+# also reach the lock screen's process, so the menu entry sets it for itself.
+settings_dir=thyme/qt-plugins
+settings_plugin=$settings_dir/plasma/kcms/systemsettings/kcm_thyme.so
+settings_entry=applications/io.github.tahmidul612.thyme.settings.desktop
+
+add_settings_page() {
+    local out log dir="$data/$settings_dir"
+    [[ -d "$root/plasma/kcm" ]] || return 0
+    if ! command -v cmake >/dev/null || ! command -v c++ >/dev/null; then
+        echo "settings page left out (it needs cmake and a C++ compiler)"
+        return 0
+    fi
+    out="$build/kcm" log="$build/kcm.log"
+    if ! cmake -S "$root/plasma/kcm" -B "$out" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF >"$log" 2>&1; then
+        echo "settings page left out (it needs extra-cmake-modules and the development files of Qt 6, KI18n and KCMUtils)"
+        return 0
+    fi
+    if ! cmake --build "$out" --parallel 4 >>"$log" 2>&1; then
+        tail -n 20 "$log" >&2
+        echo "settings page left out (it did not build, see above)" >&2
+        return 0
+    fi
+    install -Dm644 "$out/bin/plasma/kcms/systemsettings/kcm_thyme.so" "$build/share/$settings_plugin"
+    if [[ "$dir" == *[!A-Za-z0-9/._-]* ]]; then
+        echo "no menu entry for the settings page: $dir has unusual characters" >&2
+        return 0
+    fi
+    cat >"$build/share/$settings_entry" <<ENTRY
+[Desktop Entry]
+Type=Application
+Name=Thyme Settings
+Comment=Accounts, lock screen, notifications and ranking
+Exec=env QT_PLUGIN_PATH=$dir kcmshell6 kcm_thyme
+Icon=io.github.tahmidul612.thyme
+Categories=Settings;
+OnlyShowIn=KDE;
+ENTRY
 }
 
 put_files() {
@@ -136,6 +181,7 @@ else
     trap 'rm -rf "$build"' EXIT
     "$root/plasma/stage.sh" --themed-icon "$build" >/dev/null
     "$root/scripts/check-lockscreen.sh" "$build/$lock" >/dev/null
+    add_settings_page
 fi
 put_files
 put Plasma/Applet "$applet"
@@ -158,4 +204,10 @@ Next steps (nothing below was changed for you):
                  [Greeter]
                  WallpaperPlugin=$lock
 EOF
+if [[ -f "$data/$settings_plugin" ]]; then
+    echo "
+  Settings   \"Thyme Settings\" in the application menu, or:
+                 QT_PLUGIN_PATH=$data/$settings_dir kcmshell6 kcm_thyme
+             System Settings itself only lists it when a package installs it."
+fi
 [[ -d "$prebuilt" ]] || echo "             Try it without locking:  plasma/dev/greeter-smoke.sh"
