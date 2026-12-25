@@ -27,6 +27,7 @@ User options: [`docs/configuration.md`](../../configuration.md).
 
 - **It ends if the daemon dies.** `Inhibit` watches the caller's unique bus name, and `onInhibitionServiceUnregistered` releases its cookies when the name goes. The bus drops the name however the process ends.
 - **One cookie at a time.** `UnInhibit` stops watching the caller even if it holds another cookie, and that one would then outlive a crash. Back-to-back meetings therefore share one inhibition.
+- **A slow `Inhibit` is waited for, without a time limit.** Plasma may grant it after a hang, and only the cookie in its answer can end it. The wait runs beside everything else, and a cookie that comes after the meeting is released at once. We don't use a second bus connection that we could close instead: from the way Plasma watches names, a caller that has left before Plasma reads the request would never be seen leaving.
 - **Cookies and ids restart from 1 with Plasma.** A stale one could hit another application's, so calls go to the server's unique name and everything is forgotten when the owner changes.
 - **The user wins.** Turning Do Not Disturb off in Plasma clears every application's inhibitions. We see `Inhibited` become false and don't ask again during that meeting.
 
@@ -40,6 +41,7 @@ Our tests cover our side on a private bus, including the bus reporting a killed 
 
 ## Limits
 
+- If the daemon stops while Plasma hangs with an unanswered `Inhibit`, Do Not Disturb may stay on until Plasma restarts or the user turns it off (reasoned from the source, not tested).
 - After a crash (not a normal stop), notifications already shown stay until dismissed, and their buttons do nothing.
 - A heads-up during a Do Not Disturb meeting only reaches the history.
 - "Meeting" means an event with a known meeting link: the feed's free/busy flag (`TRANSP`) isn't read.
