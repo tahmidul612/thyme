@@ -4,7 +4,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 
-import "Icons.js" as Icons
+import "Glyphs.js" as Glyphs
 import "Util.js" as Util
 
 // The panel popup: Today with actions. Left, the timeline; right, the mini
@@ -38,6 +38,7 @@ Item {
     NotRunning {
         visible: !popup.hasDay
         mode: !popup.running ? "stopped" : (popup.problem || "waiting")
+        illustrated: true
         anchors.centerIn: parent
         width: Math.min(parent.width - 48, 460 * popup.unit)
         tokens: popup.tokens
@@ -155,7 +156,7 @@ Item {
                     Layout.alignment: Qt.AlignVCenter
                     tokens: popup.tokens
                     kind: "ghost"
-                    iconPath: Icons.settings
+                    iconPath: Glyphs.settings
                     tip: i18n("Configure Thyme")
                     onClicked: popup.configureRequested()
                 }

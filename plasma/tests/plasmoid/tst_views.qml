@@ -3,6 +3,7 @@ import QtTest
 
 import "../../build/io.github.tahmidul612.thyme.clock/contents/ui"
 import "../../build/io.github.tahmidul612.thyme.clock/contents/ui/Util.js" as Util
+import "../../build/io.github.tahmidul612.thyme.clock/contents/ui/Glyphs.js" as Glyphs
 import "../../dev/Scenarios.js" as Sc
 import "FixtureTokens.js" as F
 
@@ -567,5 +568,40 @@ TestCase {
         compare(JSON.stringify(d.timeline.map(t => [t.id, t.start, t.end, t.color])), JSON.stringify(dayFixture.timeline.map(t => [t.id, t.start, t.end, t.color])))
         compare(d.ranked.length, dayFixture.ranked.length)
         compare(Util.normalizeAhead(clone(aheadFixture)).days.length, aheadFixture.days.length)
+    }
+
+    // ── Brand files ──────────────────────────────────────────
+
+    // The drawings load in both faces, and only in the states they belong to.
+    function test_illustrations_data() {
+        return [{ tag: "walnut" }, { tag: "paper" }]
+    }
+    function test_illustrations(data) {
+        const t = tokensFor(data.tag)
+        const empty = make(popupC, { tokens: t, day: Sc.dayEmpty(dayFixture), now: lunchSoon })
+        verify(findChild(findChild(empty, "emptyDay"), "illustration").visible)
+        const full = make(popupC, { tokens: t, day: clone(dayFixture), now: lunchSoon })
+        verify(!findChild(findChild(full, "emptyDay"), "illustration").visible)
+        const names = { "": "", silent: "offline", unreadable: "offline" }
+        for (const problem in names) {
+            const p = make(popupC, { tokens: t, day: null, problem: problem, now: lunchSoon })
+            const i = findChild(findChild(p, "notRunning"), "illustration")
+            compare(i.name, names[problem])
+            compare(i.visible, names[problem] !== "")
+        }
+        const off = make(popupC, { tokens: t, running: false })
+        verify(findChild(findChild(off, "notRunning"), "illustration").visible)
+    }
+
+    Component { id: iconC; Icon {} }
+    function test_glyph_cuts() {
+        for (const g of [Glyphs.settings, Glyphs.offline, Glyphs.secretsLocked, Glyphs.snooze]) {
+            for (const size of [16, 22]) {
+                const i = createTemporaryObject(iconC, tc, { path: g, size: size })
+                compare(i.grid, size)
+                verify(g[size].length > 0)
+            }
+        }
+        compare(createTemporaryObject(iconC, tc, { path: "M0 0L1 1" }).grid, 24)
     }
 }
