@@ -1,7 +1,7 @@
 //! Todoist over the unified API v1 with a personal token.
 //!
 //! - Reads: `POST /api/v1/sync` with `sync_token` (`*` for a full sync) and
-//!   `resource_types=["items","projects"]`. The sync token lives in memory,
+//!   `resource_types=["items","projects","user"]`. The sync token lives in memory,
 //!   so each daemon start does one full sync.
 //! - Writes: sync `commands` (`item_close`, `item_update`), which are
 //!   idempotent by uuid and report per-command `sync_status`.
@@ -36,6 +36,8 @@ pub struct TodoistProvider {
     http: reqwest::Client,
     sync_token: Option<String>,
     projects: HashMap<String, String>,
+    // The account's own user id.
+    user: Option<String>,
     // Recurring flag per native id, to refuse destructive reschedules.
     recurring: HashMap<String, bool>,
 }
@@ -51,6 +53,9 @@ struct SyncResponse {
     items: Vec<serde_json::Value>,
     #[serde(default)]
     projects: Vec<RawProject>,
+    // Only the id is read; it comes with the profile.
+    #[serde(default, deserialize_with = "or_none")]
+    user: Option<RawUser>,
     #[serde(default)]
     sync_status: HashMap<String, serde_json::Value>,
 }
@@ -61,6 +66,11 @@ struct RawProject {
     name: String,
     #[serde(default)]
     is_deleted: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawUser {
+    id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -97,6 +107,9 @@ struct RawItem {
     project_id: Option<String>,
     #[serde(default)]
     labels: Option<Vec<String>>,
+    /// Who does it, in a shared project; null or empty for nobody.
+    #[serde(default)]
+    responsible_uid: Option<String>,
     #[serde(default, deserialize_with = "or_none")]
     priority: Option<i64>,
     #[serde(default)]
@@ -160,7 +173,13 @@ pub fn parse_due(date: &str, tz: &TimeZone) -> Option<Due> {
 }
 
 impl RawItem {
-    fn into_task(self, account: &str, projects: &HashMap<String, String>, tz: &TimeZone) -> Task {
+    fn into_task(
+        self,
+        account: &str,
+        user: Option<&str>,
+        projects: &HashMap<String, String>,
+        tz: &TimeZone,
+    ) -> Task {
         let (due, recurring, recurrence, due_zone) = match self.due {
             Some(d) => {
                 // Only a fixed date ends in "Z"; Todoist sends its zone too.
@@ -190,6 +209,10 @@ impl RawItem {
                 .as_ref()
                 .and_then(|p| projects.get(p).cloned()),
             project_id: self.project_id,
+            // While our own id is unknown, any assignee counts as another.
+            assigned_to_other: self
+                .responsible_uid
+                .is_some_and(|r| !r.is_empty() && user != Some(r.as_str())),
             labels: self.labels.unwrap_or_default(),
             // API priority 4 is the most urgent (p1 in the apps).
             priority: match self.priority {
@@ -236,6 +259,7 @@ impl TodoistProvider {
             token,
             sync_token: None,
             projects: HashMap::new(),
+            user: None,
             recurring: HashMap::new(),
         })
     }
@@ -265,7 +289,10 @@ impl TodoistProvider {
     async fn fetch(&self, sync_token: &str) -> Result<SyncResponse, ProviderError> {
         self.post_sync(&[
             ("sync_token", sync_token.to_owned()),
-            ("resource_types", r#"["items","projects"]"#.to_owned()),
+            (
+                "resource_types",
+                r#"["items","projects","user"]"#.to_owned(),
+            ),
         ])
         .await
     }
@@ -328,6 +355,9 @@ impl TodoistProvider {
             self.projects.clear();
             self.recurring.clear();
         }
+        if let Some(user) = resp.user {
+            self.user = Some(user.id);
+        }
         let renamed = resp.full_sync || !resp.projects.is_empty();
         for p in resp.projects {
             if p.is_deleted {
@@ -343,7 +373,7 @@ impl TodoistProvider {
         }
         let mut upsert = Vec::new();
         for item in active {
-            let task = item.into_task(&self.account, &self.projects, &ctx.tz);
+            let task = item.into_task(&self.account, self.user.as_deref(), &self.projects, &ctx.tz);
             self.recurring
                 .insert(task.native_id.clone(), task.recurring);
             upsert.push(task);
@@ -437,9 +467,9 @@ mod tests {
         let tz = TimeZone::UTC;
         let raw: RawItem =
             serde_json::from_str(r#"{"id":"1","content":"x","priority":4}"#).unwrap();
-        assert_eq!(raw.into_task("a", &HashMap::new(), &tz).priority, 1);
+        assert_eq!(raw.into_task("a", None, &HashMap::new(), &tz).priority, 1);
         let raw: RawItem =
             serde_json::from_str(r#"{"id":"1","content":"x","priority":1}"#).unwrap();
-        assert_eq!(raw.into_task("a", &HashMap::new(), &tz).priority, 4);
+        assert_eq!(raw.into_task("a", None, &HashMap::new(), &tz).priority, 4);
     }
 }

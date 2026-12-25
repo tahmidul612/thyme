@@ -56,7 +56,8 @@ impl Setup {
             .and(body_string_contains("sync_token="))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "sync_token": "tok", "full_sync": true,
-                "projects": [{"id": "p", "name": "Home"}], "items": items})))
+                "projects": [{"id": "p", "name": "Home"}],
+                "user": {"id": "1", "email": "me@example.com"}, "items": items})))
             .mount(&self.server)
             .await;
     }
@@ -356,4 +357,31 @@ async fn a_new_time_zone_does_not_make_undone_routines_done() {
         e.sync_now().await;
         assert_eq!(routine(&e).0, 1, "restart {restart}");
     }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn tasks_assigned_to_someone_else_are_not_moved() {
+    let assigned = |id: &str, to: Value| {
+        let mut i = item(id, Some("2026-11-24"), false);
+        i["responsible_uid"] = to;
+        i
+    };
+    let s = Setup::new(
+        "2026-11-27T12:00:00Z",
+        &[
+            assigned("theirs", json!("999")),
+            assigned("mine", json!("1")),
+            assigned("nobodys", json!(null)),
+            assigned("unset", json!("")),
+        ],
+    )
+    .await;
+    s.accept(&[]).await;
+    let e = s.engine("").await;
+    let v = today(&e);
+    assert_eq!(v["overdue"], 4, "it is still shown");
+    assert_eq!(v["overdue_movable"], 3);
+    assert_eq!(e.move_overdue().await, 3);
+    let moved: Vec<String> = s.moves().await.into_iter().map(|(id, _)| id).collect();
+    assert!(!moved.contains(&"theirs".to_owned()), "{moved:?}");
 }

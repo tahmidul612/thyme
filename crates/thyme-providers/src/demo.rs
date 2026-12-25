@@ -124,6 +124,7 @@ impl DemoProvider {
                     recurrence: t.recurrence,
                     due_zone: None,
                     project_id: None,
+                    assigned_to_other: false,
                 }
             })
             .collect();

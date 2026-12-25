@@ -49,9 +49,9 @@ impl Coverage {
 }
 
 /// Overdue and safe to move: it doesn't repeat (moving could lose the
-/// recurrence) and isn't a routine item.
+/// recurrence), isn't a routine item and isn't someone else's.
 pub(crate) fn is_movable(t: &Task, cfg: &Config, now: Timestamp, today: Date) -> bool {
-    !t.recurring && !is_routine(t, cfg) && is_overdue(t, now, today)
+    !t.recurring && !t.assigned_to_other && !is_routine(t, cfg) && is_overdue(t, now, today)
 }
 
 /// Today at the task's own time of day or, if that has passed or it has

@@ -107,6 +107,7 @@ fn task(id: &str, due: &str, priority: u8, recurring: bool) -> Task {
         recurrence: None,
         due_zone: None,
         project_id: None,
+        assigned_to_other: false,
     }
 }
 
