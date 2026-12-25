@@ -131,8 +131,8 @@ pub(crate) fn is_overdue(t: &Task, now: Timestamp, today: Date) -> bool {
     }
 }
 
-/// Colour of suggested slots: the Hearth `accent` (walnut), `docs/design/tokens.md`.
-pub const SUGGESTED_COLOR: &str = "#ea8b60";
+/// Colour of suggested slots: the dark Hearth `accent`, `docs/design/tokens.md`.
+pub const SUGGESTED_COLOR: &str = "#f0a45e";
 
 /// Minutes in a "full" day for load bars.
 const FULL_DAY_MIN: i64 = 8 * 60;

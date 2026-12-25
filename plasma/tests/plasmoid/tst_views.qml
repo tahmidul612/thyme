@@ -273,7 +273,7 @@ TestCase {
         const d = clone(dayFixture)
         d.timeline = [
             { id: "a", kind: "task", title: "Order a birthday card", start: "10:30", end: "10:40", color: "#e3966a", past: false },
-            { id: "b", kind: "suggested", title: "Call a friend", start: "10:40", end: "10:55", color: "#ea8b60", past: false },
+            { id: "b", kind: "suggested", title: "Call a friend", start: "10:40", end: "10:55", color: "#f0a45e", past: false },
             { id: "c", kind: "event", title: "Dentist check-up", start: "11:00", end: "11:15", color: "#669ca9", past: false }
         ]
         const p = make(popupC, { tokens: tokensFor("walnut"), day: d, now: lunchSoon })

@@ -50,7 +50,7 @@
    "title": "Call a friend",
    "start": "13:45",
    "end": "14:00",
-   "color": "#ea8b60",
+   "color": "#f0a45e",
    "past": false
   },
   {
@@ -68,7 +68,7 @@
    "title": "Desk reset",
    "start": "15:00",
    "end": "15:45",
-   "color": "#ea8b60",
+   "color": "#f0a45e",
    "past": false
   },
   {

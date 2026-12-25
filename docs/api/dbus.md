@@ -67,7 +67,7 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
 - `ranked[].reason` may be `"Fits your free slot 10:45–10:55"` only for the task actually placed in the next free gap (the same slot as its `suggested` timeline block).
 - `priority` is the user-facing Todoist number: 1 is most urgent, 4 is none (the API's 4 maps to 1).
 - `timeline[].joinable` is `true` for an event with a meeting link that starts within 10 min or is running; it is `false` for every other item.
-- `timeline[]` items of kind `suggested` carry the Hearth accent `#ea8b60` as `color`.
+- `timeline[]` items of kind `suggested` carry the Hearth accent `#f0a45e` as `color`.
 - `routine.items[].time` and Ahead `items[].time` are `""` for untimed items.
 - `month.busy` lists the days of the current month with any event or task, for the popup's mini-month dots.
 - Optional values (`next`, `free_until`, `sync.message`, `duration_min`, `someday_pick`, …) are `null`, never omitted.
