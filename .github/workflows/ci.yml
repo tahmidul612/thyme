@@ -76,7 +76,7 @@ jobs:
       - name: Install Plasma 6 and Qt 6
         run: >-
           pacman -Syu --noconfirm --needed
-          git bash python dbus qt6-declarative qt6-5compat qt6-svg
+          git bash diffutils python python-dbus python-gobject dbus qt6-declarative qt6-5compat qt6-svg
           kirigami libplasma plasma-workspace kcmutils kpackage
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

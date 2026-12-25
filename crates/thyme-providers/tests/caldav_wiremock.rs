@@ -149,8 +149,14 @@ async fn sync(p: &mut CaldavProvider) -> Vec<Event> {
 fn assert_quiet(e: &ProviderError, server: &MockServer) {
     let text = format!("{e} {e:?}");
     let port = server.address().port().to_string();
-    for secret in ["secretword", "someone", "127.0.0.1", port.as_str()] {
-        assert!(!text.contains(secret), "{secret}: {text}");
+    // The message names the kind only, so that a failure doesn't print the secret itself.
+    for (kind, secret) in [
+        ("password", "secretword"),
+        ("user name", "someone"),
+        ("host", "127.0.0.1"),
+        ("port", port.as_str()),
+    ] {
+        assert!(!text.contains(secret), "the error gives away the {kind}");
     }
 }
 

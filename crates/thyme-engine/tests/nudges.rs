@@ -13,6 +13,13 @@ use thyme_routine::DoneOccurrence;
 
 const ALL: &str = "[nudges]\nbriefing = true\ndrift = true\nheads_up = true\nsummary = true\n";
 
+/// Asserts that a step shows and closes nothing, and names what it did otherwise.
+macro_rules! assert_silent {
+    ($ops:expr $(, $($message:tt)*)?) => {
+        assert_eq!($ops, Vec::<Op>::new() $(, $($message)*)?)
+    };
+}
+
 /// A world to step a [`Nudger`] in. Friday 27 November 2026, UTC.
 struct World {
     cfg: Config,
@@ -178,9 +185,9 @@ fn heads_up_comes_once_with_join_and_survives_a_restart() {
     assert_eq!(n.summary, "Event e");
     assert_eq!(n.lines, ["10:00 to 10:30"]);
     assert_eq!(keys(&n.actions), ["join"]);
-    assert!(w.at("09:51:00").ops.is_empty());
+    assert_silent!(w.at("09:51:00").ops);
     w.restart();
-    assert!(w.at("09:52:00").ops.is_empty(), "not again after a restart");
+    assert_silent!(w.at("09:52:00").ops, "not again after a restart");
 }
 
 #[test]
@@ -189,12 +196,12 @@ fn a_missed_heads_up_is_dropped() {
     w.events.push(event("e", "10:00:00", "11:00:00", true));
     // Asleep from before 09:50 until just after the start.
     w.at("09:00:00");
-    assert!(w.at("10:00:01").ops.is_empty());
+    assert_silent!(w.at("10:00:01").ops);
     // Locked while it was due, unlocked in time: still useful.
     let mut w = World::new("[nudges]\nheads_up = true\n");
     w.events.push(event("e", "10:00:00", "11:00:00", true));
     w.locked = Some(true);
-    assert!(w.at("09:50:00").ops.is_empty());
+    assert_silent!(w.at("09:50:00").ops);
     w.locked = Some(false);
     assert_eq!(shown(&w.at("09:55:00")).len(), 1);
 }
@@ -234,7 +241,7 @@ fn a_flood_of_events_is_capped() {
         .map(|i| event(&format!("e{i}"), "10:00:00", "10:30:00", false))
         .collect();
     assert_eq!(shown(&w.at("09:55:00")).len(), 3);
-    assert!(w.at("09:56:00").ops.is_empty(), "the rest are dropped");
+    assert_silent!(w.at("09:56:00").ops, "the rest are dropped");
 }
 
 #[test]
@@ -243,7 +250,7 @@ fn routine_calendars_get_no_heads_up() {
     let mut e = event("e", "10:00:00", "10:30:00", false);
     e.recurring = true;
     w.events.push(e);
-    assert!(w.at("09:55:00").ops.is_empty());
+    assert_silent!(w.at("09:55:00").ops);
 }
 
 #[test]
@@ -252,7 +259,7 @@ fn drift_waits_for_the_grace_time() {
     w.tasks.push(task("p1", "09:00:00", 1, false));
     w.tasks.push(task("p2", "09:00:00", 2, false));
     let s = w.at("09:15:00");
-    assert!(s.ops.is_empty());
+    assert_silent!(s.ops);
     assert_eq!(s.wake, Some(ts("09:15:01")));
     let s = w.at("09:15:01");
     let n = shown(&s)[0];
@@ -260,7 +267,7 @@ fn drift_waits_for_the_grace_time() {
     assert_eq!(n.lines, ["Not checked off, due at 09:00"]);
     assert_eq!(keys(&n.actions), ["done", "snooze"]);
     w.restart();
-    assert!(w.at("09:20:00").ops.is_empty());
+    assert_silent!(w.at("09:20:00").ops);
 }
 
 #[test]
@@ -337,7 +344,7 @@ fn quiet_while_locked_at_night_and_with_the_lock_view_off() {
         w.tasks.push(task("a", "08:40:00", 1, false));
         w.events.push(event("e", "09:05:00", "09:30:00", true));
         let s = w.at("09:00:00");
-        assert!(s.ops.is_empty(), "{locked:?} {lock:?}");
+        assert_silent!(s.ops, "{locked:?} {lock:?}");
         assert!(!s.save, "nothing counts as sent");
     }
 }
@@ -349,7 +356,7 @@ fn briefing_on_the_first_unlock_only() {
     w.tasks.push(task("t", "15:00:00", 4, false));
     w.tasks.push(task("r", "11:00:00", 4, true));
     // On since yesterday, never locked: nobody may be there.
-    assert!(w.at("06:00:00").ops.is_empty());
+    assert_silent!(w.at("06:00:00").ops);
     w.unlocked_at = Some(ts("08:00:00"));
     let s = w.at("08:00:00");
     assert_eq!(
@@ -361,9 +368,9 @@ fn briefing_on_the_first_unlock_only() {
         ]
     );
     w.unlocked_at = Some(ts("08:30:00"));
-    assert!(w.at("08:30:00").ops.is_empty());
+    assert_silent!(w.at("08:30:00").ops);
     w.restart();
-    assert!(w.at("08:31:00").ops.is_empty());
+    assert_silent!(w.at("08:31:00").ops);
     // A done item leaves the briefing.
     let mut w2 = World::new("[nudges]\nbriefing = true\n");
     w2.tasks.push(task("t", "15:00:00", 4, false));
@@ -380,13 +387,10 @@ fn briefing_on_the_first_unlock_only() {
 fn a_night_owl_and_a_late_riser_get_no_briefing() {
     let mut w = World::new("[nudges]\nbriefing = true\n");
     w.unlocked_at = Some(ts("00:30:00"));
-    assert!(w.at("00:30:00").ops.is_empty());
-    assert!(
-        w.at("05:00:00").ops.is_empty(),
-        "that unlock was last night's"
-    );
+    assert_silent!(w.at("00:30:00").ops);
+    assert_silent!(w.at("05:00:00").ops, "that unlock was last night's");
     w.unlocked_at = Some(ts("12:00:00"));
-    assert!(w.at("12:00:00").ops.is_empty());
+    assert_silent!(w.at("12:00:00").ops);
 }
 
 #[test]
@@ -396,14 +400,14 @@ fn briefing_waits_briefly_for_a_sync() {
     w.unlocked_at = Some(ts("08:00:00"));
     w.tasks.push(task("late", "07:30:00", 4, true));
     let s = w.at("08:00:00");
-    assert!(s.ops.is_empty(), "drift waits too, to join the briefing");
+    assert_silent!(s.ops, "drift waits too, to join the briefing");
     assert_eq!(s.wake, Some(ts("08:01:00")));
     let s = w.at("08:01:00");
     let n = shown(&s);
     assert_eq!(n.len(), 1, "one notification, not a burst");
     assert_eq!(n[0].slot, Slot::Briefing);
     assert_eq!(n[0].lines, ["Not checked off: Task late (07:30)"]);
-    assert!(w.at("08:02:00").ops.is_empty(), "no second alert for it");
+    assert_silent!(w.at("08:02:00").ops, "no second alert for it");
 }
 
 #[test]
@@ -411,7 +415,7 @@ fn no_briefing_once_the_lock_state_is_unknown() {
     let mut w = World::new("[nudges]\nbriefing = true\n");
     w.unlocked_at = Some(ts("08:59:50"));
     w.sync.updated_min_ago = Some(60);
-    assert!(w.at("09:00:00").ops.is_empty(), "waits for a sync");
+    assert_silent!(w.at("09:00:00").ops, "waits for a sync");
     w.locked = None;
     w.sync.updated_min_ago = Some(0);
     let s = w.at("09:00:10");
@@ -425,7 +429,7 @@ fn an_empty_day_is_said_but_not_without_accounts() {
     let mut w = World::new("[nudges]\nbriefing = true\n");
     w.unlocked_at = Some(ts("08:00:00"));
     w.sync.state = SyncState::NeedsSignin;
-    assert!(w.at("08:00:00").ops.is_empty());
+    assert_silent!(w.at("08:00:00").ops);
     w.sync.state = SyncState::Ok;
     let s = w.at("08:00:30");
     assert_eq!(shown(&s)[0].lines, ["Nothing planned today."]);
@@ -449,7 +453,7 @@ fn summary_once_in_the_evening() {
         time: "08:00".parse().unwrap(),
     });
     let s = w.at("20:59:00");
-    assert!(s.ops.is_empty());
+    assert_silent!(s.ops);
     assert_eq!(s.wake, Some(ts("21:00:00")));
     let s = w.at("21:00:00");
     assert_eq!(
@@ -461,13 +465,13 @@ fn summary_once_in_the_evening() {
             "Tomorrow: Event next at 09:30"
         ]
     );
-    assert!(w.at("21:01:00").ops.is_empty());
+    assert_silent!(w.at("21:01:00").ops);
     w.restart();
-    assert!(w.at("21:02:00").ops.is_empty());
+    assert_silent!(w.at("21:02:00").ops);
     // Too late in the evening is dropped.
     let mut w = World::new("[nudges]\nsummary = true\n");
     w.tasks.push(task("open", "15:00:00", 4, false));
-    assert!(w.at("23:00:00").ops.is_empty());
+    assert_silent!(w.at("23:00:00").ops);
 }
 
 #[test]
@@ -489,7 +493,7 @@ fn a_ledger_date_from_a_wrong_clock_does_not_silence_for_good() {
     let mut w = World::new("[nudges]\nsummary = true\n");
     w.tasks.push(task("open", "15:00:00", 4, false));
     w.nudger = Nudger::load(Some(r#"{"summary":"2026-11-28"}"#));
-    assert!(w.at("21:00:00").ops.is_empty());
+    assert_silent!(w.at("21:00:00").ops);
 }
 
 #[test]
@@ -535,7 +539,7 @@ fn hidden_items_leave_the_screen_when_it_locks() {
     w.events.push(event("e", "09:05:00", "09:30:00", true));
     w.at("09:00:00");
     w.locked = Some(true);
-    assert!(w.at("09:01:00").ops.is_empty());
+    assert_silent!(w.at("09:01:00").ops);
 }
 
 /// The notice isn't built again from the data, unlike the others.
@@ -559,10 +563,7 @@ fn a_failure_notice_follows_what_is_hidden_now() {
             assert!(matches!(op, Some(Op::Show(n)) if n.lines[0] == "Task a" && !n.private));
             w.nudger = nudger;
             w.cfg = cfg(lock);
-            assert!(
-                w.at("09:01:00").ops.is_empty(),
-                "it can stay while unlocked"
-            );
+            assert_silent!(w.at("09:01:00").ops, "it can stay while unlocked");
             w.locked = locked;
             let ops = w.at("09:02:00").ops;
             assert_eq!(
@@ -593,7 +594,7 @@ fn a_shared_calendar_is_private_like_on_the_lock_screen() {
     };
     assert!(shown(&setup(false, Some(false)).at("09:00:00"))[0].private);
     assert!(!shown(&setup(true, Some(false)).at("09:00:00"))[0].private);
-    assert!(setup(false, None).at("09:00:00").ops.is_empty());
+    assert_silent!(setup(false, None).at("09:00:00").ops);
     assert_eq!(shown(&setup(true, None).at("09:00:00")).len(), 1);
 }
 
@@ -603,7 +604,7 @@ fn an_unknown_lock_state_gets_only_what_the_lock_screen_may_show() {
     w.locked = None;
     w.tasks.push(task("a", "08:40:00", 1, false));
     w.events.push(event("e", "09:05:00", "09:30:00", true));
-    assert!(w.at("09:00:00").ops.is_empty());
+    assert_silent!(w.at("09:00:00").ops);
 
     let mut w = World::new("[nudges]\ndrift = true\nheads_up = true\n[lock]\ntitles = false\n");
     w.locked = None;
@@ -637,7 +638,7 @@ fn dnd_covers_meetings_with_a_link() {
     let s = w.at("10:06:00");
     assert!(s.dnd.is_some());
     assert_eq!(s.wake, Some(ts("10:30:00")));
-    assert!(s.ops.is_empty(), "drift waits for the end of the meeting");
+    assert_silent!(s.ops, "drift waits for the end of the meeting");
     let s = w.at("10:30:00");
     assert_eq!(s.dnd, None);
     assert_eq!(shown(&s).len(), 1);
