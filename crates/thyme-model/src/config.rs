@@ -44,9 +44,12 @@ impl ConfigError {
         let what = self.0.message().lines().next().unwrap_or("not valid TOML");
         // Without the list of everything that would have been valid.
         let what = what.split(", expected ").next().unwrap_or(what);
-        // Values are in double quotes, or in backticks for a fixed set.
+        // Values are in double quotes, or in backticks for numbers and a fixed
+        // set. Keys are in backticks too, and an address can be one by mistake.
         let what = if what.starts_with("unknown variant") {
             "unknown value"
+        } else if what.starts_with("invalid") || what.contains("://") {
+            what.split(['"', '`']).next().unwrap_or(what).trim_end()
         } else {
             what.split('"').next().unwrap_or(what).trim_end()
         };
@@ -516,6 +519,11 @@ email = "someone@example.com"
                 "line 2: unknown field `url`",
             ),
             (format!("[lock]\ntitles = {secret}\n"), "line 2: "),
+            // As a key, by mistake.
+            (
+                format!("[lock]\n\"{secret}\" = 1\n"),
+                "line 2: unknown field",
+            ),
         ] {
             let e = Config::from_toml(&config).unwrap_err().summary(&config);
             assert!(e.starts_with(says), "{e}");
