@@ -75,6 +75,50 @@ pub(crate) fn features(inp: &ViewInput<'_>, task: &Task) -> Option<TaskFeatures>
     ))
 }
 
+/// The task id handed to clients: it also names the occurrence shown, so an
+/// action can tell whether that is still the current one. A recurring task
+/// keeps its id when it moves on.
+fn occurrence_id(t: &Task) -> String {
+    match &t.due {
+        Some(Due::At(ts)) => format!("{}@{}", t.id, ts.as_second()),
+        Some(Due::Date(d)) => format!("{}@{d}", t.id),
+        None => format!("{}@-", t.id),
+    }
+}
+
+/// [`day_view`] as clients get it, with ids that name the occurrence.
+pub(crate) fn client_day_view(inp: &ViewInput<'_>) -> DayView {
+    let mut day = day_view(inp);
+    for r in &mut day.ranked {
+        if let Some(t) = inp.tasks.iter().find(|t| t.id == r.task_id) {
+            r.task_id = occurrence_id(t);
+        }
+    }
+    day
+}
+
+/// The due date of the occurrence a client saw.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Seen(pub(crate) Option<Due>);
+
+/// Split an id from a client into the task id and, unless it is a plain id,
+/// the due date of the occurrence it names.
+pub(crate) fn split_occurrence(id: &str) -> (&str, Option<Seen>) {
+    let parse = |s: &str| {
+        if s == "-" {
+            return Some(Seen(None));
+        }
+        if let Ok(secs) = s.parse::<i64>() {
+            return Some(Seen(Some(Due::At(Timestamp::from_second(secs).ok()?))));
+        }
+        Some(Seen(Some(Due::Date(s.parse().ok()?))))
+    };
+    match id.rsplit_once('@').map(|(task, s)| (task, parse(s))) {
+        Some((task, Some(seen))) => (task, Some(seen)),
+        _ => (id, None),
+    }
+}
+
 /// The same test as `ranked[].overdue`.
 pub(crate) fn is_overdue(t: &Task, now: Timestamp, today: Date) -> bool {
     match t.due {

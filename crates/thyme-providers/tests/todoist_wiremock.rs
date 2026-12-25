@@ -113,6 +113,7 @@ async fn close_sends_item_close_command_and_checks_status() {
     p.act(
         &Action::Close {
             native_id: "i-1".into(),
+            occurrence: None,
         },
         &TimeZone::UTC,
     )
@@ -141,6 +142,7 @@ async fn command_error_is_reported() {
         .act(
             &Action::Close {
                 native_id: "nope".into(),
+                occurrence: None,
             },
             &TimeZone::UTC,
         )

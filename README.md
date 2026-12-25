@@ -26,7 +26,7 @@ The always-on engine is written in Rust for a small, steady memory footprint. A 
 
 Thyme needs KDE Plasma 6 and a Secret Service provider (KWallet or GNOME Keyring).
 
-- **From a release:** download the tarball and the two `.plasmoid` files from [Releases](https://github.com/tahmidul612/thyme/releases); the release notes have the commands.
+- **From a release:** download the tarball for your computer from [Releases](https://github.com/tahmidul612/thyme/releases); the release notes have the commands, for a first install and for upgrades.
 - **From source:** `scripts/install-dev.sh --enable` builds and installs the engine and CLI; `scripts/install-plasma-dev.sh` installs the Plasma packages.
 
 Then add accounts with `thyme account add todoist`, `thyme account add ics "<name>"` or `thyme account add caldav "<name>" --url … --username …` (read-only, not yet tested against real servers) and check `thyme today`.
@@ -37,7 +37,7 @@ Notifications (briefing, drift alerts, heads-ups, summary, Do Not Disturb) are o
 
 First pick another wallpaper type under System Settings → Screen Locking → Appearance, if the lock screen uses Thyme, and remove the widget from your panel or desktop.
 
-- **Plasma packages, icons and notification settings entry:** `scripts/install-plasma-dev.sh --uninstall`. If you installed the `.plasmoid` files from a release instead:
+- **Plasma packages, icons and notification settings entry:** `scripts/install-plasma-dev.sh --uninstall`, in a source checkout or the unpacked release. If you installed only the `.plasmoid` files:
 
   ```sh
   kpackagetool6 -t Plasma/Applet -r io.github.tahmidul612.thyme.clock
