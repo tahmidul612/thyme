@@ -12,6 +12,7 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use thyme_auth::{AnyStore, Secret, SecretError, SecretKey, SecretStore};
+use thyme_model::clock::plus;
 use thyme_model::config::{AccountConfig, AccountKind, Config, DEFAULT_OPEN_WITH};
 use thyme_model::ids::PAYLOAD_VERSION;
 use thyme_model::views::RoutineState;
@@ -30,8 +31,16 @@ use crate::sanitize::{sanitize, to_bounded_json};
 use crate::store::{HealthRow, LogEntry, Store, StoreError};
 use crate::views::{self, LockInput, ViewInput};
 
-/// After this long without a good sync the data is stale.
+/// After this long without a good sync the data is stale, unless the
+/// configured interval is longer.
 const STALE_AFTER_MIN: i64 = 15;
+/// Days of routine log kept.
+const LOG_DAYS: i64 = 14;
+/// Longest title kept from a provider, in characters. Titles are untrusted
+/// and go into every payload.
+const MAX_TITLE_CHARS: usize = 500;
+/// How long a sync may run before the views are recomputed without it.
+const SYNC_GRACE: Duration = Duration::from_secs(2);
 /// Longest the scheduler sleeps without re-checking.
 const MAX_SLEEP: Duration = Duration::from_mins(15);
 /// Kv key of the lock control state.
@@ -142,6 +151,12 @@ pub struct EngineOptions {
     /// Opens the secret store when the engine has none: at the first
     /// configure and again until it succeeds.
     pub secret_connector: Option<SecretConnector>,
+    /// The system time zone, re-read while running, for when the config sets
+    /// none.
+    pub system_zone: fn() -> TimeZone,
+    /// Why the config file could not be read at start, if it could not. The
+    /// engine then runs without accounts, says so, and keeps the cache.
+    pub config_error: Option<String>,
 }
 
 impl Default for EngineOptions {
@@ -155,8 +170,18 @@ impl Default for EngineOptions {
             allow_http: false,
             open_with_override: None,
             secret_connector: None,
+            system_zone: TimeZone::system,
+            config_error: None,
         }
     }
+}
+
+/// One connected account. Each provider has its own lock, so an action on
+/// one account never waits for another account's download.
+#[derive(Debug, Clone)]
+struct Slot {
+    account: AccountConfig,
+    provider: Arc<tokio::sync::Mutex<AnyProvider>>,
 }
 
 #[derive(Debug, Clone)]
@@ -186,16 +211,34 @@ struct State {
     closed: Vec<Task>,
     // Accounts that currently have a provider.
     connected: HashSet<String>,
-    next_sync: Timestamp,
+    // When the last sync round started; `None` asks for one now.
+    last_sync: Option<Timestamp>,
+    // Accounts whose cached tasks or events differ from memory.
+    unsaved_tasks: HashSet<String>,
+    unsaved_events: HashSet<String>,
+    // Why the config file is not in effect.
+    config_error: Option<String>,
+}
+
+/// What a config reload asks of the providers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rebuild {
+    /// Nothing.
+    No,
+    /// Connect accounts that are new, changed or not connected.
+    Missing,
+    /// Everything: times already fetched were read in another zone.
+    All,
 }
 
 /// The engine. Cheap to share behind an `Arc`.
 pub struct Engine {
     state: Mutex<State>,
-    providers: tokio::sync::Mutex<Vec<AnyProvider>>,
+    providers: Mutex<Vec<Slot>>,
     changed: watch::Sender<u64>,
     refresh: Notify,
     reconfigure: AtomicBool,
+    configured: AtomicBool,
     opts: EngineOptions,
     secrets: tokio::sync::Mutex<Option<AnyStore>>,
 }
@@ -208,12 +251,19 @@ impl std::fmt::Debug for Engine {
     }
 }
 
-fn zone(cfg: &Config) -> TimeZone {
+fn zone(cfg: &Config, system: fn() -> TimeZone) -> TimeZone {
     cfg.general
         .timezone
         .as_deref()
         .and_then(|n| TimeZone::get(n).ok())
-        .unwrap_or_else(TimeZone::system)
+        .unwrap_or_else(system)
+}
+
+fn cap_title(t: &mut String) {
+    if let Some((i, _)) = t.char_indices().nth(MAX_TITLE_CHARS) {
+        t.truncate(i);
+        t.push('…');
+    }
 }
 
 fn local_date(ts: Timestamp, tz: &TimeZone) -> Date {
@@ -229,12 +279,20 @@ fn error_state(e: &ProviderError) -> (SyncState, String) {
     match e {
         ProviderError::Unauthorized => (SyncState::NeedsSignin, "Sign-in needed".to_owned()),
         ProviderError::Secret(_) => (SyncState::SecretsLocked, "Keyring locked".to_owned()),
+        // A calendar address that was reset answers 404 for good; only a new
+        // address helps.
+        ProviderError::Http(s @ (404 | 410)) => (
+            SyncState::NeedsSignin,
+            format!("Not found ({s}): check the address"),
+        ),
         ProviderError::Network(_) => (SyncState::Offline, "Offline".to_owned()),
         ProviderError::RateLimited => (
             SyncState::Offline,
             "Rate limited, retrying later".to_owned(),
         ),
-        other => (SyncState::Offline, other.to_string()),
+        // The server answered, but with nothing usable: not offline, and what
+        // we show is the last good sync.
+        other => (SyncState::Stale, format!("Sync failed ({other})")),
     }
 }
 
@@ -272,11 +330,16 @@ impl State {
     }
 
     fn sync_info(&self, now: Timestamp, demo: bool) -> SyncInfo {
+        let config_error = self
+            .config_error
+            .as_ref()
+            .map(|e| format!("Config file ignored, {e}"));
         if !demo && self.cfg.accounts.iter().all(|a| a.disabled) {
             return SyncInfo {
                 state: SyncState::NeedsSignin,
                 updated_min_ago: None,
-                message: Some("No accounts yet: run `thyme account add`".to_owned()),
+                message: config_error
+                    .or_else(|| Some("No accounts yet: run `thyme account add`".to_owned())),
             };
         }
         let rank = |s: SyncState| match s {
@@ -286,12 +349,19 @@ impl State {
             SyncState::Stale => 1,
             SyncState::Ok => 0,
         };
-        let worst = self.health.values().max_by_key(|h| rank(h.state));
+        // The first of the worst in config order, so the message is stable.
+        let worst = self
+            .account_order()
+            .into_iter()
+            .rev()
+            .filter_map(|id| self.health.get(id))
+            .max_by_key(|h| rank(h.state));
         let oldest = self.health.values().map(|h| h.last_ok).min().flatten();
         let ago = oldest.map(|t| now.duration_since(t).as_mins().max(0));
         let mut state = worst.map_or(SyncState::Ok, |h| h.state);
         let mut message = worst.and_then(|h| h.message.clone());
-        if state == SyncState::Ok && (oldest.is_none() || ago.is_some_and(|m| m > STALE_AFTER_MIN))
+        if state == SyncState::Ok
+            && (oldest.is_none() || ago.is_some_and(|m| m > self.stale_after_min()))
         {
             state = SyncState::Stale;
             message = None;
@@ -299,8 +369,94 @@ impl State {
         SyncInfo {
             state,
             updated_min_ago: ago.and_then(|m| u64::try_from(m).ok()),
-            message,
+            message: message.or(config_error),
         }
+    }
+
+    fn stale_after_min(&self) -> i64 {
+        let s = &self.cfg.sync;
+        let longest = s.active_min.max(s.locked_min).max(s.fallback_min);
+        STALE_AFTER_MIN.max(i64::from(longest) + 5)
+    }
+
+    fn interval(&self) -> SignedDuration {
+        let mins = match self.locked {
+            Some(true) => self.cfg.sync.locked_min,
+            Some(false) => self.cfg.sync.active_min,
+            None => self.cfg.sync.fallback_min,
+        };
+        SignedDuration::from_mins(i64::from(mins.max(1)))
+    }
+
+    /// When the next sync is due, from the last one and the current interval
+    /// (so an unlock shortens the wait). A last sync in the future means the
+    /// clock was set back; waiting for it could take hours.
+    fn next_sync(&self, now: Timestamp) -> Timestamp {
+        match self.last_sync {
+            Some(last) if last <= now => plus(last, self.interval()),
+            _ => now,
+        }
+    }
+
+    fn enabled(&self, account: &str) -> bool {
+        self.cfg.account(account).is_some_and(|a| !a.disabled)
+    }
+
+    /// Load cached tasks and events of enabled accounts for which `want` holds.
+    fn load_cached(&mut self, want: impl Fn(&str) -> bool) {
+        let read = |r: &StoreError| tracing::warn!(error = %r, "cache read failed");
+        let tasks = self
+            .store
+            .load_tasks()
+            .inspect_err(read)
+            .unwrap_or_default();
+        let events = self
+            .store
+            .load_events()
+            .inspect_err(read)
+            .unwrap_or_default();
+        let ok = |a: &str| self.enabled(a) && want(a);
+        let tasks: Vec<Task> = tasks.into_iter().filter(|t| ok(&t.account)).collect();
+        let events: Vec<Event> = events.into_iter().filter(|e| ok(&e.account)).collect();
+        self.tasks.extend(tasks);
+        self.events.extend(events);
+        self.find_mirrors();
+    }
+
+    fn find_mirrors(&mut self) {
+        let tasks: Vec<&Task> = self.tasks.iter().collect();
+        self.mirrors = detect_mirrors(&self.events, &tasks);
+    }
+
+    /// Forget routine log entries older than [`LOG_DAYS`].
+    fn prune_log(&mut self, today: Date) {
+        let Ok(since) = today.checked_sub(jiff::Span::new().days(LOG_DAYS)) else {
+            return;
+        };
+        if self.log.iter().any(|e| e.date < since) {
+            self.log.retain(|e| e.date >= since);
+            if let Err(e) = self.store.prune_log(since) {
+                tracing::warn!(error = %e, "routine log cleanup failed");
+            }
+        }
+    }
+
+    /// Whether a done record may show on the lock screen. Its task may be
+    /// gone (the last occurrence of a series) and the record does not say
+    /// which project it was in, so with hidden projects an unknown task
+    /// stays hidden, as does one whose account was removed.
+    fn done_lock_visible(&self, task_id: &str, demo: bool) -> bool {
+        if let Some(t) = self
+            .tasks
+            .iter()
+            .chain(&self.closed)
+            .find(|t| t.id == task_id)
+        {
+            return self.lock_visible(&t.account, t.project.as_deref());
+        }
+        let account = task_id.rsplit_once(':').map_or("", |(a, _)| a);
+        self.cfg.lock.hidden_projects.is_empty()
+            && (demo || self.cfg.account(account).is_some_and(|a| !a.lock_hidden))
     }
 
     fn lock_visible(&self, task_or_event_account: &str, project: Option<&str>) -> bool {
@@ -316,7 +472,7 @@ impl State {
                 .lock
                 .hidden_projects
                 .iter()
-                .any(|h| h.eq_ignore_ascii_case(p))
+                .any(|h| h.to_lowercase() == p.to_lowercase())
         })
     }
 
@@ -389,12 +545,30 @@ impl State {
                 if let Some(td) = delta.tasks {
                     self.apply_tasks(account, td, now);
                 }
-                if let Some(events) = delta.events {
-                    if let Err(e) = self.store.replace_events(account, &events) {
-                        tracing::warn!(error = %e, "event cache write failed");
+                if let Some(mut events) = delta.events {
+                    for e in &mut events {
+                        cap_title(&mut e.title);
                     }
-                    self.events.retain(|e| e.account != account);
-                    self.events.extend(events);
+                    let same = self
+                        .events
+                        .iter()
+                        .filter(|e| e.account == account)
+                        .eq(events.iter());
+                    if !same {
+                        self.unsaved_events.insert(account.to_owned());
+                    }
+                    if self.unsaved_events.contains(account) {
+                        match self.store.replace_events(account, &events) {
+                            Ok(()) => {
+                                self.unsaved_events.remove(account);
+                            }
+                            Err(e) => tracing::warn!(error = %e, "event cache write failed"),
+                        }
+                    }
+                    if !same {
+                        self.events.retain(|e| e.account != account);
+                        self.events.extend(events);
+                    }
                 }
                 for d in delta.done {
                     self.log(LogEntry {
@@ -405,8 +579,7 @@ impl State {
                         done: true,
                     });
                 }
-                let todoist: Vec<&Task> = self.tasks.iter().collect();
-                self.mirrors = detect_mirrors(&self.events, &todoist);
+                self.find_mirrors();
             }
             Err(e) => {
                 let (state, message) = error_state(&e);
@@ -434,8 +607,17 @@ impl State {
             .filter(|t| t.account == account)
             .map(|t| (t.id.clone(), t.clone()))
             .collect();
+        let before: Vec<Task> = self
+            .tasks
+            .iter()
+            .filter(|t| t.account == account)
+            .cloned()
+            .collect();
         match delta {
-            TaskDelta::Full(new) => {
+            TaskDelta::Full(mut new) => {
+                for t in &mut new {
+                    cap_title(&mut t.title);
+                }
                 let new_ids: HashMap<&str, &Task> =
                     new.iter().map(|t| (t.id.as_str(), t)).collect();
                 for (id, o) in &old {
@@ -444,7 +626,10 @@ impl State {
                 self.tasks.retain(|t| t.account != account);
                 self.tasks.extend(new);
             }
-            TaskDelta::Partial { upsert, remove } => {
+            TaskDelta::Partial { mut upsert, remove } => {
+                for t in &mut upsert {
+                    cap_title(&mut t.title);
+                }
                 for t in &upsert {
                     if let Some(o) = old.get(&t.id) {
                         self.detect_done(o, Some(t), now);
@@ -457,8 +642,17 @@ impl State {
             }
         }
         let mine: Vec<&Task> = self.tasks.iter().filter(|t| t.account == account).collect();
-        if let Err(e) = self.store.replace_tasks(account, &mine) {
-            tracing::warn!(error = %e, "task cache write failed");
+        if !self.unsaved_tasks.contains(account) && mine.iter().copied().eq(before.iter()) {
+            return;
+        }
+        match self.store.replace_tasks(account, &mine) {
+            Ok(()) => {
+                self.unsaved_tasks.remove(account);
+            }
+            Err(e) => {
+                self.unsaved_tasks.insert(account.to_owned());
+                tracing::warn!(error = %e, "task cache write failed");
+            }
         }
     }
 }
@@ -474,15 +668,13 @@ impl Engine {
         secrets: Option<AnyStore>,
     ) -> Result<Arc<Self>, EngineError> {
         let store = match (&opts.cache_path, opts.demo) {
-            (Some(p), false) => Store::open(p)?,
+            (Some(p), false) => Store::open_or_recover(p)?,
             _ => Store::in_memory()?,
         };
         let now = opts.clock.now();
-        let tz = zone(&cfg);
-        let tasks = store.load_tasks().unwrap_or_default();
-        let events = store.load_events().unwrap_or_default();
+        let tz = zone(&cfg, opts.system_zone);
         let since = local_date(now, &tz)
-            .checked_sub(jiff::Span::new().days(14))
+            .checked_sub(jiff::Span::new().days(LOG_DAYS))
             .unwrap_or(local_date(now, &tz));
         let _ = store.prune_log(since);
         let log = store.routine_log_since(since).unwrap_or_default();
@@ -501,8 +693,8 @@ impl Engine {
         let state = State {
             cfg,
             tz,
-            tasks,
-            events,
+            tasks: Vec::new(),
+            events: Vec::new(),
             health: HashMap::new(),
             log,
             lock,
@@ -513,19 +705,24 @@ impl Engine {
             mirrors: HashSet::new(),
             closed: Vec::new(),
             connected: HashSet::new(),
-            next_sync: now,
+            last_sync: None,
+            unsaved_tasks: HashSet::new(),
+            unsaved_events: HashSet::new(),
+            config_error: opts.config_error.clone(),
         };
         let engine = Arc::new(Self {
             state: Mutex::new(state),
-            providers: tokio::sync::Mutex::new(Vec::new()),
+            providers: Mutex::new(Vec::new()),
             changed: watch::channel(1).0,
             refresh: Notify::new(),
             reconfigure: AtomicBool::new(false),
+            configured: AtomicBool::new(false),
             opts,
             secrets: tokio::sync::Mutex::new(secrets),
         });
         {
             let mut st = engine.st();
+            st.load_cached(|_| true);
             let accounts = st.cfg.accounts.clone();
             for a in accounts.iter().filter(|a| !a.disabled) {
                 let prev = health_rows.get(&a.id);
@@ -548,6 +745,12 @@ impl Engine {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn slots(&self) -> MutexGuard<'_, Vec<Slot>> {
+        self.providers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn now(&self) -> Timestamp {
         self.opts.clock.now()
     }
@@ -562,23 +765,34 @@ impl Engine {
         self.changed.subscribe()
     }
 
-    /// Build providers from the config and secrets.
+    /// Build providers from the config and secrets. Accounts that are already
+    /// connected and unchanged keep their provider. [`Engine::run`] calls
+    /// this first if nobody has.
     ///
     /// # Errors
     /// Only if the HTTP client cannot be built.
     pub async fn configure(&self) -> Result<(), EngineError> {
+        self.configure_with(false).await
+    }
+
+    /// [`Engine::configure`]; `all` also replaces connected providers.
+    #[expect(clippy::too_many_lines, reason = "one pass over the accounts")]
+    async fn configure_with(&self, all: bool) -> Result<(), EngineError> {
+        self.configured.store(true, Ordering::Release);
         let now = self.now();
         let (accounts, tz) = {
             let st = self.st();
             (st.cfg.accounts.clone(), st.tz.clone())
         };
-        let mut providers = Vec::new();
+        let slot = |account: AccountConfig, p: AnyProvider| Slot {
+            account,
+            provider: Arc::new(tokio::sync::Mutex::new(p)),
+        };
+        let mut providers: Vec<Slot> = Vec::new();
         let mut health: HashMap<String, Health> = HashMap::new();
         if self.opts.demo {
-            providers.push(AnyProvider::Demo(DemoProvider::new(
-                local_date(now, &tz),
-                &tz,
-            )?));
+            let demo = DemoProvider::new(local_date(now, &tz), &tz)?;
+            providers.push(slot(demo_account(), AnyProvider::Demo(demo)));
             health.insert(
                 DEMO_ACCOUNT.to_owned(),
                 Health {
@@ -590,7 +804,9 @@ impl Engine {
                 },
             );
         } else {
+            let current = self.slots().clone();
             let mut secrets = self.secrets.lock().await;
+            let mut broken = false;
             let unavailable = if accounts.iter().any(|a| !a.disabled) {
                 self.open_secret_store(&mut secrets).await
             } else {
@@ -608,6 +824,15 @@ impl Engine {
                     })
                 };
                 h.name.clone_from(&a.name);
+                let existing = current.iter().find(|s| s.account == *a);
+                if let Some(s) = existing
+                    && !all
+                    && h.state != SyncState::NeedsSignin
+                {
+                    providers.push(s.clone());
+                    health.insert(a.id.clone(), h);
+                    continue;
+                }
                 let secret = match secrets.as_ref() {
                     Some(s) => s.get(&SecretKey::new(&a.id)).await,
                     None => Err(match &unavailable {
@@ -617,7 +842,11 @@ impl Engine {
                 };
                 match secret {
                     Ok(Some(secret)) if !secret.is_empty() => {
-                        providers.push(self.provider(a, secret)?);
+                        providers.push(slot(a.clone(), self.provider(a, secret)?));
+                    }
+                    Err(SecretError::NotText) => {
+                        h.state = SyncState::NeedsSignin;
+                        h.message = Some(format!("The secret stored for {} is not text", a.id));
                     }
                     Ok(_) => {
                         h.state = SyncState::NeedsSignin;
@@ -625,6 +854,13 @@ impl Engine {
                     }
                     Err(e) => {
                         tracing::warn!(account = %a.id, error = %e, "secret unavailable");
+                        broken |= !matches!(e, SecretError::Locked);
+                        // It has worked with the secret it holds.
+                        if let Some(s) = existing {
+                            providers.push(s.clone());
+                            health.insert(a.id.clone(), h);
+                            continue;
+                        }
                         h.state = SyncState::SecretsLocked;
                         let what = if matches!(e, SecretError::Locked) {
                             "locked"
@@ -636,21 +872,37 @@ impl Engine {
                 }
                 health.insert(a.id.clone(), h);
             }
+            // The service went away (it restarted, say): open a new session
+            // on the next try instead of failing on the old one for good.
+            if broken && self.opts.secret_connector.is_some() {
+                *secrets = None;
+            }
         }
-        let connected: HashSet<String> = providers.iter().map(|p| p.account().to_owned()).collect();
-        *self.providers.lock().await = providers;
+        let connected: HashSet<String> = providers.iter().map(|s| s.account.id.clone()).collect();
+        *self.slots() = providers;
         {
             let mut st = self.st();
             st.connected = connected;
-            st.health = health;
-            let keep: Vec<String> = st.cfg.accounts.iter().map(|a| a.id.clone()).collect();
-            let keep_refs: Vec<&str> = keep.iter().map(String::as_str).collect();
+            let had = std::mem::replace(&mut st.health, health);
             if !self.opts.demo {
-                if let Err(e) = st.store.retain_accounts(&keep_refs) {
+                let keep: Vec<String> = st.cfg.accounts.iter().map(|a| a.id.clone()).collect();
+                let keep: Vec<&str> = keep.iter().map(String::as_str).collect();
+                // With an unreadable config we know no accounts; that is no
+                // reason to forget their data.
+                if st.config_error.is_none()
+                    && let Err(e) = st.store.retain_accounts(&keep)
+                {
                     tracing::warn!(error = %e, "cache cleanup failed");
                 }
-                st.tasks.retain(|t| keep.contains(&t.account));
-                st.events.retain(|e| keep.contains(&e.account));
+                let State {
+                    tasks, events, cfg, ..
+                } = &mut *st;
+                let on = |a: &str| cfg.account(a).is_some_and(|a| !a.disabled);
+                tasks.retain(|t| on(&t.account));
+                events.retain(|e| on(&e.account));
+                if st.cfg.accounts.iter().any(|a| !had.contains_key(&a.id)) {
+                    st.load_cached(|a| !had.contains_key(a));
+                }
             }
         }
         self.recompute();
@@ -678,21 +930,22 @@ impl Engine {
 
     /// Sync every provider once.
     pub async fn sync_now(&self) {
-        if self.waiting_for_secret_store().await
+        if self.secrets_came_back().await
             && let Err(e) = self.configure().await
         {
             tracing::warn!(error = %e, "reconfigure failed");
         }
         let ctx = self.sync_ctx();
-        let mut providers = self.providers.lock().await;
-        for p in providers.iter_mut() {
-            let account = p.account().to_owned();
+        // One at a time: each feed may be several MB.
+        let slots = self.slots().clone();
+        for s in slots {
+            // Held until the result is applied, so an action on this account
+            // cannot land between the two and be undone.
+            let mut p = s.provider.lock().await;
             let result = p.sync(&ctx).await;
-            self.st().apply(&account, result, ctx.now);
+            self.st().apply(&s.account.id, result, ctx.now);
         }
-        drop(providers);
-        let interval = self.interval();
-        self.st().next_sync = ctx.now + interval;
+        self.st().last_sync = Some(ctx.now);
         self.recompute();
     }
 
@@ -731,30 +984,34 @@ impl Engine {
         }
     }
 
-    /// Whether the engine has no secret store yet, could open one, and has
-    /// an enabled account waiting for it.
-    async fn waiting_for_secret_store(&self) -> bool {
-        if self.opts.demo
-            || self.opts.secret_connector.is_none()
-            || self.secrets.lock().await.is_some()
-        {
+    /// Whether an enabled account is waiting for its secret and trying again
+    /// could work: there is no store yet but one can be opened, or the store
+    /// is unlocked by now. Asks without prompting, because it runs before
+    /// every sync.
+    async fn secrets_came_back(&self) -> bool {
+        let waiting = {
+            let st = self.st();
+            !self.opts.demo
+                && st.health.iter().any(|(id, h)| {
+                    h.state == SyncState::SecretsLocked && !st.connected.contains(id)
+                })
+        };
+        if !waiting {
             return false;
         }
-        let st = self.st();
-        st.cfg
-            .accounts
-            .iter()
-            .any(|a| !a.disabled && !st.connected.contains(&a.id))
-    }
-
-    fn interval(&self) -> SignedDuration {
-        let st = self.st();
-        let mins = match st.locked {
-            Some(true) => st.cfg.sync.locked_min,
-            Some(false) => st.cfg.sync.active_min,
-            None => st.cfg.sync.fallback_min,
-        };
-        SignedDuration::from_mins(i64::from(mins.max(1)))
+        let can_open = self.opts.secret_connector.is_some();
+        let mut secrets = self.secrets.lock().await;
+        match secrets.as_ref() {
+            None => can_open,
+            Some(s) => match s.is_locked().await {
+                Ok(locked) => !locked,
+                Err(_) if can_open => {
+                    *secrets = None;
+                    true
+                }
+                Err(_) => false,
+            },
+        }
     }
 
     fn with_input<R>(&self, f: impl FnOnce(&ViewInput<'_>, &State) -> R) -> R {
@@ -791,22 +1048,10 @@ impl Engine {
             .filter(|t| st.lock_visible(&t.account, t.project.as_deref()))
             .cloned()
             .collect();
-        let task_ids: HashSet<&str> = st
-            .tasks
-            .iter()
-            .chain(st.closed.iter())
-            .filter(|t| !st.lock_visible(&t.account, t.project.as_deref()))
-            .map(|t| t.id.as_str())
-            .collect();
         let done: Vec<DoneOccurrence> = st
             .done()
             .into_iter()
-            .filter(|d| !task_ids.contains(d.task_id.as_str()))
-            .filter(|d| {
-                d.task_id
-                    .split_once(':')
-                    .is_none_or(|(acc, _)| st.lock_visible(acc, None))
-            })
+            .filter(|d| st.done_lock_visible(&d.task_id, self.opts.demo))
             .collect();
         let sync = st.sync_info(now, self.opts.demo);
         let inp = ViewInput {
@@ -892,6 +1137,8 @@ impl Engine {
             if st.lock.fire(now, morning) {
                 st.persist_lock();
             }
+            let today = local_date(now, &st.tz);
+            st.prune_log(today);
         }
         let missed: Vec<LogEntry> = self.with_input(|inp, _| {
             views::routine(inp)
@@ -992,12 +1239,16 @@ impl Engine {
 
     async fn act(&self, task: &Task, action: Action) -> Result<(), ProviderError> {
         let tz = self.st().tz.clone();
-        let mut providers = self.providers.lock().await;
-        let p = providers
-            .iter_mut()
-            .find(|p| p.account() == task.account)
+        let slot = self
+            .slots()
+            .iter()
+            .find(|s| s.account.id == task.account)
+            .cloned()
             .ok_or(ProviderError::Unsupported("account not connected"))?;
-        p.act(&action, &tz).await
+        slot.provider.lock().await.act(&action, &tz).await?;
+        // The change is ours; the next sync may not mention it.
+        self.st().unsaved_tasks.insert(task.account.clone());
+        Ok(())
     }
 
     /// `Agenda1.Complete`.
@@ -1221,57 +1472,91 @@ impl Engine {
         Ok(())
     }
 
-    /// Re-read the config file. Providers are rebuilt only when the
-    /// accounts changed or an enabled account has no provider yet; other
-    /// settings apply at once. Returns whether providers were rebuilt.
+    /// Re-read the config file. Providers are rebuilt only when the accounts
+    /// or the time zone changed, or an enabled account has no provider or
+    /// needs signing in; other settings apply at once. Returns whether
+    /// providers were rebuilt.
     pub async fn reload(&self) -> bool {
-        if !self.reload_config() {
+        let rebuild = self.reload_config();
+        if rebuild == Rebuild::No {
             return false;
         }
-        if let Err(e) = self.configure().await {
+        if let Err(e) = self.configure_with(rebuild == Rebuild::All).await {
             tracing::warn!(error = %e, "reconfigure failed");
         }
         true
     }
 
-    fn reload_config(&self) -> bool {
+    fn reload_config(&self) -> Rebuild {
         let Some(path) = &self.opts.config_path else {
-            return false;
+            return Rebuild::No;
         };
         let text = match std::fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => {
                 tracing::warn!(error = %e, "config unreadable; keeping the previous one");
-                return false;
+                self.st().config_error = Some(e.to_string());
+                return Rebuild::No;
             }
         };
         match Config::from_toml(&text) {
             Ok(cfg) => {
                 let mut st = self.st();
-                // Rebuild providers (which drops Todoist's sync token and
-                // its recurring map) only when the accounts changed, or when
-                // an enabled account still has no provider (for example the
-                // keyring was locked at start or a secret was just added).
-                let rebuild = st.cfg.accounts != cfg.accounts
-                    || cfg
-                        .accounts
-                        .iter()
-                        .any(|a| !a.disabled && !st.connected.contains(&a.id));
-                st.tz = zone(&cfg);
+                let tz = zone(&cfg, self.opts.system_zone);
+                // A provider rebuild drops Todoist's sync token, so it needs
+                // a reason: the accounts changed, one has no provider (the
+                // keyring was locked, or a secret was just added), or its
+                // credential was refused and may have been replaced. In a new
+                // zone every floating due has to be read again.
+                let rebuild = if tz != st.tz {
+                    Rebuild::All
+                } else if st.cfg.accounts != cfg.accounts
+                    || cfg.accounts.iter().filter(|a| !a.disabled).any(|a| {
+                        !st.connected.contains(&a.id)
+                            || st
+                                .health
+                                .get(&a.id)
+                                .is_some_and(|h| h.state == SyncState::NeedsSignin)
+                    })
+                {
+                    Rebuild::Missing
+                } else {
+                    Rebuild::No
+                };
+                st.tz = tz;
                 st.cfg = cfg;
+                st.config_error = None;
                 rebuild
             }
             Err(e) => {
                 tracing::warn!(error = %e, "config invalid; keeping the previous one");
-                false
+                self.st().config_error = Some(e.summary(&text));
+                Rebuild::No
             }
         }
     }
 
-    fn next_wake(&self) -> Timestamp {
+    /// Follow the system time zone (a laptop that travels) when the config
+    /// sets none. Returns whether it changed.
+    fn follow_system_zone(&self) -> bool {
+        let mut st = self.st();
+        let tz = zone(&st.cfg, self.opts.system_zone);
+        if tz == st.tz {
+            return false;
+        }
+        tracing::info!(zone = views::zone_name(&tz), "time zone changed");
+        st.tz = tz;
+        true
+    }
+
+    fn next_wake(&self, syncing: bool) -> Timestamp {
         let now = self.now();
-        let mut wake = self.st().next_sync;
+        let mut wake = if syncing {
+            plus(now, SignedDuration::from_hours(1))
+        } else {
+            self.st().next_sync(now)
+        };
         let b = self.with_input(|inp, st| {
             let mut b = views::boundaries(inp);
             b.extend(st.lock.boundaries(now, &st.cfg.lock, &st.tz));
@@ -1283,42 +1568,78 @@ impl Engine {
         wake
     }
 
+    /// One round of provider work for the scheduler.
+    async fn work(self: Arc<Self>, all: bool) {
+        if self.try_take_reconfigure() {
+            self.reload().await;
+        }
+        if (all || !self.configured.load(Ordering::Acquire))
+            && let Err(e) = self.configure_with(all).await
+        {
+            tracing::warn!(error = %e, "configure failed");
+        }
+        self.sync_now().await;
+    }
+
     /// The single scheduler loop: sync on the adaptive interval, wake on
     /// view boundaries (event starts, routine times, lock schedule,
     /// midnight), and react to `Refresh` and lock changes. Never returns.
+    ///
+    /// Provider work runs beside the timers, never in front of them: a feed
+    /// that hangs or a keyring prompt left open must not hold up midnight or
+    /// a scheduled `lockscreen off`.
     pub async fn run(self: Arc<Self>, mut locked: watch::Receiver<Option<bool>>) {
         self.set_locked(*locked.borrow());
         // Once the watcher's sender is gone, `changed()` fails at once on
         // every poll; stop polling it or the loop would spin.
         let mut watching = true;
+        let mut job = None;
+        let mut new_zone = false;
+        // Whether the views were recomputed since the last timer or job start.
+        let mut fresh = true;
         loop {
+            new_zone |= self.follow_system_zone();
             let now = self.now();
-            if now >= self.st().next_sync {
-                self.sync_now().await;
-            } else {
+            if job.is_none() && (new_zone || self.st().next_sync(now) <= now) {
+                job = Some(Box::pin(self.clone().work(new_zone)));
+                new_zone = false;
+                // The job ends in a recompute; only do one here if it is slow.
+                fresh = false;
+            } else if !fresh {
                 self.recompute();
+                fresh = true;
             }
-            let wake = self.next_wake();
-            let secs = u64::try_from(wake.duration_since(self.now()).as_secs().max(1)).unwrap_or(1);
-            // Add a second so we land just after the boundary.
-            let sleep = Duration::from_secs(secs + 1).min(MAX_SLEEP);
+            let sleep = if fresh {
+                let wake = self.next_wake(job.is_some());
+                let secs = u64::try_from(wake.duration_since(self.now()).as_secs().max(1));
+                // Add a second so we land just after the boundary.
+                Duration::from_secs(secs.unwrap_or(1).saturating_add(1)).min(MAX_SLEEP)
+            } else {
+                SYNC_GRACE
+            };
             tokio::select! {
-                () = tokio::time::sleep(sleep) => {}
-                () = self.refresh.notified() => {
-                    if self.try_take_reconfigure() {
-                        self.reload().await;
+                () = async {
+                    match job.as_mut() {
+                        Some(j) => j.await,
+                        None => std::future::pending().await,
                     }
-                    self.st().next_sync = self.now();
+                } => {
+                    job = None;
+                    fresh = true;
+                }
+                () = tokio::time::sleep(sleep) => fresh = false,
+                () = self.refresh.notified(), if job.is_none() => {
+                    self.st().last_sync = None;
                 }
                 changed = locked.changed(), if watching => {
-                    if changed.is_err() {
+                    let v = if changed.is_err() {
                         // The watcher ended; fall back to the fixed interval.
                         watching = false;
-                        self.set_locked(None);
+                        None
                     } else {
-                        let v = *locked.borrow_and_update();
-                        self.set_locked(v);
-                    }
+                        *locked.borrow_and_update()
+                    };
+                    self.set_locked(v);
                 }
             }
         }
@@ -1326,6 +1647,22 @@ impl Engine {
 
     fn try_take_reconfigure(&self) -> bool {
         self.reconfigure.swap(false, Ordering::AcqRel)
+    }
+}
+
+/// The account behind the demo provider.
+fn demo_account() -> AccountConfig {
+    AccountConfig {
+        id: DEMO_ACCOUNT.to_owned(),
+        // Never read for a demo slot.
+        kind: AccountKind::Todoist,
+        name: "Demo".to_owned(),
+        email: None,
+        open_with: None,
+        calendar_color: None,
+        lock_hidden: false,
+        mirror_of_todoist: false,
+        disabled: false,
     }
 }
 
