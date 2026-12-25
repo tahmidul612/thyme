@@ -348,6 +348,50 @@ async fn a_press_on_the_old_alert_does_not_act_on_the_new_one() {
     assert!(press(&e, clinic, "done").is_some());
 }
 
+/// The task moves on while the press waits for a running sync.
+#[tokio::test(flavor = "current_thread")]
+async fn a_button_does_not_touch_the_next_occurrence() {
+    let sync = |due: &str| {
+        json!({"sync_token": "tok", "full_sync": true,
+            "projects": [{"id": "p", "name": "Home"}],
+            "items": [{"id": "1", "content": "Pay rent", "project_id": "p", "priority": 4,
+                "due": {"date": due, "string": "", "is_recurring": false},
+                "checked": false, "is_deleted": false}]})
+    };
+    for key in ["done", "snooze"] {
+        let server = MockServer::start().await;
+        todoist(&server).await;
+        let dir = tempfile::tempdir().unwrap();
+        let now = at("2026-11-27T09:16:00Z");
+        let e = engine(&server, &now, &dir.path().join("c.sqlite")).await;
+        let mut rx = e.connect_nudges();
+        e.recompute();
+        let alert = next_shown(&mut rx);
+        let action = press(&e, &alert, key).unwrap();
+        server.reset().await;
+        Mock::given(method("POST"))
+            .and(body_string_contains("sync_token="))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_delay(Duration::from_millis(300))
+                    .set_body_json(sync("2026-11-28T09:00:00")),
+            )
+            .mount(&server)
+            .await;
+        let ((), worked) = tokio::join!(e.sync_now(), async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            e.nudge_action(action).await
+        });
+        assert!(!worked);
+        for r in server.received_requests().await.unwrap() {
+            let body = String::from_utf8_lossy(&r.body).into_owned();
+            assert!(!body.contains("commands="), "{key} was sent: {body}");
+        }
+        assert_eq!(next(&mut rx).unwrap().ops, [Op::Close(Slot::Drift)]);
+        assert_eq!(next(&mut rx), None, "nothing failed: it was done already");
+    }
+}
+
 fn demo(now: &Now, nudges: &str) -> Arc<Engine> {
     let opts = EngineOptions {
         demo: true,
