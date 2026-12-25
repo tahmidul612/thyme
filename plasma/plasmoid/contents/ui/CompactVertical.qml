@@ -44,7 +44,7 @@ Item {
     }
     readonly property var ranked: day && day.ranked ? day.ranked : []
     readonly property int taskCount: ranked.length + (day && day.folded ? day.folded : 0)
-    readonly property bool anyOverdue: ranked.some(t => t.overdue)
+    readonly property bool anyOverdue: Util.overdueCount(day) > 0
 
     implicitWidth: 50
     Accessible.role: Accessible.Button

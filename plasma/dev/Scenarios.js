@@ -48,6 +48,7 @@ function dayEmpty(day) {
     d.next = null
     d.free_until = null
     d.folded = 0
+    d.overdue = 0
     d.drift_alerts = []
     d.routine = { done: 0, total: 0, missed: 0, items: [] }
     return d
@@ -58,6 +59,7 @@ function dayCrowded(day) {
     d.timeline = crowdedTimeline()
     d.ranked.forEach(t => { t.overdue = true; t.meta = "Overdue by 4 days · P1" })
     d.folded = 137
+    d.overdue = 41
     d.drift_alerts = [{ title: "Morning stretch", late: "5 h 42" }, { title: "Breakfast", late: "5 h" }]
     d.routine.missed = 4
     return d
@@ -66,6 +68,14 @@ function dayCrowded(day) {
 function daySync(day, state, ago) {
     const d = clone(day)
     d.sync = { state: state, updated_min_ago: ago === undefined ? 42 : ago, message: null }
+    return d
+}
+
+// What a v0.1 daemon sends: no overdue total, no `recurring`.
+function dayOldDaemon(day) {
+    const d = clone(day)
+    delete d.overdue
+    d.ranked.forEach(t => { delete t.recurring })
     return d
 }
 

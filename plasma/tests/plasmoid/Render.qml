@@ -18,6 +18,7 @@ Window {
     readonly property var ahead: F.load(fix + "ahead.json")
     readonly property date now: new Date(2026, 10, 27, 13, 42)
     readonly property date during: new Date(2026, 10, 27, 14, 30)
+    readonly property var review: ({ done: 23, missed: 6, triage: 4, unscheduled: 31, note: "Next week looks heavy on Tuesday (travel + team weekly)." })
     property int job: 0
     property var tk: tokens(1)
 
@@ -54,6 +55,8 @@ Window {
         ["popup-large-font", popC, { day: day }, 1.5],
         ["not-running", popC, { running: false }, 1, 780, 420],
         ["desktop", deskC, { day: day, ahead: ahead }, 1],
+        ["desktop-review", deskC, { day: day, ahead: ahead, review: review }, 1],
+        ["desktop-review-large-font", deskC, { day: day, ahead: ahead, review: review }, 1.5],
         ["desktop-waiting", deskC, { day: null, ahead: null }, 1],
         ["desktop-empty", deskC, { day: Sc.dayEmpty(day), ahead: Sc.aheadEmpty(ahead) }, 1],
         ["desktop-stale", deskC, { day: Sc.daySync(day, "stale", 47), ahead: ahead }, 1],

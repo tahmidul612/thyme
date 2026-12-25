@@ -16,6 +16,9 @@ Card {
     property var actions
     property bool running: true
     property string problem: "" // AgendaClient.problem
+    // On the review day only: { done, missed, triage, unscheduled, note }. Nothing
+    // sets it until the daemon sends the data.
+    property var review: null
     readonly property bool hasView: running && !!ahead
     readonly property var sync: day ? day.sync : null
     readonly property bool stale: !!sync && ["offline", "stale", "silent"].indexOf(sync.state) >= 0
@@ -56,7 +59,7 @@ Card {
                 id: heading
                 anchors.bottom: parent.bottom
                 tokens: desk.tokens
-                text: i18n("Ahead").toUpperCase()
+                text: (desk.review ? i18n("This week · and ahead") : i18n("Ahead")).toUpperCase()
                 size: 13
                 font.weight: Font.DemiBold
                 font.letterSpacing: 13 * 0.12
@@ -171,6 +174,25 @@ Card {
                 missed: desk.weekMissed
                 actions: desk.actions
                 onFailed: text => notice.show(text)
+            }
+        }
+
+        // The weekly review, on its day.
+        Item {
+            visible: desk.review !== null
+            width: parent.width
+            height: reviewCard.implicitHeight + 16
+            WeeklyReview {
+                id: reviewCard
+                y: 16
+                width: parent.width
+                height: implicitHeight
+                tokens: desk.tokens
+                done: desk.review ? desk.review.done : 0
+                missed: desk.review ? desk.review.missed : 0
+                triage: desk.review ? desk.review.triage : 0
+                unscheduled: desk.review ? desk.review.unscheduled : 0
+                note: desk.review ? desk.review.note : ""
             }
         }
 

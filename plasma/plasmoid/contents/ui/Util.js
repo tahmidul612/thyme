@@ -148,6 +148,16 @@ function layoutLanes(items, endOf) {
     return out
 }
 
+// All overdue tasks, ranked or folded. A daemon before v0.2 doesn't send the
+// total; then only the ranked ones can be counted.
+function overdueCount(day) {
+    if (!day)
+        return 0
+    if (typeof day.overdue === "number")
+        return day.overdue
+    return (day.ranked || []).filter(t => t.overdue).length
+}
+
 // Parse a JSON payload from the daemon; null when it isn't a v1 object.
 function parsePayload(text) {
     try {
@@ -293,9 +303,11 @@ function normalizeDay(v) {
             items: _list(routine.items, r => Object.assign({}, r, { title: _str(r.title, ""), time: _str(r.time, ""), state: _str(r.state, "upcoming") }))
         } : null,
         ranked: _list(v.ranked, t => _str(t.task_id, "") === "" ? null : Object.assign({}, t, {
-            task_id: _str(t.task_id, ""), title: _str(t.title, ""), reason: _str(t.reason, ""), meta: _str(t.meta, ""), overdue: t.overdue === true
+            task_id: _str(t.task_id, ""), title: _str(t.title, ""), reason: _str(t.reason, ""), meta: _str(t.meta, ""), overdue: t.overdue === true,
+            recurring: typeof t.recurring === "boolean" ? t.recurring : undefined
         })),
         folded: _count(v.folded),
+        overdue: typeof v.overdue === "number" ? _count(v.overdue) : null,
         drift_alerts: _list(v.drift_alerts, a => ({ title: _str(a.title, ""), late: _str(a.late, "") })),
         month: month ? { busy: Array.isArray(month.busy) ? month.busy.filter(d => typeof d === "string") : [] } : null
     })

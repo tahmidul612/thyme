@@ -44,7 +44,7 @@ First pick another wallpaper type under System Settings → Screen Locking → A
 
 - **Engine and CLI:** `scripts/install-dev.sh --uninstall`. To delete stored tokens too, run `thyme account remove <id>` for each account first.
 
-Your settings (`~/.config/thyme`) and cache (`~/.cache/thyme`) stay until you delete them.
+Your settings (`~/.config/thyme`), cache (`~/.cache/thyme`) and what the ranking learned (`~/.local/state/thyme`) stay until you delete them.
 
 ## Contributing
 
