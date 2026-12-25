@@ -2294,6 +2294,7 @@ dependencies = [
  "anyhow",
  "clap",
  "futures-util",
+ "jiff",
  "serde",
  "serde_json",
  "tempfile",
