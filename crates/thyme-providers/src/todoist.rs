@@ -283,25 +283,30 @@ impl TodoistProvider {
         };
         let mut active = Vec::new();
         let mut gone = Vec::new();
-        let mut skipped = 0usize;
+        let mut unreadable = 0usize;
+        let mut skipped = Vec::new();
         for value in resp.items {
             // The id is safe to log; the error text could quote the title.
             let id = value.get("id").and_then(|id| id.as_str());
-            let id = id.map(|id| id.chars().take(40).collect::<String>());
+            let id = id.map(str::to_owned);
             match Item::read(value) {
                 Item::Active(item) => active.push(item),
                 Item::Gone(id) => gone.push(id),
                 Item::Unreadable => {
-                    skipped += 1;
-                    tracing::debug!(account = %self.account, ?id, "skipped an unreadable item");
+                    unreadable += 1;
+                    let short = id
+                        .as_deref()
+                        .map(|id| id.chars().take(40).collect::<String>());
+                    tracing::debug!(account = %self.account, id = ?short, "skipped an unreadable item");
+                    skipped.extend(id.map(|id| global_id(&self.account, &id)));
                 }
             }
         }
-        if skipped > 0 {
+        if unreadable > 0 {
             // After a full sync the skipped tasks are missing from the views.
             tracing::warn!(
                 account = %self.account,
-                skipped,
+                skipped = unreadable,
                 read = active.len(),
                 full_sync = resp.full_sync,
                 "skipped unreadable Todoist items"
@@ -343,6 +348,7 @@ impl TodoistProvider {
             tasks: Some(tasks),
             events: None,
             done: Vec::new(),
+            skipped,
         })
     }
 

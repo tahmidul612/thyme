@@ -174,6 +174,7 @@ impl DemoProvider {
             tasks: Some(TaskDelta::Full(self.tasks.clone())),
             events: Some(self.events.clone()),
             done: std::mem::take(&mut self.done),
+            skipped: Vec::new(),
         }
     }
 

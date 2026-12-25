@@ -121,6 +121,7 @@ impl IcsProvider {
             tasks: None,
             events: Some(events),
             done: Vec::new(),
+            skipped: Vec::new(),
         })
     }
 
