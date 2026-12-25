@@ -350,3 +350,18 @@ fn no_error_repeats_what_was_sent() {
         assert!(!e.contains(secret), "{changes}: {e}");
     }
 }
+
+#[test]
+fn other_peoples_tasks_can_be_turned_on_and_back() {
+    let on = change_ok(
+        CONFIG,
+        &json!({"settings": {"general.show_others_tasks": true}}),
+    );
+    assert!(Config::from_toml(&on).unwrap().general.show_others_tasks);
+    let off = change_ok(
+        &on,
+        &json!({"settings": {"general.show_others_tasks": null}}),
+    );
+    assert!(!Config::from_toml(&off).unwrap().general.show_others_tasks);
+    assert!(off.contains("# Nobody needs to see these."));
+}

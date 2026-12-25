@@ -160,6 +160,7 @@ The config file is the only store: `Settings1` edits `config.toml` and the daemo
 {
   "v": 1, "revision": "5f1c0a9be2d47733", "problem": null,
   "settings": {
+    "general.show_others_tasks": false,
     "lock.titles": true, "lock.hidden_projects": ["Health"], "lock.night_start": null, "lock.night_end": null,
     "nudges.briefing": false, "nudges.briefing_from": "05:00", "nudges.briefing_until": "12:00", "nudges.drift": false,
     "nudges.heads_up": false, "nudges.heads_up_min": 10, "nudges.summary": false, "nudges.summary_at": "21:00", "nudges.dnd": false,

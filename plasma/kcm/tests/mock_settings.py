@@ -20,6 +20,7 @@ AGENDA = f"{SERVICE}.Agenda1"
 MOCK = f"{SERVICE}.Mock1"
 
 DEFAULTS = {
+    "general.show_others_tasks": False,
     "lock.titles": True, "lock.hidden_projects": [], "lock.night_start": None, "lock.night_end": None,
     "nudges.briefing": False, "nudges.briefing_from": "05:00", "nudges.briefing_until": "12:00", "nudges.drift": False,
     "nudges.heads_up": False, "nudges.heads_up_min": 10, "nudges.summary": False, "nudges.summary_at": "21:00",

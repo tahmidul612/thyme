@@ -73,7 +73,8 @@ enum Kind {
 }
 
 /// Every setting on the page: section, key, kind.
-const SETTINGS: [(&str, &str, Kind); 20] = [
+const SETTINGS: [(&str, &str, Kind); 21] = [
+    ("general", "show_others_tasks", Kind::Bool),
     ("lock", "titles", Kind::Bool),
     ("lock", "hidden_projects", Kind::Names),
     ("lock", "night_start", Kind::Time),

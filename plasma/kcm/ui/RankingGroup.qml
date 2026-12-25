@@ -41,6 +41,17 @@ Kirigami.FormLayout {
     }
 
     QQC2.CheckBox {
+        Kirigami.FormData.label: i18nc("@label", "Shared projects:")
+        text: i18nc("@option:check", "Also show tasks assigned to other people")
+        checked: group.values["general.show_others_tasks"] ?? false
+        onToggled: kcm.set("general.show_others_tasks", checked)
+    }
+
+    Item {
+        Kirigami.FormData.isSection: true
+    }
+
+    QQC2.CheckBox {
         id: learn
 
         Kirigami.FormData.label: i18nc("@label", "Task order:")
