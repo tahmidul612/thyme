@@ -2,7 +2,14 @@
 
 Settings live in `$XDG_CONFIG_HOME/thyme/config.toml` (normally `~/.config/thyme/config.toml`). Every key is optional. A change applies at the next `Refresh` or daemon restart. A file with a mistake is ignored as a whole, and `thyme status` says which line is wrong.
 
-This page covers `[nudges]`. The other sections are documented in `crates/thyme-model/src/config.rs`.
+This page covers `[general]` and `[nudges]`. The other sections are documented in `crates/thyme-model/src/config.rs`.
+
+## `[general]`
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `timezone` | the system's | An IANA zone such as `"Europe/London"` |
+| `show_others_tasks` | `false` | Also show tasks assigned to someone else in a shared Todoist project. By default you see only your own and unassigned tasks, on every screen and in notifications, and **Catch up** leaves the others alone. With `true` they count like yours, so **Catch up** also ticks off their missed routine tasks; **Move to today** never touches them |
 
 ## `[nudges]`: notifications
 

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -394,8 +395,37 @@ impl State {
         )
     }
 
+    /// Someone else's task that the user doesn't want to see.
+    fn is_theirs(&self, t: &Task) -> bool {
+        t.assigned_to_other && !self.cfg.general.show_others_tasks
+    }
+
+    /// The tasks to show. Every view, notification and catch-up starts here.
+    fn visible_tasks(&self) -> Cow<'_, [Task]> {
+        if !self.tasks.iter().any(|t| self.is_theirs(t)) {
+            return Cow::Borrowed(&self.tasks);
+        }
+        let shown = self.tasks.iter().filter(|t| !self.is_theirs(t));
+        Cow::Owned(shown.cloned().collect())
+    }
+
+    /// The routine log without the tasks that are not shown.
+    fn visible_log(&self) -> Cow<'_, [LogEntry]> {
+        let all = self.tasks.iter().chain(&self.closed);
+        let theirs: HashSet<&str> = all
+            .filter(|t| self.is_theirs(t))
+            .map(|t| t.id.as_str())
+            .collect();
+        if theirs.is_empty() {
+            return Cow::Borrowed(&self.log);
+        }
+        let shown = self.log.iter();
+        let shown = shown.filter(|e| !theirs.contains(e.task_id.as_str()));
+        Cow::Owned(shown.cloned().collect())
+    }
+
     fn done(&self) -> Vec<DoneOccurrence> {
-        self.log
+        self.visible_log()
             .iter()
             .filter(|e| e.done)
             .map(|e| DoneOccurrence {
@@ -655,7 +685,7 @@ impl State {
         if !old.recurring || !thyme_routine::is_routine_task(old, &self.cfg.routine) {
             return;
         }
-        if self.zone_unknown.contains(&old.account) {
+        if self.is_theirs(new) || self.zone_unknown.contains(&old.account) {
             return;
         }
         let Some(Due::At(old_ts)) = old.due else {
@@ -1247,16 +1277,18 @@ impl Engine {
         let now = self.now();
         let st = self.st();
         let events = st.visible_events();
+        let tasks = st.visible_tasks();
+        let log = st.visible_log();
         let done = st.done();
         let sync = st.sync_info(now, self.opts.demo);
         let inp = ViewInput {
             now,
             tz: &st.tz,
             cfg: &st.cfg,
-            tasks: &st.tasks,
+            tasks: &tasks,
             events: &events,
             done: &done,
-            log: &st.log,
+            log: &log,
             coverage: &st.coverage,
             hidden: &st.hidden,
             sync: &sync,
@@ -1274,8 +1306,9 @@ impl Engine {
             .into_iter()
             .filter(|e| event_on_lock(&st.cfg, e))
             .collect();
+        let log = st.visible_log();
         let tasks: Vec<Task> = st
-            .tasks
+            .visible_tasks()
             .iter()
             .filter(|t| task_on_lock(&st.cfg, &st.hidden, t))
             .cloned()
@@ -1293,7 +1326,7 @@ impl Engine {
             tasks: &tasks,
             events: &events,
             done: &done,
-            log: &st.log,
+            log: &log,
             coverage: &st.coverage,
             hidden: &st.hidden,
             sync: &sync,

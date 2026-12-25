@@ -81,6 +81,8 @@ impl Config {
 pub struct General {
     /// IANA time zone; the system zone when unset.
     pub timezone: Option<String>,
+    /// Also show tasks that are assigned to someone else in a shared project.
+    pub show_others_tasks: bool,
 }
 
 /// Sync cadence in minutes.

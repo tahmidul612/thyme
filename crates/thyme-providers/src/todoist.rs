@@ -361,6 +361,10 @@ impl TodoistProvider {
         if let Some(user) = resp.user {
             self.user = Some(user.id);
         }
+        if resp.full_sync && self.user.is_none() {
+            // Every assigned task then counts as someone else's and is hidden.
+            tracing::warn!(account = %self.account, "Todoist did not say who the user is; assigned tasks can't be told apart");
+        }
         let renamed = resp.full_sync || !resp.projects.is_empty();
         for p in resp.projects {
             if p.is_deleted {

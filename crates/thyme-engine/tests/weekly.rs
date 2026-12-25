@@ -102,6 +102,15 @@ impl Setup {
         std::fs::write(self.dir.path().join("config.toml"), text).unwrap();
     }
 
+    /// Change `general.show_others_tasks` in the running engine.
+    async fn show_others(&self, e: &Engine, on: bool) {
+        let path = self.dir.path().join("config.toml");
+        let general = format!("[general]\nshow_others_tasks = {on}\n");
+        std::fs::write(path, CONFIG.replace("[general]\n", &general)).unwrap();
+        e.reload().await;
+        e.recompute();
+    }
+
     /// A daemon start: the cache is kept from the previous one.
     async fn engine(&self, extra: &str) -> Arc<Engine> {
         self.write_config("UTC", extra);
@@ -378,12 +387,74 @@ async fn tasks_assigned_to_someone_else_are_not_moved() {
     .await;
     s.accept(&[]).await;
     let e = s.engine("").await;
+    s.show_others(&e, true).await;
     let v = today(&e);
-    assert_eq!(v["overdue"], 4, "it is still shown");
+    assert_eq!(v["overdue"], 4, "shown, because the user asked for it");
     assert_eq!(v["overdue_movable"], 3);
     assert_eq!(e.move_overdue().await, 3);
     let moved: Vec<String> = s.moves().await.into_iter().map(|(id, _)| id).collect();
     assert!(!moved.contains(&"theirs".to_owned()), "{moved:?}");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn tasks_assigned_to_someone_else_are_shown_only_on_request() {
+    let to = |mut i: Value, who: &str| {
+        i["responsible_uid"] = json!(who);
+        i
+    };
+    let items = |bins_due: &str| {
+        [
+            to(item("their-call", Some("2026-11-24"), false), "999"),
+            to(item("their-bins", Some(bins_due), true), "999"),
+            to(item("my-call", Some("2026-11-24"), false), "1"),
+            to(item("my-tea", Some("2026-11-27T10:00:00"), true), "1"),
+            item("open-call", Some("2026-11-24"), false),
+        ]
+    };
+    let s = Setup::new("2026-11-27T12:00:00Z", &items("2026-11-27T10:00:00")).await;
+    s.accept(&[]).await;
+    let all = |e: &Engine| e.today_json() + &e.ahead_json(7) + &e.snapshot_json();
+
+    let e = s.engine("").await;
+    let v = today(&e);
+    assert_eq!(
+        (&v["overdue"], &v["routine"]["missed"]),
+        (&json!(2), &json!(1))
+    );
+    let text = all(&e);
+    assert!(!text.contains("their-"), "{text}");
+    for mine in ["my-call", "my-tea", "open-call"] {
+        assert!(text.contains(mine), "{mine} is missing");
+    }
+
+    // The setting works both ways at once, without a new sync.
+    s.show_others(&e, true).await;
+    let v = today(&e);
+    assert_eq!(
+        (&v["overdue"], &v["routine"]["missed"]),
+        (&json!(3), &json!(2))
+    );
+    assert!(e.snapshot_json().contains("their-call"));
+    s.show_others(&e, false).await;
+    assert!(!all(&e).contains("their-"));
+
+    // They complete theirs: no trace of it in my day.
+    s.serve(&items("2026-11-28T10:00:00")).await;
+    s.accept(&[]).await;
+    e.sync_now().await;
+    let v = today(&e);
+    assert_eq!(v["routine"]["total"], 1, "{}", v["routine"]);
+    assert!(!all(&e).contains("their-"));
+
+    // Catching up ticks off only mine.
+    s.serve(&items("2026-11-27T10:00:00")).await;
+    s.accept(&[]).await;
+    e.sync_now().await;
+    assert_eq!(e.catch_up().await, 1);
+    let requests = s.server.received_requests().await.unwrap();
+    let closed: Vec<Value> = requests.iter().flat_map(sent).collect();
+    assert_eq!(closed.len(), 1, "{closed:?}");
+    assert_eq!(closed[0]["args"]["id"], "my-tea");
 }
 
 #[tokio::test(flavor = "current_thread")]
