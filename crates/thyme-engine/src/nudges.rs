@@ -235,7 +235,8 @@ enum About {
     Drift(BTreeSet<(String, Timestamp)>),
     HeadsUp,
     Summary,
-    Problem,
+    /// With the action whose item it names, if it does.
+    Problem(Option<NudgeAction>),
 }
 
 #[derive(Debug, Clone)]
@@ -685,6 +686,19 @@ impl<'a> Ctx<'a> {
             .is_some_and(|m| m <= BRIEFING_FRESH_MIN)
     }
 
+    /// The title of the item an action is about, and whether the item may
+    /// show on the lock screen.
+    fn subject(&self, action: &NudgeAction) -> Option<(&'a str, bool)> {
+        let cfg = self.v.cfg;
+        match action {
+            NudgeAction::Join { event_id, start } => find_event(&self.v, event_id, *start)
+                .map(|e| (e.title.as_str(), event_on_lock(cfg, e))),
+            NudgeAction::Done { task_id, due } | NudgeAction::Snooze { task_id, due } => {
+                find_task(&self.v, task_id, *due).map(|t| (t.title.as_str(), task_on_lock(cfg, t)))
+            }
+        }
+    }
+
     /// The live nudge's content now, or `None` when it no longer holds.
     fn render(&self, live: &Live) -> Option<Nudge> {
         let n = &self.v.cfg.nudges;
@@ -703,7 +717,14 @@ impl<'a> Ctx<'a> {
                 (!held.is_empty()).then(|| self.drift(&held))
             }
             (About::Summary, _) if n.summary => self.summary(),
-            (About::Problem, _) => Some(live.nudge.clone()),
+            (About::Problem(named), _) => {
+                let mut n = live.nudge.clone();
+                // An item that is gone can't be checked any more.
+                n.private |= named.as_ref().is_some_and(|a| {
+                    !self.v.cfg.lock.titles || self.subject(a).is_none_or(|(_, on_lock)| !on_lock)
+                });
+                Some(n)
+            }
             _ => None,
         }
     }
@@ -851,21 +872,18 @@ impl Nudger {
             today: inp.view.now.to_zoned_datetime(inp.view.tz.clone()).date(),
             redact: inp.locked.is_none(),
         };
-        let (summary, line, item) = match action {
-            NudgeAction::Join { event_id, start } => (
+        let (summary, line) = match action {
+            NudgeAction::Join { .. } => (
                 "The meeting link did not open",
                 "Open it from your calendar.",
-                find_event(&ctx.v, event_id, *start)
-                    .map(|e| (&e.title, event_on_lock(ctx.v.cfg, e))),
             ),
-            NudgeAction::Done { task_id, due } | NudgeAction::Snooze { task_id, due } => (
-                if matches!(action, NudgeAction::Done { .. }) {
-                    "Not marked as done"
-                } else {
-                    "Not snoozed"
-                },
+            NudgeAction::Done { .. } => (
+                "Not marked as done",
                 "The change could not be saved. Try again from the panel.",
-                find_task(&ctx.v, task_id, *due).map(|t| (&t.title, task_on_lock(ctx.v.cfg, t))),
+            ),
+            NudgeAction::Snooze { .. } => (
+                "Not snoozed",
+                "The change could not be saved. Try again from the panel.",
             ),
         };
         if inp.locked == Some(true) {
@@ -873,10 +891,14 @@ impl Nudger {
         }
         let mut lines = Vec::new();
         let mut private = false;
-        if let Some((title, on_lock)) = item
+        let mut named = None;
+        if let Some((title, on_lock)) = ctx.subject(action)
             && (!ctx.redact || on_lock)
         {
             private = ctx.private(on_lock);
+            if !ctx.redact || ctx.v.cfg.lock.titles {
+                named = Some(action.clone());
+            }
             lines.push(ctx.title(title, "Untitled"));
         }
         lines.push(line.to_owned());
@@ -889,7 +911,7 @@ impl Nudger {
             private,
         };
         let mut ops = Vec::new();
-        self.show(&ctx, nudge, About::Problem, &mut ops);
+        self.show(&ctx, nudge, About::Problem(named), &mut ops);
         ops.pop()
     }
 
@@ -948,6 +970,8 @@ impl Nudger {
                 return false;
             };
             n.serial = live.nudge.serial;
+            // Not a change on screen.
+            live.nudge.private = n.private;
             if n != live.nudge {
                 live.nudge = n.clone();
                 ops.push(Op::Update(n));

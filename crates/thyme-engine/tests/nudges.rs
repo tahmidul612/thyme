@@ -534,6 +534,43 @@ fn hidden_items_leave_the_screen_when_it_locks() {
     assert!(w.at("09:01:00").ops.is_empty());
 }
 
+/// The notice isn't built again from the data, unlike the others.
+#[test]
+fn a_failure_notice_follows_what_is_hidden_now() {
+    let cfg = |lock: &str| Config::from_toml(&format!("[nudges]\ndrift = true\n{lock}")).unwrap();
+    for (lock, closed) in [
+        ("", false),
+        ("[lock]\nhidden_projects = [\"home\"]\n", true),
+        ("[lock]\ntitles = false\n", true),
+    ] {
+        for locked in [Some(true), None] {
+            let mut w = World::new("[nudges]\ndrift = true\n");
+            w.tasks.push(task("a", "09:00:00", 1, false));
+            let done = NudgeAction::Done {
+                task_id: "a".into(),
+                due: ts("09:00:00"),
+            };
+            let mut nudger = std::mem::take(&mut w.nudger);
+            let op = w.input(|i| nudger.problem(i, &done));
+            assert!(matches!(op, Some(Op::Show(n)) if n.lines[0] == "Task a" && !n.private));
+            w.nudger = nudger;
+            w.cfg = cfg(lock);
+            assert!(
+                w.at("09:01:00").ops.is_empty(),
+                "it can stay while unlocked"
+            );
+            w.locked = locked;
+            let ops = w.at("09:02:00").ops;
+            assert_eq!(
+                ops == [Op::Close(Slot::Problem)],
+                closed,
+                "{lock} {locked:?}"
+            );
+            assert!(closed || ops.is_empty(), "{ops:?}");
+        }
+    }
+}
+
 /// A calendar someone shares is hidden from the lock screen by default.
 #[test]
 fn a_shared_calendar_is_private_like_on_the_lock_screen() {
