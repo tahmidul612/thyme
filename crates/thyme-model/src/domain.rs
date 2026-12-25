@@ -50,6 +50,9 @@ pub struct Task {
     /// The provider's id of the project. Names can change; this doesn't.
     #[serde(default)]
     pub project_id: Option<String>,
+    /// In a shared project, someone else is responsible for it.
+    #[serde(default)]
+    pub assigned_to_other: bool,
 }
 
 impl Task {

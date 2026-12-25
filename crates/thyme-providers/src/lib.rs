@@ -92,6 +92,8 @@ pub enum Action {
         native_id: String,
         /// New due.
         due: Due,
+        /// The zone a timed due stays fixed to; `None` for a floating one.
+        zone: Option<String>,
     },
 }
 

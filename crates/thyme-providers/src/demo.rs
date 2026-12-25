@@ -124,6 +124,7 @@ impl DemoProvider {
                     recurrence: t.recurrence,
                     due_zone: None,
                     project_id: None,
+                    assigned_to_other: false,
                 }
             })
             .collect();
@@ -206,7 +207,7 @@ impl DemoProvider {
                 }
                 Ok(())
             }
-            Action::Reschedule { native_id, due } => {
+            Action::Reschedule { native_id, due, .. } => {
                 let t = self
                     .tasks
                     .iter_mut()
@@ -250,14 +251,16 @@ mod tests {
         assert!(
             p.act(&Action::Reschedule {
                 native_id: "t-laundry".into(),
-                due: due.clone()
+                due: due.clone(),
+                zone: None,
             })
             .is_err()
         );
         assert!(
             p.act(&Action::Reschedule {
                 native_id: "t-call".into(),
-                due
+                due,
+                zone: None,
             })
             .is_ok()
         );

@@ -117,6 +117,7 @@ impl Respond for Answer {
 struct Setup {
     todoist: Arc<Mutex<Todoist>>,
     now: Arc<Mutex<Timestamp>>,
+    dir: tempfile::TempDir,
     engine: Arc<Engine>,
     _server: MockServer,
 }
@@ -143,7 +144,9 @@ impl Setup {
             .await
             .unwrap();
         let now = Arc::new(Mutex::new("2026-11-27T10:00:00Z".parse().unwrap()));
+        let dir = tempfile::tempdir().unwrap();
         let opts = EngineOptions {
+            config_path: Some(dir.path().join("config.toml")),
             clock: Clock::Manual(now.clone()),
             todoist_base: Some(format!("{}/api/v1", server.uri())),
             ..EngineOptions::default()
@@ -159,6 +162,7 @@ impl Setup {
         Self {
             todoist,
             now,
+            dir,
             engine,
             _server: server,
         }
@@ -401,4 +405,27 @@ async fn an_expected_due_must_still_be_the_tasks() {
         .await
     );
     assert_eq!(s.ran(), 2);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_zone_change_during_a_snooze_does_not_mix_two_zones() {
+    let s = Setup::new(&[item("call", "2026-11-27", false)]).await;
+    let id = s.shown("call");
+    // 16:00 in UTC, 11:00 in New York.
+    s.later(6 * 60);
+    let before = {
+        let mut t = s.todoist();
+        t.sync_delay = 150;
+        t.syncs
+    };
+    let e = s.engine.clone();
+    let snooze = tokio::spawn(async move { e.snooze(&id, SnoozePreset::LaterToday).await });
+    while s.todoist().syncs == before {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let config = CONFIG.replace("UTC", "America/New_York");
+    std::fs::write(s.dir.path().join("config.toml"), config).unwrap();
+    s.engine.reload().await;
+    assert!(snooze.await.unwrap());
+    assert_eq!(s.todoist().due("call"), "2026-11-27T14:00:00");
 }

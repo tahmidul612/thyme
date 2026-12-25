@@ -19,7 +19,7 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
 | `Complete(s task_id)` | `→ b` | Closes the task at the provider; on success the task leaves the views at the next `Changed`. `false` also means that the task is no longer the one that was shown: see "Task ids" below |
 | `Snooze(s task_id, s preset)` | `→ b` | `preset` ∈ `later_today`, `tomorrow`, `next_week`; another preset is an `InvalidArgs` error. Returns `false` for a recurring Todoist task (v0.1 does not reschedule those, to keep their recurrence) |
 | `CatchUp()` | `→ u` | Moves missed routine occurrences to their next occurrence; returns how many moved |
-| `MoveOverdue()` | `→ u` | Moves every overdue task that doesn't repeat to today, and returns how many the provider accepted. A task keeps its time of day if that is still to come today, else it becomes all-day. One refusal doesn't stop the rest; an account that can't be reached twice is left alone. Compare the result with `overdue_movable` to see whether any failed. Tasks are sent one by one, so allow a long call timeout. The daemon never does this by itself |
+| `MoveOverdue()` | `→ u` | Moves every overdue task that doesn't repeat, and isn't assigned to someone else, to today, and returns how many the provider accepted. A task keeps its time of day if that is still to come today, else it becomes all-day. One refusal doesn't stop the rest; an account that can't be reached twice is left alone. Compare the result with `overdue_movable` to see whether any failed. Tasks are sent one by one, so allow a long call timeout. The daemon never does this by itself |
 | `Join(s event_id)` | `→ b` | Opens the meeting link of any event (the `next` one or any timeline event) with the account-aware handler; clients never see the URL. `false` when the event has no `https` link |
 | `ResetLearning()` | `→ b` | Forgets the learned ranking, so the plain rules order tasks again. `false` when the saved file could not be removed: the reset then lasts only until the daemon restarts |
 | `Refresh()` | `→ ()` | Requests an immediate sync |
@@ -60,7 +60,7 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
   - An id without the `@…` part still works, as in v0.1. It means the occurrence the daemon holds when the call arrives, and never completes a repeating task that isn't due before tomorrow.
   - Every action first syncs data that is more than 10 s old, so it can take two network requests. `CatchUp` and `MoveOverdue` make the same check for each task.
 - `overdue` counts every overdue task, ranked or folded, by the same test as `ranked[].overdue`. Routine items are not counted; they have `routine.missed`.
-- `overdue_movable` is how many of `overdue` `MoveOverdue()` would move: those that don't repeat.
+- `overdue_movable` is how many of `overdue` `MoveOverdue()` would move: those that don't repeat and aren't assigned to someone else.
 - `ranked[].recurring` is `true` for a repeating task. `Snooze` always refuses those, so clients can hide the control.
 - `ranked[].reason` may be `"Fits your free slot 10:45–10:55"` only for the task actually placed in the next free gap (the same slot as its `suggested` timeline block).
 - `priority` is the user-facing Todoist number: 1 is most urgent, 4 is none (the API's 4 maps to 1).

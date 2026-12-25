@@ -598,6 +598,7 @@ mod tests {
             recurrence: None,
             due_zone: None,
             project_id: None,
+            assigned_to_other: false,
         }
     }
 

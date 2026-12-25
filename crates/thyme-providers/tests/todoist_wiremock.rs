@@ -170,6 +170,7 @@ async fn reschedule_of_recurring_task_is_refused_without_a_request() {
             &Action::Reschedule {
                 native_id: "i-1".into(),
                 due: Due::Date(jiff::civil::date(2026, 11, 28)),
+                zone: None,
             },
             &TimeZone::UTC,
         )

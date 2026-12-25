@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use jiff::Timestamp;
 use serde_json::{Value, json};
 use thyme_auth::{AnyStore, MemoryStore, Secret, SecretKey, SecretStore};
-use thyme_engine::{Clock, Engine, EngineOptions};
+use thyme_engine::{Clock, Engine, EngineOptions, SnoozePreset};
 use thyme_model::config::Config;
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -56,7 +56,8 @@ impl Setup {
             .and(body_string_contains("sync_token="))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "sync_token": "tok", "full_sync": true,
-                "projects": [{"id": "p", "name": "Home"}], "items": items})))
+                "projects": [{"id": "p", "name": "Home"}],
+                "user": {"id": "1", "email": "me@example.com"}, "items": items})))
             .mount(&self.server)
             .await;
     }
@@ -155,7 +156,7 @@ async fn a_task_that_became_unreadable_is_kept_and_not_logged_as_done() {
     // Once the source stops sending it, it is gone.
     s.serve(&[call]).await;
     e.sync_now().await;
-    assert_eq!(today(&e)["routine"]["done"], 1);
+    assert_eq!(today(&e)["routine"]["total"], 0);
 }
 
 fn review(e: &Engine) -> Value {
@@ -355,5 +356,181 @@ async fn a_new_time_zone_does_not_make_undone_routines_done() {
         s.serve(&after).await;
         e.sync_now().await;
         assert_eq!(routine(&e).0, 1, "restart {restart}");
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn tasks_assigned_to_someone_else_are_not_moved() {
+    let assigned = |id: &str, to: Value| {
+        let mut i = item(id, Some("2026-11-24"), false);
+        i["responsible_uid"] = to;
+        i
+    };
+    let s = Setup::new(
+        "2026-11-27T12:00:00Z",
+        &[
+            assigned("theirs", json!("999")),
+            assigned("mine", json!("1")),
+            assigned("nobodys", json!(null)),
+            assigned("unset", json!("")),
+        ],
+    )
+    .await;
+    s.accept(&[]).await;
+    let e = s.engine("").await;
+    let v = today(&e);
+    assert_eq!(v["overdue"], 4, "it is still shown");
+    assert_eq!(v["overdue_movable"], 3);
+    assert_eq!(e.move_overdue().await, 3);
+    let moved: Vec<String> = s.moves().await.into_iter().map(|(id, _)| id).collect();
+    assert!(!moved.contains(&"theirs".to_owned()), "{moved:?}");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn hiding_something_on_the_lock_screen_tells_its_clients() {
+    let s = Setup::new(
+        "2026-11-27T12:00:00Z",
+        &[
+            item("call", Some("2026-11-27"), false),
+            item("tea", Some("2026-11-27T10:00:00"), true),
+        ],
+    )
+    .await;
+    let e = s.engine("").await;
+    let mut news = e.subscribe();
+    let mut changed = || {
+        let c = news.has_changed().unwrap();
+        news.borrow_and_update();
+        c
+    };
+    changed();
+    let mut settings = async |extra: &str| {
+        s.write_config("UTC", extra);
+        e.reload().await;
+        e.recompute();
+        changed()
+    };
+    assert!(settings("[lock]\ntitles = false\n").await);
+    assert!(settings("[lock]\nhidden_projects = [\"Home\"]\n").await);
+    assert!(!settings("[lock]\nhidden_projects = [\"Home\"]\n").await);
+    assert!(settings("").await);
+    // Time alone is no news: the drift alert only gets later.
+    for minute in 1..10 {
+        s.set_now(&format!("2026-11-27T12:0{minute}:00Z"));
+        assert!(!settings("").await, "minute {minute}");
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_restart_right_after_catching_up_does_not_log_it_as_done() {
+    let tea = |due: &str| item("tea", Some(due), true);
+    let s = Setup::new("2026-11-29T12:00:00Z", &[tea("2026-11-29T10:00:00")]).await;
+    s.accept(&[]).await;
+    let e = s.engine("").await;
+    assert_eq!(e.catch_up().await, 1);
+    drop(e);
+    // The next daemon reads the cache, then hears of the new date.
+    s.serve(&[tea("2026-11-30T10:00:00")]).await;
+    let r = review(&*s.engine("").await);
+    assert_eq!((&r["done"], &r["missed"]), (&json!(0), &json!(1)));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_routine_deleted_while_the_daemon_was_off_was_not_done() {
+    let items = [
+        item("tea", Some("2026-11-29T10:00:00"), true),
+        item("walk", Some("2026-11-29T10:30:00"), true),
+    ];
+    let s = Setup::new("2026-11-29T10:05:00Z", &items).await;
+    drop(s.engine("").await);
+    s.serve(&items[1..]).await;
+    let e = s.engine("").await;
+    assert_eq!(review(&e)["done"], 0);
+    assert_eq!(today(&e)["routine"]["total"], 1);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_fixed_zone_task_keeps_its_zone_when_it_moves() {
+    let fixed = |id: &str, due: &str| {
+        let mut i = item(id, Some(due), false);
+        i["due"]["timezone"] = json!("America/New_York");
+        i
+    };
+    let s = Setup::new(
+        "2026-11-27T10:00:00Z",
+        &[
+            fixed("evening", "2026-11-26T20:00:00Z"),
+            fixed("passed", "2026-11-26T08:00:00Z"),
+            fixed("later", "2026-11-28T09:00:00Z"),
+        ],
+    )
+    .await;
+    s.accept(&[]).await;
+    let e = s.engine("").await;
+    assert_eq!(e.move_overdue().await, 2);
+    assert!(e.snooze("todoist:later", SnoozePreset::NextWeek).await);
+    let requests = s.server.received_requests().await.unwrap();
+    let dues: Vec<Value> = requests
+        .iter()
+        .flat_map(sent)
+        .map(|c| c["args"]["due"].clone())
+        .collect();
+    // As the sync API documents it: UTC, with the zone beside it.
+    assert_eq!(
+        dues,
+        [
+            json!({"date": "2026-11-27T20:00:00Z", "timezone": "America/New_York"}),
+            json!({"date": "2026-11-27"}),
+            json!({"date": "2026-11-30T09:00:00Z", "timezone": "America/New_York"}),
+        ]
+    );
+}
+
+/// A cache from v0.1 doesn't say which zone its times were read in.
+#[tokio::test(flavor = "current_thread")]
+async fn the_first_sync_on_an_old_cache_logs_nothing_as_done() {
+    // 09:30 in London; in Tokyo it is 18:30, in New York 04:30.
+    let mut call = item("call", Some("2026-11-29T09:00:00Z"), true);
+    call["due"]["timezone"] = json!("Europe/London");
+    let items = [
+        item("pills", Some("2026-11-29T09:00:00"), true),
+        item("walk", Some("2026-11-29T10:00:00"), true),
+        call,
+    ];
+    for (zone, change_later) in [
+        ("America/New_York", false),
+        ("Asia/Tokyo", false),
+        // Started without a network, then the zone changes, then online.
+        ("Asia/Tokyo", true),
+        ("America/New_York", true),
+    ] {
+        let s = Setup::new("2026-11-29T09:30:00Z", &items).await;
+        drop(s.engine("").await);
+        let cache = rusqlite::Connection::open(s.dir.path().join("cache.sqlite")).unwrap();
+        cache
+            .execute_batch(
+                "DELETE FROM kv WHERE key LIKE 'tasks_zone:%';
+                 UPDATE tasks SET data = json_remove(data, '$.due_zone', '$.project_id')",
+            )
+            .unwrap();
+        drop(cache);
+        let e = if change_later {
+            let e = s.start().await;
+            s.write_config(zone, "");
+            e.reload().await;
+            e
+        } else {
+            s.write_config(zone, "");
+            s.start().await
+        };
+        e.sync_now().await;
+        assert_eq!(review(&e)["done"], 0, "{zone}, later: {change_later}");
+
+        // Only the first sync is special.
+        let mut after = items.clone();
+        after[2]["due"]["date"] = json!("2026-11-30T09:00:00Z");
+        s.serve(&after).await;
+        e.sync_now().await;
+        assert_eq!(review(&e)["done"], 1, "{zone}, later: {change_later}");
     }
 }
