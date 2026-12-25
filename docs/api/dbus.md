@@ -20,6 +20,7 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
 | `Snooze(s task_id, s preset)` | `→ b` | `preset` ∈ `later_today`, `tomorrow`, `next_week`; another preset is an `InvalidArgs` error. Returns `false` for a recurring Todoist task (v0.1 does not reschedule those, to keep their recurrence) |
 | `CatchUp()` | `→ u` | Moves missed routine occurrences to their next occurrence; returns how many moved |
 | `Join(s event_id)` | `→ b` | Opens the meeting link of any event (the `next` one or any timeline event) with the account-aware handler; clients never see the URL. `false` when the event has no `https` link |
+| `ResetLearning()` | `→ b` | Forgets the learned ranking, so the plain rules order tasks again. `false` when the saved file could not be removed: the reset then lasts only until the daemon restarts |
 | `Refresh()` | `→ ()` | Requests an immediate sync |
 | `Changed(u generation)` | signal | Emitted after any change to the views: new data, an action, or a rollover (the next event or a routine item changes, the lock state changes, the day changes). **Not** emitted per minute; clients compute countdowns locally from `now` |
 
@@ -121,4 +122,4 @@ When `titles` is false, every title is replaced by its kind ("Event", "Task", "R
 | --- | --- | --- |
 | `SetLockscreen(s state)` | `→ ()` | `state` ∈ `on`, `off`; anything else is an `InvalidArgs` error |
 | `SetLockscreenAt(s state, s at)` | `→ ()` | One-shot; `at` is `"HH:MM"` (next occurrence). It replaces any pending one-shot for that state. A bad state or time is an `InvalidArgs` error |
-| `Status()` | `→ s` | `{"v":1,"lock_state":"day","pending":[{"state":"on","at":"06:45"}],"sync":{…},"accounts":[{"id":"todoist","kind":"todoist","name":"Todoist","state":"ok","updated_min_ago":1}],"demo":false}` |
+| `Status()` | `→ s` | `{"v":1,"lock_state":"day","pending":[{"state":"on","at":"06:45"}],"sync":{…},"accounts":[{"id":"todoist","kind":"todoist","name":"Todoist","state":"ok","updated_min_ago":1}],"demo":false,"learning":{"enabled":true,"active":false,"events":12}}`. `learning.active` says whether the learned ranking affects the order now: it needs `learn` on in `[ranking]` and more than 50 completed or snoozed tasks (`events`) |

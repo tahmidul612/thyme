@@ -233,6 +233,18 @@ pub fn ahead(v: &Value) -> String {
     o
 }
 
+/// `None` when the daemon is older and does not say.
+fn learning_line(l: &Value) -> Option<String> {
+    let events = l["events"].as_u64()?;
+    let state = match (l["enabled"].as_bool(), l["active"].as_bool()) {
+        (Some(true), Some(true)) => "active",
+        (Some(true), _) => "not active yet",
+        _ => "off",
+    };
+    let plural = if events == 1 { "" } else { "s" };
+    Some(format!("{state}, {events} event{plural} seen"))
+}
+
 /// `thyme status`.
 pub fn status(v: &Value) -> String {
     let v = &printable(v);
@@ -245,6 +257,9 @@ pub fn status(v: &Value) -> String {
     let _ = writeln!(o, "Lock screen: {}{demo}", s(v, "lock_state"));
     for p in arr(v, "pending") {
         let _ = writeln!(o, "  pending: {} at {}", s(p, "state"), s(p, "at"));
+    }
+    if let Some(line) = learning_line(&v["learning"]) {
+        let _ = writeln!(o, "Learned ranking: {line}");
     }
     let _ = writeln!(o, "Sync: {}", sync_line(&v["sync"]));
     for a in arr(v, "accounts") {
@@ -274,6 +289,19 @@ mod tests {
         let out = today(&v);
         assert!(out.contains("Party Next: fake"), "{out:?}");
         assert!(!out.contains(['\u{1b}', '\u{9b}', '\u{202E}']), "{out:?}");
+    }
+
+    #[test]
+    fn status_says_whether_the_learned_ranking_is_in_use() {
+        let line = |enabled, active, events| {
+            status(&serde_json::json!({
+                "learning": {"enabled": enabled, "active": active, "events": events}
+            }))
+        };
+        assert!(line(true, true, 80).contains("Learned ranking: active, 80 events seen\n"));
+        assert!(line(true, false, 1).contains("not active yet, 1 event seen"));
+        assert!(line(false, false, 80).contains("off, 80 events seen"));
+        assert!(!status(&serde_json::json!({})).contains("Learned"));
     }
 
     #[test]

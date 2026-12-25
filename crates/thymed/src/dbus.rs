@@ -52,6 +52,11 @@ impl Agenda {
         self.engine.join(&event_id)
     }
 
+    /// Forget the learned ranking.
+    fn reset_learning(&self) -> bool {
+        self.engine.reset_learning()
+    }
+
     /// Request an immediate sync (and a config reload).
     fn refresh(&self) {
         self.engine.request_refresh();

@@ -564,6 +564,17 @@ pub struct AccountStatus {
     pub updated_min_ago: Option<u64>,
 }
 
+/// The learned ranker, in `Control1.Status()`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LearningStatus {
+    /// Whether the config allows learning.
+    pub enabled: bool,
+    /// Whether it affects the order now. It needs enough events first.
+    pub active: bool,
+    /// Completed and snoozed tasks it has learned from.
+    pub events: u32,
+}
+
 /// `Control1.Status()` payload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
@@ -579,6 +590,9 @@ pub struct Status {
     pub accounts: Vec<AccountStatus>,
     /// Whether the daemon serves demo data.
     pub demo: bool,
+    /// The learned ranker.
+    #[serde(default)]
+    pub learning: LearningStatus,
 }
 
 #[cfg(test)]
