@@ -7,7 +7,8 @@ import "Ids.js" as Ids
 import "Util.js" as Util
 
 // The plasmoid's only door to thymed: Agenda1 over the session bus.
-// Payloads are JSON strings; a bad payload keeps the last good view.
+// Payloads are JSON strings; a bad payload or a silent daemon keeps the last
+// good view, marks its age, and retries.
 Item {
     id: client
 
@@ -19,13 +20,25 @@ Item {
     // now_epoch − the system clock when `day` arrived (see Util.daemonNow).
     property double skewMs: 0
     property var ahead: null
-    property string lastError: ""
+    // "" | "silent" (no or failed answer) | "unreadable" (not a v1 view).
+    property string problem: ""
 
-    signal actionFailed(string member, string message)
+    // The newest request answered so far: a late reply never replaces a newer one.
+    property int asked: 0
+    property int dayAt: 0
+    property int aheadAt: 0
+    // Bumped when the daemon comes or goes, so replies from the old one are dropped.
+    property int session: 0
+    property int failures: 0
+    property var lastSync: null
+    property double lastOkMs: 0
 
     onWantAheadChanged: if (wantAhead) refresh()
 
-    function call(member, args, onReply) {
+    // `onReply(value, current)` or `onError(current)`; `current` is false when the
+    // daemon has gone or been replaced since. Neither runs once the widget is gone.
+    function call(member, args, onReply, onError) {
+        const from = session
         DBus.SessionBus.asyncCall({
             service: Ids.SERVICE,
             path: Ids.PATH,
@@ -33,53 +46,94 @@ Item {
             member: member,
             arguments: args
         }, reply => {
-            client.lastError = ""
-            if (onReply)
-                onReply(reply.value)
-        }, reply => {
-            const msg = reply && reply.error ? String(reply.error.message) : member
-            client.lastError = msg
-            client.actionFailed(member, msg)
+            if (client && onReply)
+                onReply(reply.value, from === client.session)
+        }, () => {
+            if (client && onError)
+                onError(from === client.session)
         })
     }
 
     function refresh() {
         if (!running)
             return
-        call("Today", [], value => {
-            const v = Util.parsePayload(value)
-            if (v) {
-                client.skewMs = typeof v.now_epoch === "number" ? v.now_epoch * 1000 - Date.now() : 0
-                client.day = v
-            }
+        const n = ++asked
+        call("Today", [], (value, current) => {
+            if (current && n > client.dayAt)
+                client.acceptDay(value, n)
+        }, current => {
+            if (current && n > client.dayAt)
+                client.trouble("silent")
         })
         if (wantAhead) {
-            call("Ahead", [new DBus.uint32(aheadDays)], value => {
-                const v = Util.parsePayload(value)
-                if (v)
+            call("Ahead", [new DBus.uint32(aheadDays)], (value, current) => {
+                const v = current && n > client.aheadAt ? Util.normalizeAhead(Util.parsePayload(value)) : null
+                if (v) {
+                    client.aheadAt = n
                     client.ahead = v
+                }
             })
         }
     }
 
+    function acceptDay(text, n) {
+        const v = Util.normalizeDay(Util.parsePayload(text))
+        if (!v) {
+            trouble("unreadable")
+            return false
+        }
+        dayAt = n
+        skewMs = typeof v.now_epoch === "number" ? v.now_epoch * 1000 - Date.now() : 0
+        lastSync = v.sync
+        lastOkMs = Date.now()
+        failures = 0
+        problem = ""
+        retry.stop()
+        day = v
+        return true
+    }
+
+    // Keep the last good day, but say that it is no longer live.
+    function trouble(what) {
+        problem = what
+        failures++
+        retry.interval = Math.min(60, 5 * Math.pow(2, failures - 1)) * 1000
+        retry.restart()
+        if (day) {
+            const before = lastSync ? lastSync.updated_min_ago : null
+            const since = Math.floor((Date.now() - lastOkMs) / 60000)
+            day = Object.assign({}, day, { sync: { state: "silent", updated_min_ago: (before || 0) + since, message: null } })
+        }
+    }
+
+    // Every action calls `done(result, answered)`: `answered` is false when the
+    // daemon gave no usable reply, so the action may or may not have happened.
+    function act(member, args, done) {
+        call(member, args, value => { if (done) done(value, true) }, () => {
+            if (done)
+                done(false, false)
+            client.refresh()
+        })
+    }
+
     function complete(taskId, done) {
-        call("Complete", [String(taskId)], ok => done && done(Boolean(ok)))
+        act("Complete", [String(taskId)], done)
     }
 
     function snooze(taskId, preset, done) {
-        call("Snooze", [String(taskId), String(preset)], ok => done && done(Boolean(ok)))
+        act("Snooze", [String(taskId), String(preset)], done)
     }
 
     function catchUp(done) {
-        call("CatchUp", [], n => done && done(Number(n)))
+        act("CatchUp", [], done)
     }
 
-    function join(eventId) {
-        call("Join", [String(eventId)])
+    function join(eventId, done) {
+        act("Join", [String(eventId)], done)
     }
 
-    function requestSync() {
-        call("Refresh", [])
+    function requestSync(done) {
+        act("Refresh", [], done)
     }
 
     DBus.DBusServiceWatcher {
@@ -87,6 +141,10 @@ Item {
         busType: DBus.BusType.Session
         watchedService: Ids.SERVICE
         onRegisteredChanged: {
+            client.session++
+            client.problem = ""
+            client.failures = 0
+            retry.stop()
             if (registered)
                 client.refresh()
         }
@@ -108,6 +166,12 @@ Item {
         interval: 60 * 1000
         running: client.running
         repeat: true
+        onTriggered: client.refresh()
+    }
+
+    // After trouble, ask again sooner: 5 s, 10 s, 20 s … up to the normal poll.
+    Timer {
+        id: retry
         onTriggered: client.refresh()
     }
 

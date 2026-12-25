@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls as QQC2
 import QtQuick.Templates as T
 
 // Hearth button. kind: "chip" (outlined pill), "accent" (accent outline),
@@ -13,6 +14,8 @@ T.AbstractButton {
     property string iconPath: ""
     property real size: 12.5
     property string tip: ""
+    property color ringColor: tokens ? tokens.accentText : "orange"
+    readonly property real unit: tokens ? tokens.s : 1
 
     readonly property color tone: {
         if (!tokens)
@@ -20,20 +23,30 @@ T.AbstractButton {
         if (kind === "filled")
             return tokens.accentInk
         if (kind === "accent")
-            return tokens.accent
+            return tokens.accentText
         if (kind === "warn")
             return tokens.warn
         if (kind === "ghost")
-            return hovered || visualFocus ? tokens.accent : tokens.fg3
-        return hovered || visualFocus ? tokens.accent : tokens.fg2
+            return hovered || visualFocus ? tokens.accentText : tokens.fg3
+        return hovered || visualFocus ? tokens.accentText : tokens.fg2
     }
 
-    implicitHeight: kind === "ghost" ? 28 : 28
-    implicitWidth: kind === "ghost" ? 28 : row.implicitWidth + 22
+    implicitHeight: Math.round(28 * unit)
+    implicitWidth: kind === "ghost" ? implicitHeight : row.implicitWidth + 22
     hoverEnabled: true
     focusPolicy: Qt.TabFocus
     Accessible.role: Accessible.Button
     Accessible.name: text || tip
+    Accessible.onPressAction: click()
+
+    // Space comes with the template; Enter depends on the platform theme.
+    Keys.onReturnPressed: click()
+    Keys.onEnterPressed: click()
+
+    // Icon-only buttons say what they do on hover and on keyboard focus.
+    QQC2.ToolTip.text: tip
+    QQC2.ToolTip.delay: 600
+    QQC2.ToolTip.visible: tip !== "" && text === "" && (hovered || visualFocus)
 
     background: Rectangle {
         radius: button.kind === "ghost" ? 8 : height / 2
@@ -56,16 +69,13 @@ T.AbstractButton {
                 return button.tokens.warn
             return button.hovered || button.visualFocus ? button.tokens.accent : button.tokens.line
         }
+    }
 
-        Rectangle {
-            anchors.fill: parent
-            anchors.margins: -3
-            radius: parent.radius + 3
-            color: "transparent"
-            border.width: 2
-            border.color: button.tokens ? button.tokens.accent : "orange"
-            visible: button.visualFocus
-        }
+    // Outside `background`, so a button with its own background keeps the ring.
+    FocusRing {
+        shown: button.visualFocus
+        radius: (button.kind === "ghost" ? 8 : button.height / 2) + 3
+        ringColor: button.ringColor
     }
 
     contentItem: Item {
@@ -82,7 +92,7 @@ T.AbstractButton {
                 visible: button.iconPath !== ""
                 path: button.iconPath
                 color: button.tone
-                size: button.kind === "ghost" ? 16 : 13
+                size: (button.kind === "ghost" ? 16 : 13) * button.unit
             }
             PText {
                 anchors.verticalCenter: parent.verticalCenter

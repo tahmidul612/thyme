@@ -20,14 +20,14 @@ Item {
     implicitWidth: body.childrenRect.width + padLeft + padRight
     implicitHeight: body.childrenRect.height + padTop + padBottom
 
+    // The shadow has its own source: without shader support an effect draws
+    // nothing, and that must not take the ink line with it.
     Rectangle {
-        id: offsetLine
-        anchors.fill: face
-        anchors.topMargin: 2
-        anchors.bottomMargin: -2
+        anchors.fill: offsetLine
+        visible: card.shadow
         radius: face.radius
-        color: card.tokens ? card.tokens.ink : "black"
-        layer.enabled: card.shadow
+        color: offsetLine.color
+        layer.enabled: true
         layer.effect: MultiEffect {
             shadowEnabled: true
             shadowColor: card.tokens ? card.tokens.shadow : "#73000000"
@@ -35,6 +35,14 @@ Item {
             shadowBlur: 1.0
             blurMax: 50
         }
+    }
+    Rectangle {
+        id: offsetLine
+        anchors.fill: face
+        anchors.topMargin: 2
+        anchors.bottomMargin: -2
+        radius: face.radius
+        color: card.tokens ? card.tokens.ink : "black"
     }
 
     Rectangle {

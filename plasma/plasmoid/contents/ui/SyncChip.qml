@@ -4,20 +4,22 @@ import QtQuick
 import QtQuick.Shapes
 
 import "Icons.js" as Icons
+import "Phrases.js" as Phrases
 
-// The dashed "Offline · updated 42 min ago" chip next to the date.
+// The dashed "Offline · updated 42 min ago" chip: offline, stale, or a daemon
+// that has stopped answering ("silent", set by AgendaClient).
 Item {
     id: chip
 
     property var tokens
     property var sync
 
-    readonly property bool shown: sync !== null && sync !== undefined && (sync.state === "offline" || sync.state === "stale")
+    readonly property bool shown: sync !== null && sync !== undefined && ["offline", "stale", "silent"].indexOf(sync.state) >= 0
 
     objectName: "syncChip"
     visible: shown
-    implicitWidth: row.implicitWidth + 20
-    implicitHeight: 24
+    implicitWidth: label.implicitWidth + 13 * tokens.s + 6 + 20
+    implicitHeight: Math.round(24 * tokens.s)
     Accessible.role: Accessible.StaticText
     Accessible.name: label.text
 
@@ -46,7 +48,7 @@ Item {
         Icon {
             anchors.verticalCenter: parent.verticalCenter
             path: Icons.offline
-            size: 13
+            size: 13 * chip.tokens.s
             strokeWidth: 2.2
             color: chip.tokens.fg2
         }
@@ -54,15 +56,10 @@ Item {
             id: label
             anchors.verticalCenter: parent.verticalCenter
             tokens: chip.tokens
+            width: Math.min(implicitWidth, chip.width - 20 - 13 * chip.tokens.s - 6)
             size: 12
             color: chip.tokens.fg2
-            text: {
-                if (!chip.sync)
-                    return ""
-                const ago = chip.sync.updated_min_ago
-                const when = ago === null || ago === undefined ? "" : " · " + i18np("updated %1 min ago", "updated %1 min ago", ago)
-                return (chip.sync.state === "offline" ? i18n("Offline") : i18n("Stale")) + when
-            }
+            text: Phrases.syncLabel(chip.sync)
         }
     }
 }
