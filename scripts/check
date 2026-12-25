@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Everything to pass before a merge. GitHub runs only part of this (CONTRIBUTING.md, "Where checks run").
+# usage: scripts/check
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+step() {
+    local start=$SECONDS
+    printf '\n==> %s\n' "$*"
+    "$@"
+    printf '==> ok, %ds\n' "$((SECONDS - start))"
+}
+
+# Commit-stage hooks: cargo fmt, typos, shellcheck, lock-screen invariants, hygiene.
+# The branch name is a push rule, and Dependabot's branches do not follow it.
+SKIP=conventional-branch step pre-commit run --all-files --show-diff-on-failure
+step cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+# The daemon's contract tests need a session bus; this one is private to the run.
+step dbus-run-session -- cargo test --workspace --all-features --locked
+# After the tests, so the debug daemon is built. Includes the lock-screen check's self-test.
+step plasma/tests/run.sh
+step cargo deny check
+
+printf '\nAll checks passed in %ds.\n' "$SECONDS"

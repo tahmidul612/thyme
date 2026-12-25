@@ -1,4 +1,4 @@
-# cargo-deny: dependency policy. Run `cargo deny check`; CI runs it on every PR.
+# cargo-deny: dependency policy. `scripts/check` runs it before a merge, and GitHub every week.
 
 [graph]
 # Thyme targets Linux desktops.
