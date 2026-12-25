@@ -10,7 +10,10 @@ fixtures in `plasma/dev/fixtures/` with the clock patched to the real time.
     python3 -I plasma/dev/mock_thymed.py --no-titles         # titles: false snapshot
     python3 -I plasma/dev/mock_thymed.py --sync offline      # sync footer states
 
-Complete and Snooze drop the task from the views and emit Changed.
+    python3 -I plasma/dev/mock_thymed.py --fault truncated   # misbehave (see FAULTS)
+
+Complete and Snooze drop the task from the views and emit Changed. The tests
+switch faults while it runs, through the mock-only interface `…Thyme.Mock1`.
 """
 
 import argparse
@@ -21,6 +24,7 @@ import sys
 import time
 
 import dbus
+import dbus.bus
 import dbus.mainloop.glib
 import dbus.service
 from gi.repository import GLib
@@ -34,7 +38,20 @@ CONTROL = f"{SERVICE}.Control1"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIX = os.path.join(HERE, "fixtures")
+MOCK = f"{SERVICE}.Mock1"
 STATES = ["day", "night", "off", "morning"]
+
+# What a view call answers under each fault. Actions answer an error under
+# "error", False (or 0) under "refuse", and nothing under "hang".
+FAULTS = ["none", "hang", "late", "error", "refuse", "malformed", "truncated", "empty", "wrongtypes", "null"]
+WRONG_TYPES = {
+    "v": 1, "generation": "x", "now": 5, "now_epoch": "soon", "utc_offset_min": [], "date": "2026-11-27",
+    "state": "day", "titles": True, "sync": "ok", "all_day": {"title": 1}, "next": [], "free_until": {}, "timeline": [None, 3, {"start": 9}, {"id": "ok", "kind": "event", "title": "Survivor", "start": "15:00", "end": None, "color": "javascript:1"}],
+    "routine": {"done": "3", "total": None, "missed": -2, "items": [None, "x", {"title": None, "time": 8}]},
+    "ranked": [None, "x", {"title": "No id"}, {"task_id": "t1", "title": 42, "overdue": "yes"}],
+    "folded": "many", "drift_alerts": 7, "drift_alert": {}, "month": {"busy": "all"}, "days": [None, {"items": "none", "load_pct": "x"}], "week": "x", "someday_pick": "x",
+    "ahead": {"days": [None, 4, {"items": [None, {"title": None}]}]}, "night": 3, "morning": {"lines": "x", "top3": [None, 1]}, "layout": {"drift_every_s": "x"},
+}
 
 
 def load(name):
@@ -56,6 +73,7 @@ class Mock(dbus.service.Object):
         self.lock_state = args.lock_state
         self.lock_on = True
         self.calls = {}
+        self.fault = args.fault
         if args.sync != "ok":
             self.today["sync"] = {
                 "state": args.sync,
@@ -78,6 +96,31 @@ class Mock(dbus.service.Object):
         if not self.args.quiet:
             log("call", member, self.calls[member])
 
+    def answer(self, payload, ok, err):
+        """Reply to a view call with `payload`, or as the current fault says."""
+        text = json.dumps(payload, ensure_ascii=False)
+        f = self.fault
+        if f == "hang":
+            return
+        if f == "error":
+            err(dbus.exceptions.DBusException("mock failure", name=f"{SERVICE}.Error.Failed"))
+        elif f == "late":
+            GLib.timeout_add(1500, lambda: (ok(text), False)[1])
+        else:
+            ok({"malformed": "{oops", "truncated": text[: len(text) // 2], "empty": "", "null": "null",
+                "wrongtypes": json.dumps(WRONG_TYPES)}.get(f, text))
+
+    def act(self, run, refused, ok, err):
+        """Run an action, or fail it as the current fault says."""
+        if self.fault == "hang":
+            return
+        if self.fault == "error":
+            err(dbus.exceptions.DBusException("mock failure", name=f"{SERVICE}.Error.Failed"))
+        elif self.fault == "refuse":
+            GLib.timeout_add(1200, lambda: (ok(refused), False)[1])  # slower than the row's exit
+        else:
+            ok(run())
+
     def bump(self):
         self.generation += 1
         self.Changed(dbus.UInt32(self.generation))
@@ -87,22 +130,22 @@ class Mock(dbus.service.Object):
         return time.strftime("%H:%M")
 
     # ── Agenda1 ──────────────────────────────────────────────
-    @dbus.service.method(AGENDA, in_signature="", out_signature="s")
-    def Today(self):
+    @dbus.service.method(AGENDA, in_signature="", out_signature="s", async_callbacks=("ok", "err"))
+    def Today(self, ok, err):
         self.count("Today")
         d = copy.deepcopy(self.today)
         d["generation"] = self.generation
         if not self.args.frozen:
             d["now"] = self.now()
-        return json.dumps(d, ensure_ascii=False)
+        self.answer(d, ok, err)
 
-    @dbus.service.method(AGENDA, in_signature="u", out_signature="s")
-    def Ahead(self, days):
+    @dbus.service.method(AGENDA, in_signature="u", out_signature="s", async_callbacks=("ok", "err"))
+    def Ahead(self, days, ok, err):
         self.count("Ahead")
         d = copy.deepcopy(self.ahead)
         d["generation"] = self.generation
         d["days"] = d["days"][: max(1, min(7, int(days)))]
-        return json.dumps(d, ensure_ascii=False)
+        self.answer(d, ok, err)
 
     def _drop(self, task_id):
         before = len(self.today["ranked"])
@@ -111,25 +154,30 @@ class Mock(dbus.service.Object):
             t["rank"] = i + 1
         return len(self.today["ranked"]) < before
 
-    @dbus.service.method(AGENDA, in_signature="s", out_signature="b")
-    def Complete(self, task_id):
+    @dbus.service.method(AGENDA, in_signature="s", out_signature="b", async_callbacks=("ok", "err"))
+    def Complete(self, task_id, ok, err):
         self.count("Complete")
-        ok = self._drop(str(task_id))
-        GLib.timeout_add(300, lambda: (self.bump(), False)[1])
-        return ok
+        self.act(lambda: self._drop_and_tell(task_id), False, ok, err)
 
-    @dbus.service.method(AGENDA, in_signature="ss", out_signature="b")
-    def Snooze(self, task_id, preset):
+    def _drop_and_tell(self, task_id):
+        dropped = self._drop(str(task_id))
+        GLib.timeout_add(300, lambda: (self.bump(), False)[1])
+        return dropped
+
+    @dbus.service.method(AGENDA, in_signature="ss", out_signature="b", async_callbacks=("ok", "err"))
+    def Snooze(self, task_id, preset, ok, err):
         self.count("Snooze")
         if str(preset) not in ("later_today", "tomorrow", "next_week"):
-            raise dbus.exceptions.DBusException("bad preset", name=f"{SERVICE}.Error.InvalidArgs")
-        ok = self._drop(str(task_id))
-        GLib.timeout_add(300, lambda: (self.bump(), False)[1])
-        return ok
+            err(dbus.exceptions.DBusException("bad preset", name=f"{SERVICE}.Error.InvalidArgs"))
+            return
+        self.act(lambda: self._drop_and_tell(task_id), False, ok, err)
 
-    @dbus.service.method(AGENDA, in_signature="", out_signature="u")
-    def CatchUp(self):
+    @dbus.service.method(AGENDA, in_signature="", out_signature="u", async_callbacks=("ok", "err"))
+    def CatchUp(self, ok, err):
         self.count("CatchUp")
+        self.act(self._catch_up, dbus.UInt32(0), ok, err)
+
+    def _catch_up(self):
         r = self.today["routine"]
         moved = r.get("missed", 0)
         r["missed"] = 0
@@ -138,11 +186,11 @@ class Mock(dbus.service.Object):
         GLib.timeout_add(300, lambda: (self.bump(), False)[1])
         return dbus.UInt32(moved)
 
-    @dbus.service.method(AGENDA, in_signature="s", out_signature="b")
-    def Join(self, event_id):
+    @dbus.service.method(AGENDA, in_signature="s", out_signature="b", async_callbacks=("ok", "err"))
+    def Join(self, event_id, ok, err):
         self.count("Join")
         log("would open the meeting link for", event_id)
-        return True
+        self.act(lambda: True, False, ok, err)
 
     @dbus.service.method(AGENDA, in_signature="", out_signature="")
     def Refresh(self):
@@ -155,8 +203,8 @@ class Mock(dbus.service.Object):
         pass
 
     # ── LockView1 (read-only) ────────────────────────────────
-    @dbus.service.method(LOCK, in_signature="", out_signature="s")
-    def Snapshot(self):
+    @dbus.service.method(LOCK, in_signature="", out_signature="s", async_callbacks=("ok", "err"))
+    def Snapshot(self, ok, err):
         self.count("Snapshot")
         name = "lock-notitles.json" if self.args.no_titles else "lock-day.json"
         d = load(name)
@@ -174,9 +222,8 @@ class Mock(dbus.service.Object):
         if self.args.fade:
             d["layout"]["move_style"] = "fade"
         d["stale"] = self.args.sync != "ok"
-        s = json.dumps(d, ensure_ascii=False)
-        assert len(s.encode()) <= 16 * 1024
-        return s
+        assert len(json.dumps(d, ensure_ascii=False).encode()) <= 16 * 1024
+        self.answer(d, ok, err)
 
     # dbus-python keys signals by Python name, and Agenda1 already has
     # `Changed`, so LockView1.Changed() is sent by hand (see add_lock_signal).
@@ -200,6 +247,32 @@ class Mock(dbus.service.Object):
         self.count("Status")
         return json.dumps({"v": 1, "lock_state": self.lock_state, "pending": [],
                            "sync": self.today["sync"], "accounts": []})
+
+    # ── Mock1 (tests only; the daemon has nothing like it) ───
+    @dbus.service.method(MOCK, in_signature="s", out_signature="")
+    def Fault(self, name):
+        if str(name) not in FAULTS:
+            raise dbus.exceptions.DBusException("no such fault", name=f"{SERVICE}.Error.InvalidArgs")
+        self.fault = str(name)
+
+    @dbus.service.method(MOCK, in_signature="u", out_signature="")
+    def Restart(self, away_ms):
+        """Leave the bus name for a while, as a stopped and restarted daemon does."""
+        bus = self.connection
+
+        def leave():
+            bus.release_name(SERVICE)
+            GLib.timeout_add(int(away_ms), back)
+            return False
+
+        def back():
+            self.generation = 1
+            self.today = load("today.json")
+            self.fault = "none"
+            bus.request_name(SERVICE, dbus.bus.NAME_FLAG_DO_NOT_QUEUE)
+            return False
+
+        GLib.timeout_add(50, leave)
 
     def cycle(self):
         i = (STATES.index(self.lock_state) + 1) % len(STATES)
@@ -231,6 +304,7 @@ def main():
     p.add_argument("--fade", action="store_true", help="layout.move_style = fade")
     p.add_argument("--frozen", action="store_true", help="keep the fixture clock (13:42)")
     p.add_argument("--changed-every", type=int, default=0, help="emit Changed every N seconds")
+    p.add_argument("--fault", choices=FAULTS, default="none", help="misbehave from the start")
     p.add_argument("--quiet", action="store_true")
     args = p.parse_args()
 
