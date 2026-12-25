@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hearth: lock screen, Today and Ahead</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,200..700&amp;family=Noto+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{color:inherit}
+.dual *{box-sizing:border-box}
+.dual{--fg:oklch(0.88 0.022 85);--fg-2:oklch(0.78 0.026 80);--fg-3:oklch(0.68 0.03 75);--fg-4:oklch(0.58 0.03 70);--accent:oklch(0.74 0.13 50);--accent-soft:oklch(0.74 0.13 50 / 0.14);--warn:oklch(0.74 0.12 20);--warn-soft:oklch(0.74 0.12 20 / 0.12);--ok:oklch(0.72 0.075 145);--line:oklch(0.88 0.022 85 / 0.10);--track:oklch(0.88 0.022 85 / 0.07);--ink:oklch(0.14 0.02 45);--cal-home:oklch(0.70 0.07 145);--cal-work:oklch(0.64 0.06 215);--cal-task:oklch(0.74 0.11 50)}
+.num{font-family:'Bricolage Grotesque',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.screen{position:relative;width:1440px;height:810px;overflow:hidden;border-radius:6px;outline:10px solid oklch(0.12 0.005 60);background:oklch(0.16 0.024 45)}
+.glow{position:absolute;border-radius:50%}
+.g1{animation:d1 75s ease-in-out infinite alternate}
+.g2{animation:d2 95s ease-in-out infinite alternate}
+@keyframes d1{from{transform:translate(0,0)}to{transform:translate(300px,120px)}}
+@keyframes d2{from{transform:translate(0,0)}to{transform:translate(-340px,-90px)}}
+.drift{position:absolute;inset:0;transition:transform 1.6s cubic-bezier(.37,0,.63,1),opacity .3s cubic-bezier(.22,1,.36,1)}
+.bg{transition:filter .6s cubic-bezier(.22,1,.36,1)}
+.h{font-size:14px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--fg-3)}
+.rk{display:grid;grid-template-columns:30px minmax(0,1fr);gap:4px 12px;padding:13px 0;border-top:1px solid var(--line)}
+.day{display:flex;flex-direction:column;gap:9px}
+.it{display:grid;grid-template-columns:58px minmax(0,1fr);font-size:17px;line-height:1.35}
+.mk{width:14px;height:14px;border-radius:50%;flex:none}
+</style>
+</helmet>
+<div class="dual" style="width:2960px;height:900px;position:relative;font-family:'Noto Sans',system-ui,sans-serif;color:var(--fg);background:oklch(0.93 0.01 80);display:flex;gap:60px;align-items:center;justify-content:center">
+
+<div style="display:flex;flex-direction:column;gap:14px">
+<span style="font-size:15px;font-weight:600;color:oklch(0.30 0.02 50)">Monitor 1 · Today</span>
+<div class="screen">
+<div class="bg" style="position:absolute;inset:-80px;filter:{{bgFilter}}">
+<div style="position:absolute;inset:0;background:linear-gradient(170deg,oklch(0.20 0.03 45),oklch(0.13 0.02 40))"></div>
+<div class="glow g1" style="left:-160px;top:-180px;width:1000px;height:1000px;background:radial-gradient(closest-side,oklch(0.40 0.10 55 / 0.38),transparent)"></div>
+<div class="glow g2" style="left:720px;top:300px;width:900px;height:900px;background:radial-gradient(closest-side,oklch(0.34 0.06 150 / 0.26),transparent)"></div>
+</div>
+<div class="drift" style="transform:translate({{dx}}px,{{dy}}px);opacity:{{contentOpacity}}">
+<div style="position:absolute;inset:60px 68px;display:grid;grid-template-columns:400px 400px minmax(0,1fr);gap:44px;opacity:{{dayOpacity}};transition:opacity .9s cubic-bezier(.37,0,.63,1)">
+
+<div>
+<div class="num" style="font-size:140px;line-height:.84;font-weight:250;letter-spacing:-.03em">{{timeHM}}</div>
+<div style="margin-top:16px;font-size:21px;font-weight:500;color:var(--fg-2)">Friday 27 November</div>
+<div style="margin-top:10px;display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 13px;border-radius:15px;background:var(--track);font-size:15px;color:var(--fg-2)"><span aria-hidden="true" style="width:8px;height:8px;border-radius:50%;background:var(--cal-home)"></span>Long weekend away · day 3 of 7</div>
+<div style="margin-top:30px;padding:20px 22px;border-radius:14px;border:1.5px solid var(--accent);background:var(--accent-soft)">
+<div style="font-size:16px;color:var(--fg-2)">Next · <span class="num" style="color:var(--accent);font-weight:600">in {{toNext}} min</span></div>
+<div style="margin-top:4px;font-size:40px;font-weight:600;line-height:1.1">Lunch</div>
+<div class="num" style="margin-top:2px;font-size:17px;color:var(--fg-2)">14:00 – 15:00</div>
+</div>
+<div style="margin-top:22px;font-size:17px;color:var(--fg-2);line-height:1.5">Then <span style="color:var(--fg)">Desk reset</span> fits 15:00–16:00,<br>and <span style="color:var(--fg)">Guitar practice</span> at 16:00.</div>
+<div style="margin-top:22px;display:flex;align-items:center;gap:10px;font-size:16px;color:var(--fg-2)"><span class="num" style="font-size:22px;font-weight:600;color:var(--fg)">3/9</span> routine done · <span style="color:var(--warn)">1 missed</span></div>
+</div>
+
+<div>
+<span class="h">Today</span>
+<div style="position:relative;margin-top:14px;height:612px">
+<sc-for list="{{hours}}" as="hr" hint-placeholder-count="9"><div style="{{hr.style}}"><span class="num" style="width:30px;font-size:13px;color:var(--fg-4);transform:translateY(-9px)">{{hr.label}}</span><span style="flex:1;height:1px;background:var(--line)"></span></div></sc-for>
+<div style="position:absolute;left:40px;top:0;bottom:0;width:2px;background:var(--line)"></div>
+<sc-for list="{{lane}}" as="r" hint-placeholder-count="8">
+<div style="{{r.style}}">
+<sc-for list="{{r.parts}}" as="p" hint-placeholder-count="1"><span style="display:inline-flex;align-items:center;gap:7px;margin-right:10px"><span class="mk" style="{{p.mark}}"></span><span style="color:{{p.color}};text-decoration:{{p.deco}}">{{p.title}}</span></span></sc-for>
+</div>
+</sc-for>
+<sc-for list="{{blocks}}" as="b" hint-placeholder-count="3"><div style="{{b.style}}"><span style="font-weight:600">{{b.title}}</span></div></sc-for>
+<div style="position:absolute;left:30px;right:0;top:{{nowY}}px;height:2px;margin-top:-1px;background:var(--accent)"></div>
+<div style="position:absolute;left:35px;top:{{nowY}}px;width:12px;height:12px;margin-top:-6px;border-radius:50%;background:var(--accent)"></div>
+</div>
+</div>
+
+<div>
+<span class="h">Do next</span>
+<div style="margin-top:12px;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;background:var(--warn-soft);font-size:16px">
+<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+<span><span style="font-weight:600">Morning stretch</span> not checked · <span class="num">{{lateRoutine}}</span></span>
+</div>
+<div style="margin-top:8px">
+<sc-for list="{{ranked}}" as="k" hint-placeholder-count="5">
+<div class="rk">
+<span class="num" style="grid-row:span 2;font-size:24px;font-weight:500;color:{{k.rankColor}}">{{k.rank}}</span>
+<span style="font-size:19px;font-weight:600;line-height:1.3">{{k.title}}</span>
+<span style="font-size:15.5px;color:{{k.whyColor}};line-height:1.35">{{k.why}}</span>
+</div>
+</sc-for>
+</div>
+<div style="margin-top:8px;font-size:15px;color:var(--fg-3)">+4 folded into the weekend</div>
+</div>
+
+</div>
+</div>
+<sc-if value="{{showNight}}" hint-placeholder-val="{{false}}">
+<div class="drift" style="transform:translate({{nx}}px,{{ny}}px)">
+<div style="position:absolute;left:480px;top:300px;color:oklch(0.56 0.12 38);opacity:.8">
+<div class="num" style="font-size:96px;font-weight:250;line-height:.9">22:04</div>
+<div style="margin-top:14px;font-size:20px;color:oklch(0.50 0.08 45)">Now: <span style="color:oklch(0.60 0.10 40)">Read</span> · then sleep</div>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{showMorning}}" hint-placeholder-val="{{false}}">
+<div class="drift" style="transform:translate({{dx}}px,{{dy}}px)">
+<div style="position:absolute;inset:70px 80px;display:grid;grid-template-columns:minmax(0,1fr) 520px;gap:60px">
+<div>
+<div style="font-size:22px;color:var(--fg-3)">Good morning · Saturday 28 November</div>
+<div class="num" style="margin-top:10px;font-size:150px;font-weight:250;line-height:.85">07:30</div>
+<div style="margin-top:30px;font-size:26px;line-height:1.45;color:var(--fg-2)">Routine starts at <span style="color:var(--fg)">08:00</span> with breakfast.<br>First plan: <span style="color:var(--fg)">Fridge clean-out</span> at 10:00.<br>A light afternoon, free from 15:00.</div>
+</div>
+<div>
+<span class="h">Today’s top 3</span>
+<div style="margin-top:12px;display:flex;flex-direction:column">
+<div class="rk"><span class="num" style="grid-row:span 2;font-size:24px;color:var(--accent)">01</span><span style="font-size:20px;font-weight:600">Fridge clean-out</span><span style="font-size:16px;color:var(--fg-2)">10:00 · 1 h</span></div>
+<div class="rk"><span class="num" style="grid-row:span 2;font-size:24px;color:var(--fg-3)">02</span><span style="font-size:20px;font-weight:600">Water the plants</span><span style="font-size:16px;color:var(--warn)">Moved from Wednesday · 11:00</span></div>
+<div class="rk"><span class="num" style="grid-row:span 2;font-size:24px;color:var(--fg-3)">03</span><span style="font-size:20px;font-weight:600">Call a friend</span><span style="font-size:16px;color:var(--fg-2)">15 min, any time</span></div>
+</div>
+<div style="margin-top:18px;display:flex;align-items:center;gap:10px;font-size:17px;color:var(--fg-2)"><span style="width:10px;height:10px;border-radius:50%;background:var(--cal-work)"></span>Bins go out tomorrow evening</div>
+</div>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{showPrompt}}" hint-placeholder-val="{{false}}">
+<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:12px;font-family:system-ui,sans-serif">
+<div aria-hidden="true" style="width:88px;height:88px;border-radius:50%;background:oklch(0.85 0.02 80 / 0.85)"></div>
+<div style="font-size:19px;color:oklch(0.97 0.01 85)">[User name]</div>
+<input type="password" aria-label="Password" style="width:250px;height:34px;border-radius:6px;border:1px solid oklch(0.80 0.02 80 / 0.6);background:oklch(0.20 0.02 45 / 0.7);color:white;padding:0 10px">
+</div>
+</sc-if>
+</div>
+</div>
+
+<div style="display:flex;flex-direction:column;gap:14px">
+<span style="font-size:15px;font-weight:600;color:oklch(0.30 0.02 50)">Monitor 2 · Ahead (the two swap every hour)</span>
+<div class="screen">
+<div class="bg" style="position:absolute;inset:-80px;filter:{{bgFilter}}">
+<div style="position:absolute;inset:0;background:linear-gradient(170deg,oklch(0.20 0.03 45),oklch(0.13 0.02 40))"></div>
+<div class="glow g2" style="left:200px;top:100px;width:1000px;height:1000px;background:radial-gradient(closest-side,oklch(0.40 0.10 55 / 0.32),transparent)"></div>
+</div>
+<div class="drift" style="transform:translate({{dx2}}px,{{dy2}}px);opacity:{{contentOpacity}}">
+<div style="position:absolute;inset:64px 72px;display:flex;flex-direction:column;opacity:{{aheadOpacity}};transition:opacity .9s cubic-bezier(.37,0,.63,1)">
+<div style="display:flex;align-items:flex-end;justify-content:space-between;gap:40px">
+<div><div class="h">Ahead</div>
+<div style="margin-top:10px;font-size:54px;font-weight:600;line-height:1.05">Sat 28 – Mon 30</div>
+<div style="margin-top:12px;font-size:20px;color:var(--fg-2)">Catch-up chores Saturday, a light Sunday, Monday before travelling home.</div></div>
+<span style="flex:none;display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 14px;border-radius:16px;background:var(--track);font-size:16px;color:var(--fg-2)"><span aria-hidden="true" style="width:8px;height:8px;border-radius:50%;background:var(--cal-home)"></span>Long weekend away until Tue</span>
+</div>
+<div style="margin-top:56px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:52px;flex:1">
+<sc-for list="{{ahead}}" as="d" hint-placeholder-count="3">
+<div class="day">
+<div style="display:flex;align-items:baseline;justify-content:space-between;padding-bottom:10px;border-bottom:1.5px solid var(--line)"><span style="font-size:26px;font-weight:600">{{d.name}}</span><span class="num" style="font-size:17px;color:var(--fg-3)">{{d.date}}</span></div>
+<div style="height:7px;border-radius:4px;background:var(--track);overflow:hidden"><div style="height:100%;width:{{d.load}}%;background:{{d.loadColor}};border-radius:4px"></div></div>
+<div style="font-size:15px;color:var(--fg-3)">{{d.loadLabel}}</div>
+<sc-for list="{{d.items}}" as="it" hint-placeholder-count="4">
+<div class="it"><span class="num" style="color:var(--fg-3)">{{it.time}}</span><span><span style="display:inline-block;width:10px;height:10px;border-radius:{{it.shape}};background:{{it.color}};margin-right:9px;vertical-align:1px"></span>{{it.title}}</span></div>
+</sc-for>
+<div style="margin-top:4px;font-size:15px;color:var(--fg-4)">{{d.routine}}</div>
+</div>
+</sc-for>
+</div>
+</div>
+</div>
+</div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","options":["idle","prompt","night","morning"],"default":"idle"},"driftEvery":{"editor":"int","min":3,"max":120,"default":5},"$preview":{"width":2960,"height":900}}'>
+class Component extends DCLogic {
+  state = { t: 13 * 3600 + 42 * 60, k: 0 };
+  offsets = [[0, 0], [-36, 22], [32, -18], [-26, -26], [36, 24], [14, 28], [-32, 8]];
+  componentDidMount() {
+    this.timer = setInterval(() => {
+      const t = this.state.t + 1;
+      const upd = { t: t };
+      if ((t - 49320) % (this.props.driftEvery ?? 5) === 0) upd.k = (this.state.k + 1) % this.offsets.length;
+      this.setState(upd);
+    }, 1000);
+  }
+  componentWillUnmount() { clearInterval(this.timer); }
+  renderVals() {
+    const t = this.state.t, pad = (n) => String(n).padStart(2, '0');
+    const mins = t / 60, h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60);
+    const mode = this.props.mode ?? 'idle';
+    const H = 612, y = (a) => (a - 480) / 960 * H;
+    const hours = [8, 10, 12, 14, 16, 18, 20, 22, 24].map((x) => ({ label: pad(x % 24), style: 'position:absolute;left:0;right:0;top:' + y(x * 60) + 'px;display:flex;align-items:flex-start;gap:4px' }));
+    const mark = (s) => s === 'done' ? 'background:var(--ok)' : (s === 'missed' ? 'border:2.5px solid var(--warn)' : (s === 'next' ? 'background:var(--accent)' : 'border:2px solid var(--fg-4);background:oklch(0.16 0.024 45)'));
+    const part = (title, s) => ({ title: title, mark: mark(s), color: s === 'done' ? 'var(--fg-4)' : (s === 'missed' ? 'var(--warn)' : 'var(--fg)'), deco: s === 'done' ? 'line-through' : 'none' });
+    const L = [
+      [480, [part('Breakfast', 'done'), part('Morning stretch', 'missed')]],
+      [810, [part('Walk', 'done')]],
+      [840, [part('Lunch', 'next')]],
+      [1200, [part('Dinner', 'up')]],
+      [1260, [part('Dishes', 'up')]],
+      [1290, [part('Wind down', 'up')]],
+      [1320, [part('Journal', 'up'), part('Read', 'up')]]
+    ];
+    const lane = L.map((r) => ({ parts: r[1], style: 'position:absolute;left:34px;top:' + (y(r[0]) - 9) + 'px;height:18px;display:flex;align-items:center;font-size:15px;line-height:18px;white-space:nowrap' }));
+    const B = [
+      ['Call a friend', 825, 840, 'suggest'], ['Desk reset', 900, 945, 'suggest'], ['Guitar practice', 960, 1050, 'task']
+    ];
+    const blocks = B.map((b) => {
+      const ht = Math.max(18, y(b[2]) - y(b[1]) - 2);
+      const sug = b[3] === 'suggest';
+      return { title: b[0], style: 'position:absolute;left:236px;right:0;top:' + (y(b[1]) + 1) + 'px;height:' + ht + 'px;padding:0 9px;border-radius:6px;font-size:13.5px;line-height:' + Math.min(ht, 26) + 'px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' + (sug ? 'border:1.5px dashed var(--accent);color:var(--accent);background:var(--accent-soft)' : 'background:var(--cal-task);color:oklch(0.18 0.02 45);border:1.5px solid var(--ink)') };
+    });
+    const K = [
+      ['Call a friend', 'Quick 15 min, do it before lunch', true],
+      ['Desk reset', 'Fits your free hour after lunch', false],
+      ['Guitar practice', 'Every 2 days, missed the last 4', true],
+      ['Water the plants', 'Moved to tomorrow 11:00', false],
+      ['Laundry', 'Moved to Sunday morning', false]
+    ];
+    const ranked = K.map((k, i) => ({ rank: pad(i + 1), title: k[0], why: k[1], rankColor: i === 0 ? 'var(--accent)' : 'var(--fg-3)', whyColor: k[2] ? 'var(--warn)' : 'var(--fg-2)' }));
+    const dot = (c) => ({ color: c === 'task' ? 'var(--cal-task)' : (c === 'bin' ? 'var(--cal-work)' : 'var(--cal-home)'), shape: c === 'task' ? '2px' : '50%' });
+    const mk = (time, title, c) => Object.assign({ time: time, title: title }, dot(c));
+    const ahead = [
+      { name: 'Tomorrow', date: 'Sat 28', load: 60, loadColor: 'var(--accent)', loadLabel: '3 chores · 2 h 30', items: [mk('10:00', 'Fridge clean-out', 'task'), mk('10:00', 'Sort old mail', 'task'), mk('11:00', 'Water the plants', 'task')], routine: 'Routine as usual' },
+      { name: 'Sunday', date: '29', load: 30, loadColor: 'var(--ok)', loadLabel: 'Light · 1 chore', items: [mk('10:00', 'Laundry', 'task'), mk('19:00', 'Put the bins out', 'bin')], routine: 'Routine as usual' },
+      { name: 'Monday', date: '30', load: 45, loadColor: 'var(--accent)', loadLabel: '2 tasks · 2 h', items: [mk('', 'Recycling day', 'bin'), mk('16:00', 'Guitar practice', 'task'), mk('', 'Pack for the trip', 'home')], routine: 'Routine as usual' }
+    ];
+    const o = this.offsets[this.state.k], o2 = this.offsets[(this.state.k + 3) % this.offsets.length];
+    const late = t - 8 * 3600;
+    return {
+      timeHM: pad(h) + ':' + pad(m), toNext: Math.max(0, Math.ceil(840 - mins)),
+      lateRoutine: Math.floor(late / 3600) + ' h ' + pad(Math.floor((late % 3600) / 60)) + ' late',
+      hours: hours, lane: lane, blocks: blocks, nowY: y(mins), ranked: ranked, ahead: ahead,
+      dx: o[0], dy: o[1], dx2: o2[0], dy2: o2[1],
+      showPrompt: mode === 'prompt', contentOpacity: mode === 'prompt' ? 0 : 1,
+      showNight: mode === 'night', showMorning: mode === 'morning',
+      dayOpacity: (mode === 'night' || mode === 'morning') ? 0 : 1,
+      aheadOpacity: mode === 'night' ? 0 : (mode === 'morning' ? 0.35 : 1),
+      nx: o[0] * 3, ny: o[1] * 3,
+      bgFilter: mode === 'prompt' ? 'blur(40px) saturate(1.3) brightness(.75)' : 'none'
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,6 +1,66 @@
-[package]
-name = "thymed"
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-or-later"
+publish = false
 
-[dependencies]
+[workspace.dependencies]
+thyme-model = { path = "crates/thyme-model" }
+thyme-auth = { path = "crates/thyme-auth" }
+thyme-providers = { path = "crates/thyme-providers" }
+thyme-routine = { path = "crates/thyme-routine" }
+thyme-rank = { path = "crates/thyme-rank" }
+thyme-engine = { path = "crates/thyme-engine" }
+
+anyhow = "1"
+clap = { version = "4.6", features = ["derive"] }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+jiff = { version = "1", features = ["serde"] }
+oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
+rpassword = "7"
+rrule = "0.14"
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+shlex = "2"
+thiserror = "2"
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "time", "sync", "process", "signal", "fs", "io-util"] }
+toml = "1"
+toml_edit = "0.25"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+zeroize = "1"
+zbus = { version = "6", default-features = false, features = ["tokio"] }
+
+# dev
+proptest = "1"
+tempfile = "3"
+wiremock = "0.6"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+opt-level = "s"
+panic = "abort"

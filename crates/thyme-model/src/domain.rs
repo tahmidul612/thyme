@@ -1,0 +1,105 @@
+//! Normalised tasks and events, as every provider produces them.
+
+use jiff::Timestamp;
+use jiff::civil::Date;
+use serde::{Deserialize, Serialize};
+
+/// When a task is due.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum Due {
+    /// Due on a day, no time.
+    Date(Date),
+    /// Due at an instant.
+    At(Timestamp),
+}
+
+/// A task from a task provider (Todoist in v0.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Task {
+    /// Global id, `<account>:<native id>`.
+    pub id: String,
+    /// Account id from the config.
+    pub account: String,
+    /// The provider's own id.
+    pub native_id: String,
+    /// Title (untrusted text).
+    pub title: String,
+    /// Project name, when known.
+    pub project: Option<String>,
+    /// Label names.
+    #[serde(default)]
+    pub labels: Vec<String>,
+    /// User-facing priority: 1 is most urgent, 4 is none.
+    pub priority: u8,
+    /// Due date or time.
+    pub due: Option<Due>,
+    /// Hard deadline, if any.
+    pub deadline: Option<Date>,
+    /// Estimated duration in minutes.
+    pub duration_min: Option<u32>,
+    /// Whether the due date repeats.
+    pub recurring: bool,
+    /// Human-readable recurrence (Todoist's due string), e.g. "every day".
+    pub recurrence: Option<String>,
+}
+
+/// When an event happens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum EventWhen {
+    /// All-day or multi-day; `end` is exclusive.
+    AllDay {
+        /// First day.
+        start: Date,
+        /// Day after the last day.
+        end: Date,
+    },
+    /// Timed; `end` is exclusive.
+    Timed {
+        /// Start instant.
+        start: Timestamp,
+        /// End instant.
+        end: Timestamp,
+    },
+}
+
+/// One occurrence of a calendar event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Event {
+    /// Global, per-occurrence id (stable across syncs).
+    pub id: String,
+    /// Account id from the config.
+    pub account: String,
+    /// The calendar's display name.
+    pub calendar: String,
+    /// The iCalendar UID (shared by all occurrences).
+    pub uid: String,
+    /// Title (untrusted text).
+    pub title: String,
+    /// When it happens.
+    pub when: EventWhen,
+    /// Display colour `#rrggbb`, when configured.
+    pub color: Option<String>,
+    /// Meeting link (never sent to clients).
+    pub url: Option<String>,
+    /// Free/busy-only entry with no real title.
+    pub busy_only: bool,
+    /// Part of a recurring series.
+    pub recurring: bool,
+}
+
+impl Event {
+    /// Start instant of a timed event.
+    pub fn timed_range(&self) -> Option<(Timestamp, Timestamp)> {
+        match self.when {
+            EventWhen::Timed { start, end } => Some((start, end)),
+            EventWhen::AllDay { .. } => None,
+        }
+    }
+}
+
+/// Build the global id of an item from its account and native id.
+pub fn global_id(account: &str, native: &str) -> String {
+    format!("{account}:{native}")
+}

@@ -1,0 +1,158 @@
+//! Providers: each turns a remote source into normalised [`Task`]s and
+//! [`Event`]s, and performs actions (close, reschedule) on tasks.
+//!
+//! Providers are a closed set ([`AnyProvider`]), so the registry needs no
+//! trait objects and the async methods stay native.
+#![deny(missing_docs)]
+
+pub mod demo;
+pub mod ics;
+mod net;
+pub mod todoist;
+
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use thyme_model::{Due, Event, Task};
+
+/// Context for one sync.
+#[derive(Debug, Clone)]
+pub struct SyncContext {
+    /// Current instant.
+    pub now: Timestamp,
+    /// The user's time zone.
+    pub tz: TimeZone,
+    /// Event expansion window start.
+    pub window_start: Timestamp,
+    /// Event expansion window end.
+    pub window_end: Timestamp,
+}
+
+/// Task changes from one sync.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TaskDelta {
+    /// Replace every task of the account.
+    Full(Vec<Task>),
+    /// Apply changes.
+    Partial {
+        /// Inserted or updated tasks.
+        upsert: Vec<Task>,
+        /// Global ids of tasks that are gone (completed or deleted).
+        remove: Vec<String>,
+    },
+}
+
+/// What one sync produced.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Delta {
+    /// Task changes, if the provider has tasks.
+    pub tasks: Option<TaskDelta>,
+    /// All events in the window, if the provider has events.
+    pub events: Option<Vec<Event>>,
+    /// Routine occurrences the provider knows were done.
+    pub done: Vec<DoneRecord>,
+}
+
+/// A completed occurrence of a recurring task.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoneRecord {
+    /// Global task id.
+    pub task_id: String,
+    /// Title at completion.
+    pub title: String,
+    /// Day of the occurrence.
+    pub date: jiff::civil::Date,
+    /// Time of the occurrence.
+    pub time: thyme_model::ClockTime,
+}
+
+/// An action on a task.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// Close the task; a recurring task moves to its next occurrence.
+    Close {
+        /// Provider id.
+        native_id: String,
+    },
+    /// Move the due date.
+    Reschedule {
+        /// Provider id.
+        native_id: String,
+        /// New due.
+        due: Due,
+    },
+}
+
+/// Provider errors. Messages never contain secrets or URLs.
+#[derive(Debug, thiserror::Error)]
+pub enum ProviderError {
+    /// The credential is missing or rejected.
+    #[error("credential rejected or missing")]
+    Unauthorized,
+    /// The network failed.
+    #[error("network: {0}")]
+    Network(String),
+    /// Unexpected HTTP status.
+    #[error("http status {0}")]
+    Http(u16),
+    /// Rate limited.
+    #[error("rate limited")]
+    RateLimited,
+    /// The response could not be parsed.
+    #[error("parse: {0}")]
+    Parse(String),
+    /// The provider rejected a command.
+    #[error("rejected: {0}")]
+    Rejected(String),
+    /// The provider cannot do this.
+    #[error("unsupported: {0}")]
+    Unsupported(&'static str),
+    /// The secret store failed.
+    #[error(transparent)]
+    Secret(#[from] thyme_auth::SecretError),
+}
+
+/// Every provider.
+#[derive(Debug)]
+pub enum AnyProvider {
+    /// Todoist.
+    Todoist(todoist::TodoistProvider),
+    /// ICS URL.
+    Ics(ics::IcsProvider),
+    /// Demo fixtures.
+    Demo(demo::DemoProvider),
+}
+
+impl AnyProvider {
+    /// Account id.
+    pub fn account(&self) -> &str {
+        match self {
+            Self::Todoist(p) => p.account(),
+            Self::Ics(p) => p.account(),
+            Self::Demo(p) => p.account(),
+        }
+    }
+
+    /// Fetch changes.
+    ///
+    /// # Errors
+    /// See [`ProviderError`].
+    pub async fn sync(&mut self, ctx: &SyncContext) -> Result<Delta, ProviderError> {
+        match self {
+            Self::Todoist(p) => p.sync(ctx).await,
+            Self::Ics(p) => p.sync(ctx).await,
+            Self::Demo(p) => Ok(p.sync(ctx)),
+        }
+    }
+
+    /// Perform an action on a task of this account.
+    ///
+    /// # Errors
+    /// See [`ProviderError`].
+    pub async fn act(&mut self, action: &Action, tz: &TimeZone) -> Result<(), ProviderError> {
+        match self {
+            Self::Todoist(p) => p.act(action, tz).await,
+            Self::Ics(_) => Err(ProviderError::Unsupported("calendars are read-only")),
+            Self::Demo(p) => p.act(action),
+        }
+    }
+}

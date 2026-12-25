@@ -1,0 +1,246 @@
+{
+ "v": 1,
+ "generation": 42,
+ "state": "night",
+ "titles": true,
+ "stale": false,
+ "now": "22:04",
+ "date_label": "Friday 27 November",
+ "all_day": [
+  "Long weekend away · day 3 of 7"
+ ],
+ "next": {
+  "title": "Lunch",
+  "start": "14:00",
+  "end": "15:00",
+  "in_min": 18
+ },
+ "timeline": [
+  {
+   "kind": "suggested",
+   "title": "Call a friend",
+   "start": "13:45",
+   "end": "14:00",
+   "color": "#ec915c"
+  },
+  {
+   "kind": "event",
+   "title": "Lunch",
+   "start": "14:00",
+   "end": "15:00",
+   "color": "#87b188"
+  },
+  {
+   "kind": "suggested",
+   "title": "Desk reset",
+   "start": "15:00",
+   "end": "15:45",
+   "color": "#ec915c"
+  },
+  {
+   "kind": "task",
+   "title": "Guitar practice",
+   "start": "16:00",
+   "end": "17:30",
+   "color": "#e3966a"
+  },
+  {
+   "kind": "busy",
+   "title": "Busy",
+   "start": "18:00",
+   "end": "18:30",
+   "color": "#a39684"
+  }
+ ],
+ "routine": {
+  "done": 3,
+  "total": 9,
+  "missed": 1,
+  "items": [
+   {
+    "title": "Breakfast",
+    "time": "08:00",
+    "state": "done"
+   },
+   {
+    "title": "Morning stretch",
+    "time": "08:00",
+    "state": "missed"
+   },
+   {
+    "title": "Walk",
+    "time": "13:30",
+    "state": "done"
+   },
+   {
+    "title": "Lunch",
+    "time": "14:00",
+    "state": "next"
+   },
+   {
+    "title": "Dinner",
+    "time": "20:00",
+    "state": "upcoming"
+   },
+   {
+    "title": "Dishes",
+    "time": "21:00",
+    "state": "upcoming"
+   },
+   {
+    "title": "Wind down",
+    "time": "21:30",
+    "state": "upcoming"
+   },
+   {
+    "title": "Journal",
+    "time": "22:00",
+    "state": "upcoming"
+   },
+   {
+    "title": "Read",
+    "time": "22:00",
+    "state": "upcoming"
+   }
+  ]
+ },
+ "ranked": [
+  {
+   "rank": 1,
+   "title": "Call a friend",
+   "reason": "Quick 15 min, do it before lunch",
+   "warn": true
+  },
+  {
+   "rank": 2,
+   "title": "Desk reset",
+   "reason": "Fits your free hour after lunch",
+   "warn": false
+  },
+  {
+   "rank": 3,
+   "title": "Guitar practice",
+   "reason": "Every 2 days, missed the last 4",
+   "warn": true
+  },
+  {
+   "rank": 4,
+   "title": "Water the plants",
+   "reason": "Moved to tomorrow 11:00",
+   "warn": false
+  },
+  {
+   "rank": 5,
+   "title": "Laundry",
+   "reason": "Moved to Sunday morning",
+   "warn": false
+  }
+ ],
+ "drift_alert": "Morning stretch not checked · 5 h 42 late",
+ "ahead": {
+  "range_label": "Sat 28 – Mon 30",
+  "summary": "Catch-up chores Saturday, a light Sunday, Monday before travelling home.",
+  "days": [
+   {
+    "label": "Tomorrow",
+    "short": "Sat 28",
+    "load_pct": 60,
+    "load_label": "3 chores · 2 h 30",
+    "items": [
+     {
+      "time": "10:00",
+      "title": "Fridge clean-out",
+      "kind": "task"
+     },
+     {
+      "time": "10:00",
+      "title": "Sort old mail",
+      "kind": "task"
+     },
+     {
+      "time": "11:00",
+      "title": "Water the plants",
+      "kind": "task"
+     }
+    ],
+    "routine_summary": "Routine as usual"
+   },
+   {
+    "label": "Sunday",
+    "short": "Sun 29",
+    "load_pct": 30,
+    "load_label": "Light · 1 chore",
+    "items": [
+     {
+      "time": "10:00",
+      "title": "Laundry",
+      "kind": "task"
+     },
+     {
+      "time": "19:00",
+      "title": "Put the bins out",
+      "kind": "bin"
+     }
+    ],
+    "routine_summary": "Routine as usual"
+   },
+   {
+    "label": "Monday",
+    "short": "Mon 30",
+    "load_pct": 45,
+    "load_label": "2 tasks · 2 h",
+    "items": [
+     {
+      "time": "",
+      "title": "Recycling day",
+      "kind": "bin"
+     },
+     {
+      "time": "16:00",
+      "title": "Guitar practice",
+      "kind": "task"
+     },
+     {
+      "time": "",
+      "title": "Pack for the trip",
+      "kind": "allday"
+     }
+    ],
+    "routine_summary": "Routine as usual"
+   }
+  ]
+ },
+ "night": {
+  "next_routine": "Read",
+  "next_routine_time": "22:00"
+ },
+ "morning": {
+  "greeting": "Good morning",
+  "lines": [
+   "Routine starts at 08:00 with breakfast.",
+   "First plan: Fridge clean-out at 10:00.",
+   "A light afternoon, free from 15:00."
+  ],
+  "top3": [
+   {
+    "title": "Fridge clean-out",
+    "detail": "10:00 · 1 h"
+   },
+   {
+    "title": "Water the plants",
+    "detail": "Moved from Wednesday · 11:00"
+   },
+   {
+    "title": "Call a friend",
+    "detail": "15 min, any time"
+   }
+  ]
+ },
+ "layout": {
+  "drift_every_s": 120,
+  "swap_every_s": 3600,
+  "move_style": "glide",
+  "reduce_motion": false
+ },
+ "folded": 4
+}

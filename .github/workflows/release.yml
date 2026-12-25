@@ -1,0 +1,136 @@
+name: Release
+
+# Pushing a vX.Y.Z tag builds the binaries and Plasma packages and publishes
+# a GitHub release. Notes come from that version's section of CHANGELOG.md.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  binaries:
+    name: Binaries (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      # No build cache here: a poisoned cache could reach the published binaries.
+      - run: cargo build --release --locked -p thymed -p thyme-cli
+      - name: Package
+        env:
+          TAG: ${{ github.ref_name }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          name="thyme-${TAG#v}-${ARCH}-linux"
+          mkdir -p "dist/$name/bin" "dist/$name/scripts"
+          cp target/release/thymed target/release/thyme "dist/$name/bin/"
+          cp scripts/install-dev.sh "dist/$name/scripts/"
+          cp -r packaging LICENSE README.md CHANGELOG.md "dist/$name/"
+          tar -C dist -czf "$name.tar.gz" "$name"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binaries-${{ matrix.arch }}
+          path: thyme-*.tar.gz
+          if-no-files-found: error
+
+  plasma:
+    name: Plasma packages
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stage and zip
+        run: |
+          plasma/stage.sh "$PWD/plasma-build"
+          for id in io.github.tahmidul612.thyme.clock io.github.tahmidul612.thyme.lock; do
+            (cd "plasma-build/$id" && zip -qr "$GITHUB_WORKSPACE/$id.plasmoid" .)
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plasma
+          path: "*.plasmoid"
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs: [binaries, plasma]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Checksums
+        working-directory: assets
+        run: sha256sum -- * > SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: assets/*
+      - name: Release notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          if ! grep -q . notes.md; then
+            echo "CHANGELOG.md has no section for $version" >&2
+            exit 1
+          fi
+          cat >> notes.md <<'NOTES'
+
+          ## Install
+
+          Requires KDE Plasma 6 and a Secret Service provider (KWallet or GNOME Keyring).
+
+          **Engine and CLI:** download the tarball for your architecture, then:
+
+          ```sh
+          tar xf thyme-*-linux.tar.gz && cd thyme-*-linux
+          scripts/install-dev.sh --bin-dir bin --enable
+          ```
+
+          **Plasma packages:**
+
+          ```sh
+          kpackagetool6 -t Plasma/Applet -i io.github.tahmidul612.thyme.clock.plasmoid
+          kpackagetool6 -t Plasma/Wallpaper -i io.github.tahmidul612.thyme.lock.plasmoid
+          ```
+
+          Then add the Thyme widget to a panel or the desktop, and pick "Thyme lock screen" under System Settings → Screen Locking → Appearance.
+
+          Verify downloads with `sha256sum -c SHA256SUMS` and `gh attestation verify <file> --repo tahmidul612/thyme`.
+          NOTES
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --title "Thyme ${TAG#v}" --notes-file notes.md --verify-tag

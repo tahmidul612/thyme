@@ -1,0 +1,9 @@
+{
+  "sync_token": "fixture-sync-token-2",
+  "full_sync": false,
+  "projects": [],
+  "items": [
+    {"id": "i-2", "content": "Call the plumber again", "project_id": "p-home", "priority": 4, "due": null, "checked": false, "is_deleted": false},
+    {"id": "i-3", "content": "Fixed-zone meeting prep", "project_id": "p-home", "priority": 2, "due": null, "checked": false, "is_deleted": true}
+  ]
+}

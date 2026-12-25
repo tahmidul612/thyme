@@ -1,0 +1,22 @@
+# Thyme day engine, systemd user unit.
+# The BINDIR placeholder (at-signs) is replaced at install time (scripts/install-dev.sh: ~/.local/bin).
+[Unit]
+Description=Thyme day engine
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=io.github.tahmidul612.Thyme
+ExecStart=@BINDIR@/thymed
+Restart=on-failure
+RestartSec=5
+# Resource budget (docs/plan.md §5): 25 MB steady, hard cap 64 MB.
+MemoryMax=64M
+Nice=10
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,122 @@
+# D-Bus API v1 (contract for v0.1)
+
+`thymed` and every front-end build against this contract. If you change it, change this file in the same commit and bump nothing silently.
+
+- **Bus:** session bus.
+- **Well-known name:** `io.github.tahmidul612.Thyme`.
+- **Object path:** `/io/github/tahmidul612/Thyme`.
+
+The owner segment is the GitHub account that hosts the repository (`tahmidul612`). Every identifier comes from one constants module (`thyme-model::ids`) and one QML file (`plasma/common/Ids.js`), so the rename is scripted.
+
+Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. Every payload has `"v": 1`. Times are local wall-clock strings `"HH:MM"`; dates are `"YYYY-MM-DD"`. `now` is the daemon's view of the current time, so clients render consistently.
+
+## `io.github.tahmidul612.Thyme.Agenda1` (panel, popup, desktop, CLI)
+
+| Member | Signature | Notes |
+| --- | --- | --- |
+| `Today()` | `→ s` | A `DayView` (below) |
+| `Ahead(u days)` | `→ s` | An `AheadView`; `days` is clamped to 1–7 |
+| `Complete(s task_id)` | `→ b` | Closes the task at the provider; on success the task leaves the views at the next `Changed` |
+| `Snooze(s task_id, s preset)` | `→ b` | `preset` ∈ `later_today`, `tomorrow`, `next_week`; another preset is an `InvalidArgs` error. Returns `false` for a recurring Todoist task (v0.1 does not reschedule those, to keep their recurrence) |
+| `CatchUp()` | `→ u` | Moves missed routine occurrences to their next occurrence; returns how many moved |
+| `Join(s event_id)` | `→ b` | Opens the meeting link of any event (the `next` one or any timeline event) with the account-aware handler; clients never see the URL. `false` when the event has no `https` link |
+| `Refresh()` | `→ ()` | Requests an immediate sync |
+| `Changed(u generation)` | signal | Emitted after any change to the views: new data, an action, or a rollover (the next event or a routine item changes, the lock state changes, the day changes). **Not** emitted per minute; clients compute countdowns locally from `now` |
+
+### `DayView`
+
+```json
+{
+  "v": 1, "generation": 42, "now": "13:42", "now_epoch": 1795786920, "tz": "Europe/London", "utc_offset_min": 0,
+  "date": "2026-11-27", "weekday": "Friday",
+  "sync": {"state": "ok|stale|offline|secrets_locked|needs_signin", "updated_min_ago": 1, "message": null},
+  "all_day": [{"title": "Long weekend away", "detail": "day 3 of 7", "calendar_color": "#87b188"}],
+  "next": {"event_id": "e1", "title": "Lunch", "start": "14:00", "end": "15:00", "in_min": 18, "joinable": false,
+           "day_label": null, "end_day_label": null},
+  "free_until": "14:00",
+  "timeline": [{"id": "e1", "kind": "event|task|suggested|busy", "title": "Lunch", "start": "14:00", "end": "15:00",
+                "color": "#87b188", "past": false, "joinable": false, "end_day_label": null}],
+  "routine": {"done": 3, "total": 9, "missed": 1,
+              "items": [{"id": "r1", "title": "Breakfast", "time": "08:00", "state": "done|missed|next|upcoming", "day_label": null}]},
+  "ranked": [{"task_id": "t1", "rank": 1, "title": "Call a friend", "reason": "Quick 15 min, do it before lunch",
+              "meta": "due Wed", "overdue": true, "priority": 4, "duration_min": 15}],
+  "folded": 4,
+  "drift_alerts": [{"title": "Morning stretch", "late": "5 h 42"}],
+  "month": {"year": 2026, "month": 11, "busy": ["2026-11-27", "2026-11-28"]}
+}
+```
+
+- **Clock and zone:** every `HH:MM` is in the daemon's zone `tz` (IANA). Clients compute "now" from `now_epoch` and `utc_offset_min`, not from their own clock or zone.
+- **Days other than today:**
+  - `next` may start on a later day (or, while running, an earlier one); then `day_label` is `"Tomorrow"`, `"Yesterday"` or a weekday such as `"Sat"`, and `in_min` is the true minutes until it starts, across midnight. It is `null` today.
+  - An end at or after the start day's midnight is sent as `"24:00"`. When the block really ends on a later day, `end_day_label` names that day (`"Tomorrow"`, `"Sat"`); an end at exactly midnight has `"24:00"` and `null`. This applies to `next` and to `timeline[]`.
+  - `routine.items[].day_label` is set only for a missed occurrence carried over from an earlier day: `"Yesterday"`, a weekday within a week, else `"20 Nov"`. Its `time` stays the original `HH:MM`, so render it as "Wed 18:00 · missed". Carried-over items come first, oldest first.
+- `folded` counts every candidate task that is not in `ranked`: overflow beyond the top N, recurring chores not yet due, tasks beyond the look-ahead window, and undated someday tasks. Routine items are never ranked or folded.
+- `ranked[].reason` may be `"Fits your free slot 10:45–10:55"` only for the task actually placed in the next free gap (the same slot as its `suggested` timeline block).
+- `priority` is the user-facing Todoist number: 1 is most urgent, 4 is none (the API's 4 maps to 1).
+- `timeline[].joinable` is `true` for an event with a meeting link that starts within 10 min or is running; it is `false` for every other item.
+- `timeline[]` items of kind `suggested` carry the Hearth accent `#ea8b60` as `color`.
+- `routine.items[].time` and Ahead `items[].time` are `""` for untimed items.
+- `month.busy` lists the days of the current month with any event or task, for the popup's mini-month dots.
+- Optional values (`next`, `free_until`, `sync.message`, `duration_min`, `someday_pick`, …) are `null`, never omitted.
+
+### `AheadView`
+
+```json
+{
+  "v": 1, "generation": 42, "range_label": "Sat 28 – Mon 30", "summary": "Catch-up chores Saturday, a light Sunday.",
+  "days": [{"date": "2026-11-28", "label": "Tomorrow", "short": "Sat 28", "load_pct": 60, "load_label": "3 chores · 2 h 30",
+            "items": [{"time": "10:00", "title": "Fridge clean-out", "kind": "task|event|bin|allday"}],
+            "routine_summary": "Routine as usual"}],
+  "week": [{"date": "2026-11-23", "dow": "Mon", "day": 23, "load_pct": 70, "done": 5, "missed": 0, "is_today": false}],
+  "someday_pick": {"task_id": "t9", "title": "Build a shelf"}
+}
+```
+
+## `io.github.tahmidul612.Thyme.LockView1` (lock screen: read-only, no write methods, ever)
+
+| Member | Signature | Notes |
+| --- | --- | --- |
+| `Snapshot()` | `→ s` | A `LockSnapshot`. Sanitised and bounded (≤ 16 KiB) |
+| `Changed()` | signal | Pull `Snapshot()` again |
+
+### `LockSnapshot`
+
+The daemon fills these from `DayView` and `AheadView` **after** sanitising:
+- lock exclusions applied;
+- strings ≤ 80 chars;
+- control and bidi characters stripped;
+- no ids, URLs, locations or descriptions.
+
+```json
+{
+  "v": 1, "generation": 42, "state": "day|night|off|morning", "titles": true, "stale": false, "now": "13:42",
+  "now_epoch": 1795786920, "tz": "Europe/London", "utc_offset_min": 0,
+  "date_label": "Friday 27 November", "all_day": ["Long weekend away · day 3 of 7"],
+  "next": {"title": "Lunch", "start": "14:00", "end": "15:00", "in_min": 18, "day_label": null, "end_day_label": null},
+  "timeline": [{"kind": "event|task|suggested|busy", "title": "Lunch", "start": "14:00", "end": "15:00", "color": "#87b188", "end_day_label": null}],
+  "routine": {"done": 3, "total": 9, "missed": 1, "items": [{"title": "Breakfast", "time": "08:00", "state": "done", "day_label": null}]},
+  "ranked": [{"rank": 1, "title": "Call a friend", "reason": "Quick 15 min, do it before lunch", "warn": true}],
+  "folded": 4,
+  "drift_alert": "Morning stretch not checked · 5 h 42 late",
+  "ahead": {"range_label": "Sat 28 – Mon 30", "summary": "…", "days": [{"label": "Tomorrow", "short": "Sat 28", "load_pct": 60,
+             "load_label": "3 chores", "items": [{"time": "10:00", "title": "Fridge clean-out", "kind": "task"}], "routine_summary": "…"}]},
+  "night": {"next_routine": "Read", "next_routine_time": "22:00"},
+  "morning": {"greeting": "Good morning", "lines": ["Routine starts at 08:00 with breakfast."], "top3": [{"title": "Call a friend", "detail": "10:00 · 15 min"}]},
+  "layout": {"drift_every_s": 120, "swap_every_s": 3600, "move_style": "glide|fade", "reduce_motion": false}
+}
+```
+
+The lock `timeline` holds the blocks that still matter: those that ended more than an hour ago are dropped first, then the oldest past ones, so the next 12 always fit. `now_epoch`, `tz`, `utc_offset_min`, `day_label` and `end_day_label` mean the same as in `DayView`.
+
+`morning.top3[].detail` is the task's time today and its duration, joined by " · ", or `""`.
+
+When `titles` is false, every title is replaced by its kind ("Event", "Task", "Routine"), and times stay.
+
+## `io.github.tahmidul612.Thyme.Control1` (display control; affects only what the lock screen shows)
+
+| Member | Signature | Notes |
+| --- | --- | --- |
+| `SetLockscreen(s state)` | `→ ()` | `state` ∈ `on`, `off`; anything else is an `InvalidArgs` error |
+| `SetLockscreenAt(s state, s at)` | `→ ()` | One-shot; `at` is `"HH:MM"` (next occurrence). It replaces any pending one-shot for that state. A bad state or time is an `InvalidArgs` error |
+| `Status()` | `→ s` | `{"v":1,"lock_state":"day","pending":[{"state":"on","at":"06:45"}],"sync":{…},"accounts":[{"id":"todoist","kind":"todoist","name":"Todoist","state":"ok","updated_min_ago":1}],"demo":false}` |
