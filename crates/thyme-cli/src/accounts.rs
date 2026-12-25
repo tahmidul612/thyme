@@ -214,6 +214,14 @@ pub fn add_to_doc(doc: &mut DocumentMut, table: Table) -> Result<()> {
     Ok(())
 }
 
+/// Add the account to the config file as it is now: the settings page or an
+/// editor may have saved it while the user was typing the secret.
+fn add_to_file(path: &std::path::Path, table: Table) -> Result<()> {
+    let mut doc = read_doc(path)?;
+    add_to_doc(&mut doc, table)?;
+    write_doc(path, &doc)
+}
+
 /// Remove an account table; returns whether it existed.
 pub fn remove_from_doc(doc: &mut DocumentMut, id: &str) -> Result<bool> {
     if !has_account(doc, id) {
@@ -303,7 +311,7 @@ pub async fn run(cmd: AccountCmd) -> Result<()> {
             let is_ics = kind.as_deref() == Some("ics");
             // Everything that can fail on the config fails before a secret
             // is asked for or stored.
-            add_to_doc(&mut doc, t)?;
+            add_to_doc(&mut doc, t.clone())?;
             check(&doc)?;
             let secret = read_secret(prompt)?;
             let u = secret.expose();
@@ -315,7 +323,7 @@ pub async fn run(cmd: AccountCmd) -> Result<()> {
                 .put(&SecretKey::new(&id), &secret)
                 .await
                 .context("storing the secret in the keyring")?;
-            write_doc(&path, &doc)?;
+            add_to_file(&path, t)?;
             crate::try_refresh().await;
             println!(
                 "Added {id}. The secret is in your keyring; the config is {}.",
@@ -476,6 +484,24 @@ mod tests {
     fn slug_is_id_safe() {
         assert_eq!(slug("Work Calendar (Shared)"), "work-calendar-shared");
         assert_eq!(slug("カレンダー"), "calendar");
+    }
+
+    #[test]
+    fn adding_keeps_what_was_saved_while_the_secret_was_typed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "").unwrap();
+        let mut t = Table::new();
+        t["id"] = value("ics-family");
+        t["kind"] = value("ics");
+        t["name"] = value("Family");
+        // What `run` does before it asks.
+        add_to_doc(&mut read_doc(&path).unwrap(), t.clone()).unwrap();
+        std::fs::write(&path, "[lock]\ntitles = false\n").unwrap();
+        add_to_file(&path, t).unwrap();
+        let cfg = Config::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(!cfg.lock.titles);
+        assert_eq!(cfg.accounts.len(), 1);
     }
 
     #[test]
