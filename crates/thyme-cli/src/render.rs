@@ -5,6 +5,26 @@ use std::fmt::Write;
 
 use serde_json::Value;
 
+/// Titles come from untrusted senders. A control character could drive the
+/// terminal (escape sequences) or fake extra lines, and bidi overrides
+/// reorder the text around them, so neither is ever printed.
+fn printable(v: &Value) -> Value {
+    match v {
+        Value::String(s) => Value::String(
+            s.chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .filter(|c| {
+                    !matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}'
+                        | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+                })
+                .collect(),
+        ),
+        Value::Array(a) => a.iter().map(printable).collect(),
+        Value::Object(o) => o.iter().map(|(k, v)| (k.clone(), printable(v))).collect(),
+        other => other.clone(),
+    }
+}
+
 fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
@@ -28,6 +48,7 @@ fn sync_line(sync: &Value) -> String {
 /// `thyme today`.
 #[expect(clippy::too_many_lines, reason = "one block per section")]
 pub fn today(v: &Value) -> String {
+    let v = &printable(v);
     let mut o = String::new();
     let _ = writeln!(
         o,
@@ -171,6 +192,7 @@ pub fn today(v: &Value) -> String {
 
 /// `thyme ahead`.
 pub fn ahead(v: &Value) -> String {
+    let v = &printable(v);
     let mut o = String::new();
     let _ = writeln!(o, "Ahead · {}", s(v, "range_label"));
     if !s(v, "summary").is_empty() {
@@ -213,6 +235,7 @@ pub fn ahead(v: &Value) -> String {
 
 /// `thyme status`.
 pub fn status(v: &Value) -> String {
+    let v = &printable(v);
     let mut o = String::new();
     let demo = if v["demo"].as_bool() == Some(true) {
         " (demo data)"
@@ -243,6 +266,15 @@ pub fn status(v: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn untrusted_titles_cannot_drive_the_terminal() {
+        let v = serde_json::json!({"all_day": [
+            {"title": "\u{1b}[2J\u{9b}31mParty\nNext: fake\u{202E}", "detail": ""}]});
+        let out = today(&v);
+        assert!(out.contains("Party Next: fake"), "{out:?}");
+        assert!(!out.contains(['\u{1b}', '\u{9b}', '\u{202E}']), "{out:?}");
+    }
 
     #[test]
     fn today_renders_states_in_words() {

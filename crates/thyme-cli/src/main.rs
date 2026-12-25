@@ -3,6 +3,8 @@
 mod accounts;
 mod render;
 
+use std::io::Write;
+
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, Subcommand};
 use serde_json::Value;
@@ -112,6 +114,16 @@ fn parse(json: &str) -> Result<Value> {
     serde_json::from_str(json).context("daemon returned invalid JSON")
 }
 
+/// Print to stdout. A reader that stops early (`thyme today | head -1`) is
+/// not an error; `println!` would abort on it.
+fn out(text: &str) -> Result<()> {
+    let mut o = std::io::stdout().lock();
+    match o.write_all(text.as_bytes()).and_then(|()| o.flush()) {
+        Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => Err(e).context("writing output"),
+        _ => Ok(()),
+    }
+}
+
 /// Resolve `#N` to a task id using today's ranking.
 async fn resolve(agenda: &AgendaProxy<'_>, task: &str) -> Result<String> {
     let Some(rank) = task.strip_prefix('#') else {
@@ -149,17 +161,17 @@ async fn main() -> Result<()> {
         Cmd::Today { json } => {
             let s = agenda.today().await.map_err(unreachable_hint)?;
             if json {
-                println!("{s}");
+                out(&format!("{s}\n"))?;
             } else {
-                print!("{}", render::today(&parse(&s)?));
+                out(&render::today(&parse(&s)?))?;
             }
         }
         Cmd::Ahead { days, json } => {
             let s = agenda.ahead(days).await.map_err(unreachable_hint)?;
             if json {
-                println!("{s}");
+                out(&format!("{s}\n"))?;
             } else {
-                print!("{}", render::ahead(&parse(&s)?));
+                out(&render::ahead(&parse(&s)?))?;
             }
         }
         Cmd::Done { task } => {
@@ -201,9 +213,9 @@ async fn main() -> Result<()> {
         Cmd::Status { json } => {
             let s = control.status().await.map_err(unreachable_hint)?;
             if json {
-                println!("{s}");
+                out(&format!("{s}\n"))?;
             } else {
-                print!("{}", render::status(&parse(&s)?));
+                out(&render::status(&parse(&s)?))?;
             }
         }
         Cmd::Refresh => {

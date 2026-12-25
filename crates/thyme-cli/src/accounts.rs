@@ -80,10 +80,18 @@ fn read_doc(path: &std::path::Path) -> Result<DocumentMut> {
     }
 }
 
-fn write_doc(path: &std::path::Path, doc: &DocumentMut) -> Result<()> {
+/// The document as text, if the daemon would accept it.
+fn check(doc: &DocumentMut) -> Result<String> {
     let text = doc.to_string();
-    // Refuse to write a config the daemon would reject.
-    Config::from_toml(&text).context("the edited config would be invalid")?;
+    Config::from_toml(&text).context("the config would be invalid; fix it and try again")?;
+    Ok(text)
+}
+
+fn write_doc(path: &std::path::Path, doc: &DocumentMut) -> Result<()> {
+    let text = check(doc)?;
+    // The write replaces the file by a rename, which would turn a symlink
+    // (a dotfiles repo, say) into a plain file; write to its target.
+    let path = &std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     atomic_write(path, text.as_bytes()).with_context(|| format!("writing {}", path.display()))
 }
 
@@ -111,10 +119,17 @@ fn slug(name: &str) -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
-    s.split('-')
+    let s = s
+        .split('-')
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
-        .join("-")
+        .join("-");
+    // A name with no Latin letters or digits leaves nothing.
+    if s.is_empty() {
+        "calendar".to_owned()
+    } else {
+        s
+    }
 }
 
 fn accounts_mut(doc: &mut DocumentMut) -> Result<&mut ArrayOfTables> {
@@ -168,15 +183,12 @@ pub async fn run(cmd: AccountCmd) -> Result<()> {
         AccountCmd::Add { kind } => {
             let mut doc = read_doc(&path)?;
             let mut t = Table::new();
-            let (id, secret) = match kind {
+            let (id, prompt) = match kind {
                 AddKind::Todoist { id, name } => {
                     t["id"] = value(id.as_str());
                     t["kind"] = value("todoist");
                     t["name"] = value(name.as_str());
-                    if has_account(&doc, &id) {
-                        bail!("an account with id {id:?} already exists");
-                    }
-                    (id, read_secret("Todoist API token (not shown): ")?)
+                    (id, "Todoist API token (not shown): ")
                 }
                 AddKind::Ics {
                     name,
@@ -205,23 +217,24 @@ pub async fn run(cmd: AccountCmd) -> Result<()> {
                     if let Some(e) = email {
                         t["email"] = value(e);
                     }
-                    if has_account(&doc, &id) {
-                        bail!("an account with id {id:?} already exists");
-                    }
-                    let url = read_secret("Calendar ICS address (not shown): ")?;
-                    let u = url.expose();
-                    if !(u.starts_with("https://") || u.starts_with("webcal://")) {
-                        bail!("the calendar address must start with https:// or webcal://");
-                    }
-                    (id, url)
+                    (id, "Calendar ICS address (not shown): ")
                 }
             };
+            let is_ics = t.get("kind").and_then(Item::as_str) == Some("ics");
+            // Everything that can fail on the config fails before a secret
+            // is asked for or stored.
+            add_to_doc(&mut doc, t)?;
+            check(&doc)?;
+            let secret = read_secret(prompt)?;
+            let u = secret.expose();
+            if is_ics && !(u.starts_with("https://") || u.starts_with("webcal://")) {
+                bail!("the calendar address must start with https:// or webcal://");
+            }
             let store = KeyringStore::connect().await?;
             store
                 .put(&SecretKey::new(&id), &secret)
                 .await
                 .context("storing the secret in the keyring")?;
-            add_to_doc(&mut doc, t)?;
             write_doc(&path, &doc)?;
             crate::try_refresh().await;
             println!(
@@ -274,7 +287,8 @@ pub async fn run(cmd: AccountCmd) -> Result<()> {
         AccountCmd::Remove { id } => {
             let mut doc = read_doc(&path)?;
             let existed = remove_from_doc(&mut doc, &id)?;
-            if let Ok(store) = KeyringStore::connect().await {
+            let store = KeyringStore::connect().await;
+            if let Ok(store) = &store {
                 store
                     .delete(&SecretKey::new(&id))
                     .await
@@ -284,14 +298,19 @@ pub async fn run(cmd: AccountCmd) -> Result<()> {
                 write_doc(&path, &doc)?;
             }
             crate::try_refresh().await;
-            println!(
-                "{}",
-                if existed {
-                    format!("Removed {id}.")
-                } else {
-                    format!("No account {id}; any stored secret was deleted.")
-                }
-            );
+            let what = if existed {
+                format!("Removed {id}")
+            } else {
+                format!("No account {id}")
+            };
+            if store.is_ok() {
+                println!("{what}; any stored secret was deleted.");
+            } else {
+                println!(
+                    "{what}, but the keyring is unavailable, so a stored secret is still there. \
+                     Run this again when it is."
+                );
+            }
         }
     }
     Ok(())
@@ -320,5 +339,18 @@ mod tests {
     #[test]
     fn slug_is_id_safe() {
         assert_eq!(slug("Work Calendar (Shared)"), "work-calendar-shared");
+        assert_eq!(slug("カレンダー"), "calendar");
+    }
+
+    #[test]
+    fn writing_through_a_symlink_keeps_the_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("dotfiles.toml");
+        let link = dir.path().join("config.toml");
+        std::fs::write(&real, "").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        write_doc(&link, &"[lock]\ntitles = false\n".parse().unwrap()).unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert!(std::fs::read_to_string(&real).unwrap().contains("titles"));
     }
 }
