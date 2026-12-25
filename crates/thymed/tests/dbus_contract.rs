@@ -22,7 +22,13 @@ struct PrivateBus {
 impl PrivateBus {
     fn start() -> Self {
         let mut child = Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--print-address=1"])
+            // No service activation: an installed thymed must never answer a test.
+            .arg(concat!(
+                "--config-file=",
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../scripts/test-bus.conf"
+            ))
+            .args(["--nofork", "--print-address=1"])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()

@@ -16,18 +16,34 @@ cp -r "$build/io.github.tahmidul612.thyme.lock" "$build/lock-broken"
 printf 'import QtQuick\nimport org.thyme.does.not.exist\nItem { property bool ready: true }\n' \
     >"$build/lock-broken/contents/ui/Agenda.qml"
 
-"$root/scripts/check-lockscreen.sh"
-"$here/check-lockscreen-selftest.sh" >/dev/null && echo "check-lockscreen self-test: ok"
-
-# Any qmllint warning fails, except the named allowlist in lint.py.
-python3 -I "$here/lint.py" "$build/io.github.tahmidul612.thyme.lock/contents/ui"
-if [[ -d "$build/io.github.tahmidul612.thyme.clock/contents/ui" ]]; then
-    python3 -I "$here/lint.py" "$build/io.github.tahmidul612.thyme.clock/contents/ui"
-fi
-
 export QT_QPA_PLATFORM=offscreen QML_XHR_ALLOW_FILE_READ=1 QT_FORCE_STDERR_LOGGING=1 QT_NO_XDG_DESKTOP_PORTAL=1
-for suite in "$here"/lockscreen "$here"/plasmoid; do
-    [[ -d "$suite" ]] || continue
-    # A private session bus: no daemon, so nothing outside the test answers.
-    dbus-run-session -- "$qt/qmltestrunner" -input "$suite"
+
+logs="$(mktemp -d)"
+trap 'rm -rf "$logs"' EXIT
+names=() pids=()
+start() { # name command...
+    local name="$1"
+    shift
+    "$@" >"$logs/$name" 2>&1 </dev/null &
+    names+=("$name") pids+=("$!")
+}
+
+# The checks only read the staged tree, so they run side by side.
+start invariants "$root/scripts/check-lockscreen.sh"
+start invariants-selftest "$here/check-lockscreen-selftest.sh"
+# Any qmllint warning fails, except the named allowlist in lint.py.
+start lint-lockscreen python3 -I "$here/lint.py" "$build/io.github.tahmidul612.thyme.lock/contents/ui"
+start lint-plasmoid python3 -I "$here/lint.py" "$build/io.github.tahmidul612.thyme.clock/contents/ui"
+# A private session bus that can't activate services, so no daemon ever answers.
+for suite in lockscreen plasmoid; do
+    start "suite-$suite" dbus-run-session --config-file="$root/scripts/test-bus.conf" -- \
+        "$qt/qmltestrunner" -input "$here/$suite"
 done
+
+status=0
+for i in "${!pids[@]}"; do
+    if wait "${pids[$i]}"; then result=ok; else result=FAILED status=1; fi
+    echo "== ${names[$i]}: $result"
+    cat "$logs/${names[$i]}"
+done
+exit "$status"

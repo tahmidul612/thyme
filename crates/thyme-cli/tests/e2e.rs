@@ -49,7 +49,13 @@ fn demo_daemon_serves_the_done_criteria_commands() {
     };
     let home = tempfile::tempdir().unwrap();
     let mut bus = Command::new("dbus-daemon")
-        .args(["--session", "--nofork", "--print-address=1"])
+        // No service activation: an installed thymed must never answer a test.
+        .arg(concat!(
+            "--config-file=",
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scripts/test-bus.conf"
+        ))
+        .args(["--nofork", "--print-address=1"])
         .stdout(Stdio::piped())
         .spawn()
         .expect("dbus-daemon");
