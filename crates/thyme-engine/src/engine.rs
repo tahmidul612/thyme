@@ -1595,7 +1595,9 @@ impl Engine {
         if let Err(e) = conn.provider.act(&action, &ctx.tz).await {
             tracing::warn!(task = task_id, error = %e, "action failed");
             if !e.is_refusal() {
-                // It may have worked: find out before anything else is sent.
+                // It may have worked. The sync before the next action tells;
+                // sending the same command id again would not: if the user
+                // has undone it since, Todoist answers "ok" and does nothing.
                 conn.synced = None;
                 self.refresh.notify_one();
             }
@@ -1656,7 +1658,6 @@ impl Engine {
             }
             let close = Action::Close {
                 native_id: task.native_id.clone(),
-                occurrence: task.due.clone(),
             };
             Some((close, self.lesson(task, thyme_rank::Action::Completed)))
         };
@@ -1755,7 +1756,6 @@ impl Engine {
                 (task.recurring && missed().contains(&task.id)).then(|| {
                     let close = Action::Close {
                         native_id: task.native_id.clone(),
-                        occurrence: task.due.clone(),
                     };
                     (close, ())
                 })

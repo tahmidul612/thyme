@@ -188,7 +188,7 @@ impl DemoProvider {
     /// [`ProviderError::Rejected`] for an unknown task.
     pub fn act(&mut self, action: &Action) -> Result<(), ProviderError> {
         match action {
-            Action::Close { native_id, .. } => {
+            Action::Close { native_id } => {
                 let idx = self
                     .tasks
                     .iter()
@@ -276,7 +276,6 @@ mod tests {
             .clone();
         p.act(&Action::Close {
             native_id: "r-read".into(),
-            occurrence: None,
         })
         .unwrap();
         let after = p

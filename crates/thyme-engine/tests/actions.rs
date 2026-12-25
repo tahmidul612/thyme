@@ -30,8 +30,6 @@ struct Todoist {
     items: BTreeMap<String, Value>,
     /// Commands that ran.
     ran: Vec<Value>,
-    /// Command requests received, as uuids.
-    asked: Vec<String>,
     seen: HashSet<String>,
     syncs: usize,
     sync_delay: u64,
@@ -93,7 +91,6 @@ impl Todoist {
         let mut status = serde_json::Map::new();
         for c in &commands {
             let uuid = c["uuid"].as_str().unwrap().to_owned();
-            self.asked.push(uuid.clone());
             if self.refuse {
                 return ResponseTemplate::new(502);
             }
@@ -324,7 +321,7 @@ async fn a_lost_answer_never_leads_to_a_second_close() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_retry_reuses_the_command_id_and_a_new_action_does_not() {
+async fn a_failed_command_can_be_tried_again() {
     let s = Setup::new(&[item("bins", "2026-11-27", true)]).await;
     let id = s.shown("bins");
     s.todoist().refuse = true;
@@ -332,14 +329,47 @@ async fn a_retry_reuses_the_command_id_and_a_new_action_does_not() {
     assert!(!s.engine.complete(&id).await);
     s.todoist().refuse = false;
     assert!(s.engine.complete(&id).await);
-    s.later(24 * 60);
-    s.engine.sync_now().await;
-    assert!(s.engine.complete(&s.shown("bins")).await);
-    let asked = s.todoist().asked.clone();
-    assert_eq!(asked.len(), 4);
-    assert!(asked[0] == asked[1] && asked[1] == asked[2], "{asked:?}");
-    assert_ne!(asked[2], asked[3]);
-    assert_eq!(s.ran(), 2);
+    assert_eq!(s.ran(), 1);
+}
+
+/// The answer is lost, and the change is undone on the phone. Doing it again
+/// is a new action, which Todoist must not take for the old one.
+#[tokio::test(flavor = "current_thread")]
+async fn an_action_repeated_after_an_undo_is_carried_out() {
+    for synced_between in [true, false] {
+        let s = Setup::new(&[
+            item("bins", "2026-11-27", true),
+            item("call", "2026-11-27", false),
+            item("old", "2026-11-24", false),
+        ])
+        .await;
+        let e = &s.engine;
+        let undo = async |id: &str, was: Value| {
+            if synced_between {
+                e.sync_now().await;
+            }
+            s.todoist().items.insert(id.to_owned(), was);
+            s.later(60);
+            e.sync_now().await;
+        };
+        s.todoist().lose_answer = true;
+        assert!(!e.complete(&s.shown("bins")).await);
+        undo("bins", item("bins", "2026-11-27", true)).await;
+        assert!(e.complete(&s.shown("bins")).await);
+        assert_eq!(s.todoist().due("bins"), "2026-11-28");
+
+        s.todoist().lose_answer = true;
+        assert!(!e.snooze(&s.shown("call"), SnoozePreset::Tomorrow).await);
+        undo("call", item("call", "2026-11-27", false)).await;
+        assert!(e.snooze(&s.shown("call"), SnoozePreset::Tomorrow).await);
+        assert_eq!(s.todoist().due("call"), "2026-11-28");
+
+        s.todoist().lose_answer = true;
+        assert_eq!(e.move_overdue().await, 0);
+        undo("old", item("old", "2026-11-24", false)).await;
+        assert_eq!(e.move_overdue().await, 1);
+        assert_eq!(s.todoist().due("old"), "2026-11-27");
+    }
 }
 
 #[tokio::test(flavor = "current_thread")]
