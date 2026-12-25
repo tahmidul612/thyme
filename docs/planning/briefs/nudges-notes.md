@@ -43,8 +43,7 @@ Our tests cover our side on a private bus, including the bus reporting a killed 
 - A heads-up during a Do Not Disturb meeting only reaches the history.
 - "Meeting" means an event with a known meeting link: the feed's free/busy flag (`TRANSP`) isn't read.
 - The summary counts routine items only as done; completed one-off tasks aren't logged.
-- No `.desktop` file is installed, so Plasma has no per-application settings for Thyme.
-- The symbolic icon (`docs/design/brand/icons/plasma/`) isn't installed by any script yet. Until it is in a `hicolor` folder, `x-office-calendar` is used. The daemon looks once, at start.
+- `scripts/install-plasma-dev.sh` installs the symbolic icon and the two files that list Thyme in Plasma's notification settings (`plasma/desktop/`). An install from the release zips has neither yet: it uses `x-office-calendar` and gets no settings entry. The daemon looks for the icon once, at start.
 - Text is English only, like the engine's other strings.
 
 ## Also fixed

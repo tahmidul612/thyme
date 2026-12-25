@@ -118,6 +118,13 @@ impl Fake {
     ) -> u32 {
         assert_eq!((app_name.as_str(), expire_timeout), ("Thyme", -1));
         assert!(hints.contains_key("urgency"));
+        // Plasma finds the application's settings by this name.
+        assert_eq!(
+            hints
+                .get("desktop-entry")
+                .and_then(|v| v.downcast_ref::<&str>().ok()),
+            Some("io.github.tahmidul612.thyme")
+        );
         let mut s = self.shared.lock().unwrap();
         let id = if replaces_id == 0 {
             s.next += 1;

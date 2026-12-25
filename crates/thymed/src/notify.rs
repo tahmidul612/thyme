@@ -285,6 +285,7 @@ impl Server {
         };
         let hints = HashMap::from([
             ("urgency", Variant::from(1u8)),
+            ("desktop-entry", Variant::from(APP_ID)),
             ("suppress-sound", Variant::from(true)),
         ]);
         let body = body(n, self.caps.markup);
