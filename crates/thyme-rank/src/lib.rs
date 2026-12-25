@@ -393,7 +393,7 @@ impl Ranker for RuleRanker {
                     .filter(|s| gap_end.is_some_and(|g| s.end <= g));
                 let reason = terms
                     .iter()
-                    .filter(|x| x.reason.is_some() && (!x.gap || slot.is_some()))
+                    .filter(|x| x.reason.is_some() && x.score > 0.0 && (!x.gap || slot.is_some()))
                     .max_by(|a, b| a.score.total_cmp(&b.score))
                     .and_then(|x| {
                         if x.gap {
@@ -407,7 +407,13 @@ impl Ranker for RuleRanker {
                             x.reason.clone()
                         }
                     })
-                    .unwrap_or_else(|| "No date, pick it up when free".to_owned());
+                    .unwrap_or_else(|| {
+                        if t.due.is_some() {
+                            capitalise(&meta(t, now, tz))
+                        } else {
+                            "No date, pick it up when free".to_owned()
+                        }
+                    });
                 Ranked {
                     task_id: t.id.clone(),
                     score,
@@ -671,6 +677,39 @@ mod tests {
         let r = rank(&[home, w], &[], &cfg);
         assert_eq!(r.ranked[0].task_id, "work");
         assert_eq!(r.ranked[0].reason, "Good fit for work hours");
+    }
+
+    #[test]
+    fn a_dated_task_never_says_it_has_no_date() {
+        // Busy now, so there is no gap reason to fall back on.
+        let t = task("t", Some(Due::Date(date(2026, 11, 29))));
+        let r = rank(&[t], &[(at(9, 0), at(11, 0))], &RankingConfig::default());
+        assert_eq!(r.ranked[0].reason, "Due Sun");
+    }
+
+    #[test]
+    fn a_context_that_lowers_a_task_is_not_its_reason() {
+        let cfg = RankingConfig {
+            contexts: vec![ContextConfig {
+                name: "work hours".into(),
+                days: vec![],
+                start: "09:00".parse().unwrap(),
+                end: "17:00".parse().unwrap(),
+                projects: vec!["Garden".into()],
+                labels: vec![],
+                boost: -3.0,
+            }],
+            ..RankingConfig::default()
+        };
+        let mut t = task("t", None);
+        t.priority = 3;
+        t.project = Some("Garden".into());
+        let r = rank(&[t.clone()], &[], &cfg);
+        assert_eq!(r.ranked[0].reason, "Fits your free slot 10:15–10:45");
+        t.priority = 4;
+        t.due = Some(Due::Date(date(2026, 11, 29)));
+        let r = rank(&[t], &[(at(9, 0), at(11, 0))], &cfg);
+        assert_eq!(r.ranked[0].reason, "Due Sun");
     }
 
     #[test]
