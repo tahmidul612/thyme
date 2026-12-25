@@ -163,7 +163,7 @@ thyme account list | remove <id>
   - The week strip's done/missed counts come only from the local log, starting at install.
 - **ICS:** `FREQ=MINUTELY` and `SECONDLY`, `RSCALE`, `HOURLY` on an all-day event and more than 48 times a day (or an hour, for `HOURLY`) fall back to one occurrence. The log warns with a count per feed when that count changes. `EXRULE`, `RANGE=THISANDFUTURE`, the length of an `RDATE` period, and custom `VTIMEZONE` rules are ignored.
 - **Month dots:** they cover the sync window (today − 7 to today + 9 days), not the whole month.
-- **Not built (later milestones):** `Settings1` (KCM), nudges, notifications, DND, the Unix-socket API and the 72 h soak.
+- **Not built (later milestones):** `Settings1` (KCM), the Unix-socket API and the 72 h soak. Nudges, notifications and DND are in `nudges-notes.md`.
 - **Identifiers:** every name comes from `thyme_model::ids`, except the zbus `#[interface(name = …)]` and `#[proxy]` literals, which the macros require. A contract test checks the served names against `ids`. A rename also touches `packaging/dbus/io.github.tahmidul612.Thyme.service.in`.
 
 ## Budget

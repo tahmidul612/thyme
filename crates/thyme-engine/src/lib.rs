@@ -10,6 +10,7 @@ mod engine;
 pub mod join;
 mod learning;
 pub mod lockctl;
+pub mod nudges;
 pub mod paths;
 mod review;
 pub mod sanitize;

@@ -201,7 +201,7 @@ fn task_date(t: &Task, tz: &TimeZone) -> Option<Date> {
     }
 }
 
-fn is_bin(title: &str) -> bool {
+pub(crate) fn is_bin(title: &str) -> bool {
     let t = title.to_lowercase();
     [
         "bin",

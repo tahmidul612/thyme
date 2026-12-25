@@ -1,0 +1,38 @@
+# Configuration
+
+Settings live in `$XDG_CONFIG_HOME/thyme/config.toml` (normally `~/.config/thyme/config.toml`). Every key is optional. A change applies at the next `Refresh` or daemon restart. A file with a mistake is ignored as a whole, and `thyme status` says which line is wrong.
+
+This page covers `[nudges]`. The other sections are documented in `crates/thyme-model/src/config.rs`.
+
+## `[nudges]`: notifications
+
+Everything here is **off** until you turn it on.
+
+```toml
+[nudges]
+briefing = true
+drift = true
+heads_up = true
+summary = true
+dnd = true
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `briefing` | `false` | Your day in one notification, on the first unlock of the day: first event, next routine item, bin day, anything already late, and the top 3 tasks |
+| `briefing_from` | `"05:00"` | An unlock before this belongs to the night before |
+| `briefing_until` | `"12:00"` | No briefing from this time on |
+| `drift` | `false` | An alert when a routine item, or a P1 task with a time, is still unchecked `routine.grace_min` minutes (15) after its time. Items that are late together share one alert |
+| `heads_up` | `false` | A notification before each event, with **Join** if it has a meeting link. Events from `routine.calendars` get none |
+| `heads_up_min` | `10` | How many minutes before the start (1 to 120) |
+| `summary` | `false` | An end-of-day summary: routine done and missed, tasks still open, and tomorrow's first event |
+| `summary_at` | `"21:00"` | When to send it. Up to 2 hours late if the screen was locked |
+| `dnd` | `false` | Plasma's Do Not Disturb while an event with a meeting link is running. Events longer than 4 hours don't count. If you turn it off during a meeting, it stays off for that meeting |
+
+**When it stays quiet:**
+
+- while the screen is locked, during `lock.night_start` to `lock.night_end`, and with the lock view off (`thyme lockscreen off`). Set `summary_at` before your night hours, or the summary never comes;
+- with `dnd` on, the briefing, drift alerts and summary wait for the end of the meeting. A heads-up is still sent, but Do Not Disturb keeps it from popping up;
+- a heads-up missed until the event started is dropped, and so is a drift alert more than an hour late.
+
+**Privacy:** `lock_hidden` (of an account or a calendar), `lock.hidden_projects` and `lock.titles` apply to notifications whenever one could show on a lock screen. When the screen locks, a notification that names something you hide there is closed. If Thyme can't tell whether the screen is locked (no logind), it treats every notification that way from the start, and there is no briefing.

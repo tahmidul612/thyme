@@ -31,6 +31,8 @@ Thyme needs KDE Plasma 6 and a Secret Service provider (KWallet or GNOME Keyring
 
 Then add accounts with `thyme account add todoist`, `thyme account add ics "<name>"` or `thyme account add caldav "<name>" --url … --username …` (read-only, not yet tested against real servers) and check `thyme today`.
 
+Notifications (briefing, drift alerts, heads-ups, summary, Do Not Disturb) are off until you turn them on: see [Configuration](docs/configuration.md).
+
 ### Uninstall
 
 First pick another wallpaper type under System Settings → Screen Locking → Appearance, if the lock screen uses Thyme, and remove the widget from your panel or desktop.

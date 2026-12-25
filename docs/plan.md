@@ -262,4 +262,4 @@ Each milestone is done only when its proof passes.
 4. **Phone companion sync** for engine-only state (routine history, learned weights): which user-owned storage (a file in their cloud, Todoist comments, CalDAV)?
 5. **Haiku pricing and models** for M3: verify on Anthropic's pricing page when M3 starts.
 6. **Ship Bricolage Grotesque (OFL) in the package,** or depend on a system font package?
-7. **DND integration:** Plasma's notification inhibition API from a user daemon (`org.freedesktop.Notifications` `Inhibit`): verify the M2 approach.
+7. ~~**DND integration**~~ Resolved 2026-12-25: Plasma's `Inhibit` works from a user daemon and ends with its bus connection. Evidence: `docs/planning/briefs/nudges-notes.md`.

@@ -1,6 +1,7 @@
 //! `thymed`: the Thyme daemon.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -8,6 +9,7 @@ use thyme_auth::{AnyStore, KeyringStore};
 use thyme_engine::{Engine, EngineOptions, SecretConnector, paths};
 use thyme_model::config::Config;
 use thyme_model::ids::BUS_NAME;
+use thymed::notify;
 use tokio::sync::watch;
 
 /// Thyme daemon: syncs tasks and calendars and serves them on the session bus.
@@ -109,6 +111,15 @@ async fn main() -> Result<()> {
     }
     tokio::spawn(thymed::dbus::forward_changes(conn.clone(), engine.clone()));
 
+    let (told, feedback) = tokio::sync::mpsc::unbounded_channel();
+    let sender = tokio::spawn(notify::run(
+        conn.clone(),
+        notify::icon(&notify::data_dirs()),
+        engine.connect_nudges(),
+        told,
+    ));
+    tokio::spawn(notify::answer(engine.clone(), feedback));
+
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {
         () = engine.clone().run(lock_rx) => {}
@@ -118,5 +129,9 @@ async fn main() -> Result<()> {
         // own daemon; staying would only keep syncing in the background.
         () = conn.closed() => tracing::info!("the session bus is gone"),
     }
+    // Take down our notifications: their buttons would do nothing now. If this
+    // hangs, leaving the bus still ends Do Not Disturb.
+    engine.disconnect_nudges();
+    let _ = tokio::time::timeout(Duration::from_secs(2), sender).await;
     Ok(())
 }
