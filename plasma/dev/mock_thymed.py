@@ -48,8 +48,8 @@ WRONG_TYPES = {
     "v": 1, "generation": "x", "now": 5, "now_epoch": "soon", "utc_offset_min": [], "date": "2026-11-27",
     "state": "day", "titles": True, "sync": "ok", "all_day": {"title": 1}, "next": [], "free_until": {}, "timeline": [None, 3, {"start": 9}, {"id": "ok", "kind": "event", "title": "Survivor", "start": "15:00", "end": None, "color": "javascript:1"}],
     "routine": {"done": "3", "total": None, "missed": -2, "items": [None, "x", {"title": None, "time": 8}]},
-    "ranked": [None, "x", {"title": "No id"}, {"task_id": "t1", "title": 42, "overdue": "yes"}],
-    "folded": "many", "drift_alerts": 7, "drift_alert": {}, "month": {"busy": "all"}, "days": [None, {"items": "none", "load_pct": "x"}], "week": "x", "someday_pick": "x",
+    "ranked": [None, "x", {"title": "No id"}, {"task_id": "t1", "title": 42, "overdue": "yes", "recurring": "no"}],
+    "folded": "many", "overdue": "lots", "drift_alerts": 7, "drift_alert": {}, "month": {"busy": "all"}, "days": [None, {"items": "none", "load_pct": "x"}], "week": "x", "someday_pick": "x",
     "ahead": {"days": [None, 4, {"items": [None, {"title": None}]}]}, "night": 3, "morning": {"lines": "x", "top3": [None, 1]}, "layout": {"drift_every_s": "x"},
 }
 
@@ -70,6 +70,10 @@ class Mock(dbus.service.Object):
         self.generation = 42
         self.today = load("today.json")
         self.ahead = load("ahead.json")
+        if args.old_daemon:
+            del self.today["overdue"]
+            for t in self.today["ranked"]:
+                del t["recurring"]
         self.lock_state = args.lock_state
         self.lock_on = True
         self.calls = {}
@@ -88,6 +92,7 @@ class Mock(dbus.service.Object):
         if args.empty:
             self.today["timeline"] = []
             self.today["ranked"] = []
+            self.today["overdue"] = 0
             self.today["next"] = None
             self.today["drift_alerts"] = []
 
@@ -149,6 +154,9 @@ class Mock(dbus.service.Object):
 
     def _drop(self, task_id):
         before = len(self.today["ranked"])
+        gone = [t for t in self.today["ranked"] if t["task_id"] == task_id]
+        if "overdue" in self.today:
+            self.today["overdue"] -= sum(1 for t in gone if t["overdue"])
         self.today["ranked"] = [t for t in self.today["ranked"] if t["task_id"] != task_id]
         for i, t in enumerate(self.today["ranked"]):
             t["rank"] = i + 1
@@ -169,6 +177,9 @@ class Mock(dbus.service.Object):
         self.count("Snooze")
         if str(preset) not in ("later_today", "tomorrow", "next_week"):
             err(dbus.exceptions.DBusException("bad preset", name=f"{SERVICE}.Error.InvalidArgs"))
+            return
+        if any(t["task_id"] == str(task_id) and t.get("recurring") for t in self.today["ranked"]):
+            ok(False)  # like the daemon: repeating tasks keep their dates
             return
         self.act(lambda: self._drop_and_tell(task_id), False, ok, err)
 
@@ -299,6 +310,7 @@ def main():
     p.add_argument("--no-titles", action="store_true")
     p.add_argument("--sync", choices=["ok", "stale", "offline", "secrets_locked", "needs_signin"], default="ok")
     p.add_argument("--empty", action="store_true", help="an empty day")
+    p.add_argument("--old-daemon", action="store_true", help="leave out the fields added in v0.2")
     p.add_argument("--drift", type=int, default=0, help="override layout.drift_every_s")
     p.add_argument("--swap", type=int, default=0, help="override layout.swap_every_s")
     p.add_argument("--fade", action="store_true", help="layout.move_style = fade")

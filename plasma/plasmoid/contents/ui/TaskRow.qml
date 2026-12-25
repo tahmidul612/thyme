@@ -15,6 +15,9 @@ Item {
     property bool snoozing: false
     // Set by the list: checked and on its way out. Clearing it brings the row back.
     property bool done: false
+    // The daemon refuses to snooze repeating tasks. One before v0.2 doesn't say
+    // which they are, so the button stays and a refusal is explained.
+    readonly property bool canSnooze: task.recurring !== true
     readonly property bool holdsFocus: check.activeFocus || snoozeButton.activeFocus || chips.holdsFocus
 
     signal completeRequested()
@@ -81,7 +84,7 @@ Item {
             }
 
             Column {
-                width: parent.width - check.width - snoozeButton.width - 20
+                width: parent.width - check.width - 10 - (row.canSnooze ? snoozeButton.width + 10 : 0)
                 spacing: 1
 
                 PText {
@@ -120,6 +123,7 @@ Item {
             HButton {
                 id: snoozeButton
                 objectName: "snooze"
+                visible: row.canSnooze
                 tokens: row.tokens
                 kind: "ghost"
                 iconPath: Glyphs.snooze
@@ -139,7 +143,7 @@ Item {
                         return true
                 return false
             }
-            visible: row.snoozing && !row.done
+            visible: row.snoozing && row.canSnooze && !row.done
             x: check.width + 10
             width: parent.width - x
             spacing: 6
