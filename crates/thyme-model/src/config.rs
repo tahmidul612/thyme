@@ -22,6 +22,8 @@ pub struct Config {
     pub ranking: RankingConfig,
     /// Routine detection.
     pub routine: RoutineConfig,
+    /// Notifications.
+    pub nudges: NudgesConfig,
     /// Accounts.
     pub accounts: Vec<AccountConfig>,
 }
@@ -211,6 +213,59 @@ impl Default for RoutineConfig {
     }
 }
 
+/// Desktop notifications. Each kind is off until the user turns it on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one independent switch per kind of nudge"
+)]
+pub struct NudgesConfig {
+    /// A briefing on the first unlock of the day.
+    pub briefing: bool,
+    /// Earliest briefing; an unlock before it belongs to the night before.
+    pub briefing_from: ClockTime,
+    /// Latest briefing.
+    pub briefing_until: ClockTime,
+    /// An alert when a routine or P1 item with a time is left unchecked for
+    /// `routine.grace_min` minutes.
+    pub drift: bool,
+    /// A heads-up before an event.
+    pub heads_up: bool,
+    /// Minutes before the start, 1–120.
+    pub heads_up_min: u32,
+    /// An end-of-day summary.
+    pub summary: bool,
+    /// When the summary is sent.
+    pub summary_at: ClockTime,
+    /// Do Not Disturb while an event with a meeting link is running.
+    pub dnd: bool,
+}
+
+impl Default for NudgesConfig {
+    fn default() -> Self {
+        let at = |h| ClockTime(jiff::civil::time(h, 0, 0, 0));
+        Self {
+            briefing: false,
+            briefing_from: at(5),
+            briefing_until: at(12),
+            drift: false,
+            heads_up: false,
+            heads_up_min: 10,
+            summary: false,
+            summary_at: at(21),
+            dnd: false,
+        }
+    }
+}
+
+impl NudgesConfig {
+    /// Whether anything is turned on.
+    pub fn any(&self) -> bool {
+        self.briefing || self.drift || self.heads_up || self.summary || self.dnd
+    }
+}
+
 /// Provider kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -345,6 +400,18 @@ email = "someone@example.com"
         assert_eq!(c.accounts.len(), 2);
         assert_eq!(c.ranking.contexts[0].days.len(), 2);
         assert!(c.account("ics-family").unwrap().lock_hidden);
+    }
+
+    #[test]
+    fn nudges_are_opt_in() {
+        assert!(!Config::from_toml("").unwrap().nudges.any());
+        // Setting a time does not turn anything on.
+        let c = Config::from_toml("[nudges]\nsummary_at = \"20:30\"\nheads_up_min = 5\n").unwrap();
+        assert!(!c.nudges.any());
+        assert_eq!(c.nudges.summary_at.to_string(), "20:30");
+        assert_eq!(c.nudges.briefing_from.to_string(), "05:00");
+        let c = Config::from_toml("[nudges]\ndrift = true\n").unwrap();
+        assert!(c.nudges.any() && c.nudges.drift && !c.nudges.heads_up);
     }
 
     #[test]
