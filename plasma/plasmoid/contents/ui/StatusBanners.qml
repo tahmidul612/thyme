@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
+import "Glyphs.js" as Glyphs
 import "Icons.js" as Icons
 
 // Inline notices above the day: sign-in or keyring problems, a pile-up of
@@ -26,7 +27,7 @@ Column {
         objectName: "attentionBanner"
         visible: banners.needsAttention
         tone: "chip"
-        iconPath: Icons.lock
+        iconPath: Glyphs.secretsLocked
         text: banners.sync && banners.sync.message
               ? banners.sync.message
               : (banners.sync && banners.sync.state === "secrets_locked"
@@ -61,7 +62,7 @@ Column {
         id: banner
 
         property string tone: "chip"
-        property string iconPath
+        property var iconPath
         property string text
         property string detail
         property bool strong: false

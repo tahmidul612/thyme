@@ -181,6 +181,11 @@ Column {
         topPadding: 14
         spacing: 4
 
+        Illustration {
+            objectName: "illustration"
+            tokens: list.tokens
+            name: list.ranked.length === 0 ? "nothing-left" : ""
+        }
         PText {
             tokens: list.tokens
             text: i18n("Nothing left today")
