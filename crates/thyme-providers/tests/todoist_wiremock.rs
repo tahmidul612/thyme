@@ -346,3 +346,57 @@ async fn a_deleted_item_is_removed_even_when_the_rest_is_unreadable() {
     assert_eq!(remove, ["todoist:1", "todoist:2"]);
     assert_eq!(d.skipped, ["todoist:3"]);
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn odd_values_in_fields_we_can_do_without_keep_the_task() {
+    let server = MockServer::start().await;
+    let due = |date: &str, timezone: serde_json::Value| serde_json::json!({"date": date, "timezone": timezone, "string": 5});
+    let body = |user: serde_json::Value| {
+        serde_json::json!({
+            "sync_token": "t", "full_sync": true, "user": user,
+            "items": [
+                {"id": "nobody", "content": "x", "responsible_uid": null},
+                {"id": "unset", "content": "x", "responsible_uid": ""},
+                {"id": "me", "content": "x", "responsible_uid": "1"},
+                {"id": "other", "content": "x", "responsible_uid": "2"},
+                {"id": "number", "content": "x", "responsible_uid": 1},
+                {"id": "object", "content": "x", "responsible_uid": {"id": "1"}},
+                {"id": "fixed", "content": "x", "due": due("2026-11-27T13:00:00Z", 7.into())},
+                {"id": "floating", "content": "x", "due": due("2026-11-27T13:00:00", 7.into())},
+            ]
+        })
+        .to_string()
+    };
+    // Unless we know who we are, any assignee may be someone else.
+    for (user, theirs) in [
+        (
+            serde_json::json!({"id": "1"}),
+            vec!["number", "object", "other"],
+        ),
+        (
+            serde_json::json!(["odd"]),
+            vec!["me", "number", "object", "other"],
+        ),
+    ] {
+        server.reset().await;
+        on_token(&server, "*", 200, &body(user), 1).await;
+        let d = provider(&server).sync(&ctx()).await.unwrap();
+        assert_eq!(d.skipped, Vec::<String>::new());
+        let Some(TaskDelta::Full(tasks)) = d.tasks else {
+            panic!("expected full")
+        };
+        assert_eq!(tasks.len(), 8);
+        let mut assigned: Vec<&str> = tasks
+            .iter()
+            .filter(|t| t.assigned_to_other)
+            .map(|t| t.native_id.as_str())
+            .collect();
+        assigned.sort_unstable();
+        assert_eq!(assigned, theirs);
+        let find = |id: &str| tasks.iter().find(|t| t.native_id == id).unwrap();
+        let at = Some(Due::At("2026-11-27T13:00:00Z".parse().unwrap()));
+        assert_eq!(find("fixed").due, at);
+        assert!(find("fixed").due_zone.is_some());
+        assert_eq!(find("floating").due_zone, None);
+    }
+}

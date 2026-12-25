@@ -76,9 +76,9 @@ struct RawUser {
 #[derive(Debug, Deserialize)]
 struct RawDue {
     date: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_none")]
     timezone: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_none")]
     string: Option<String>,
     #[serde(default)]
     is_recurring: bool,
@@ -96,8 +96,9 @@ struct RawDeadline {
 }
 
 /// An active item. A missing or null field has its default. An odd
-/// priority, duration or deadline is dropped, because the task is still right
-/// without it. Anything else odd refuses the item: a wrong due date misleads,
+/// priority, duration, deadline, zone or due text is dropped, because the task
+/// is still right without it, and an odd assignee is someone else. Anything
+/// else odd refuses the item: a wrong due date misleads,
 /// and labels and projects decide what the lock screen hides.
 #[derive(Debug, Deserialize)]
 struct RawItem {
@@ -109,7 +110,7 @@ struct RawItem {
     labels: Option<Vec<String>>,
     /// Who does it, in a shared project; null or empty for nobody.
     #[serde(default)]
-    responsible_uid: Option<String>,
+    responsible_uid: serde_json::Value,
     #[serde(default, deserialize_with = "or_none")]
     priority: Option<i64>,
     #[serde(default)]
@@ -209,10 +210,12 @@ impl RawItem {
                 .as_ref()
                 .and_then(|p| projects.get(p).cloned()),
             project_id: self.project_id,
-            // While our own id is unknown, any assignee counts as another.
-            assigned_to_other: self
-                .responsible_uid
-                .is_some_and(|r| !r.is_empty() && user != Some(r.as_str())),
+            // Unless it is clearly us, any assignee counts as another.
+            assigned_to_other: match &self.responsible_uid {
+                serde_json::Value::Null => false,
+                serde_json::Value::String(id) => !id.is_empty() && user != Some(id),
+                _ => true,
+            },
             labels: self.labels.unwrap_or_default(),
             // API priority 4 is the most urgent (p1 in the apps).
             priority: match self.priority {
