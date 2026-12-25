@@ -1,0 +1,4 @@
+# Spelling exceptions for the `typos` hook.
+[default.extend-words]
+# OpenType width axis tag ("wdth"), not a misspelling of "width".
+wdth = "wdth"
