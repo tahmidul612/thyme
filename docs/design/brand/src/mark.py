@@ -44,13 +44,13 @@ def parts(small=False):
     return {"day": day, "leaf": leaf}
 
 
-def bbox_points(small=False):
-    """Sample both outlines to get a tight bounding box (for centring)."""
+def outline_points(small=False):
+    """Both outlines as sampled points, for the bounding box and the enclosing circle."""
     p = params(small)
     c, r, d, g = p["c"], p["r"], p["d"], p["gap"]
     pts = []
     h = math.sqrt(r * r - d * d)
-    a0 = math.atan2(-d, -h)  # rough: sample the full circle, keep the day side
+    # Sample the full circle and keep the day side of the gap.
     for i in range(720):
         a = 2 * math.pi * i / 720
         q = (c[0] + r * math.cos(a), c[1] + r * math.sin(a))
@@ -66,7 +66,12 @@ def bbox_points(small=False):
         t = i / 100
         q = tuple((1 - t) ** 3 * base[k] + 3 * (1 - t) ** 2 * t * c1[k] + 3 * (1 - t) * t * t * c2[k] + t ** 3 * tip[k] for k in (0, 1))
         pts.append(q)
-    pts += [base, tip]
+    return pts + [base, tip]
+
+
+def bbox_points(small=False):
+    """Tight bounding box of the mark (for centring)."""
+    pts = outline_points(small)
     xs, ys = [q[0] for q in pts], [q[1] for q in pts]
     return min(xs), min(ys), max(xs), max(ys)
 

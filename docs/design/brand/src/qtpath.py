@@ -3,13 +3,14 @@
 Qt is used because Plasma renders our SVGs with QtSvg, and because QPainterPathStroker
 gives exact stroke-to-fill outlines without Inkscape.
 """
+import functools
+import io
 import os
-import tempfile
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QPointF, QRectF, Qt  # noqa: E402
 from PyQt6.QtGui import (QColor, QFont, QFontDatabase, QGuiApplication, QImage,  # noqa: E402
-                         QPainter, QPainterPath, QPainterPathStroker, QPen, QTransform)
+                         QPainter, QPainterPath, QPainterPathStroker, QPen, QRawFont, QTransform)
 from PyQt6.QtSvg import QSvgRenderer  # noqa: E402
 
 from geo import f  # noqa: E402
@@ -43,14 +44,30 @@ def path_to_d(path):
     return "".join(out)
 
 
-def instance_font(var_ttf, wght=500, opsz=96):
-    """Instantiate a static TTF (the `wdth` axis stays at its default, 100) and register it with Qt."""
+@functools.lru_cache(maxsize=None)
+def instance_font(var_ttf, wght=500, opsz=96, alias=None):
+    """Instantiate a static TTF (the `wdth` axis stays at its default, 100) and register it with Qt.
+
+    `alias` renames the family, so several instances can be registered side by side.
+    """
+    from fontTools import subset
     from fontTools.ttLib import TTFont
     from fontTools.varLib import instancer
-    font = instancer.instantiateVariableFont(TTFont(var_ttf), {"wght": wght, "opsz": opsz})
-    tmp = tempfile.NamedTemporaryFile(suffix=".ttf", delete=False)
-    font.save(tmp.name)
-    fid = QFontDatabase.addApplicationFont(tmp.name)
+    font = TTFont(var_ttf)
+    sub = subset.Subsetter()  # instancing the whole font takes seconds; the art only needs these
+    sub.populate(text="".join(map(chr, range(32, 127))) + "\u00d7\u00b7")
+    sub.subset(font)
+    font = instancer.instantiateVariableFont(font, {"wght": wght, "opsz": opsz})
+    if alias:
+        for rec in font["name"].names:
+            if rec.nameID in (1, 3, 4, 6, 16):
+                rec.string = alias
+    data = io.BytesIO()
+    font.save(data)
+    # From memory, not a temporary file: Qt reads the file lazily and falls back silently if it is gone.
+    fid = QFontDatabase.addApplicationFontFromData(data.getvalue())
+    if fid < 0:
+        raise RuntimeError(f"Qt rejected the font {var_ttf}")
     return QFontDatabase.applicationFontFamilies(fid)[0]
 
 
@@ -61,6 +78,8 @@ def text_path(family, text, px, tracking_pct=0.0):
     font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
     if tracking_pct:
         font.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 100 + tracking_pct)
+    if QRawFont.fromFont(font).familyName() != family:
+        raise RuntimeError(f"Qt fell back to {QRawFont.fromFont(font).familyName()!r} for {family!r}")
     p = QPainterPath()
     p.addText(QPointF(0, 0), font, text)
     return p

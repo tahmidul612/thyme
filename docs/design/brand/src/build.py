@@ -218,13 +218,17 @@ def optimise(dst):
 
 
 def build_exports():
-    for s in (16, 22, 24, 32, 48, 64, 96, 128, 256, 512, 1024):
-        src = f"icons/hicolor/{s}x{s}/apps/{APP_ID}.svg" if s <= 32 else f"icons/hicolor/scalable/apps/{APP_ID}.svg"
-        optimise(rsvg(src, f"export/icons/hicolor/{s}x{s}/apps/{APP_ID}.png", s, s))
-    for name in ("thyme-mark", "thyme-mark-reversed", "thyme-mark-mono-dark", "thyme-mark-mono-light"):
-        optimise(rsvg(f"mark/{name}.svg", f"export/mark/{name}-512.png", 512, 512))
-    for name in ("thyme-lockup-horizontal", "thyme-lockup-horizontal-reversed", "thyme-lockup-stacked", "thyme-lockup-stacked-reversed"):
-        optimise(rsvg(f"wordmark/{name}.svg", f"export/wordmark/{name}.png", 1200))
+    from concurrent.futures import ThreadPoolExecutor
+    jobs = [(f"icons/hicolor/{s}x{s}/apps/{APP_ID}.svg" if s <= 32 else f"icons/hicolor/scalable/apps/{APP_ID}.svg",
+             f"export/icons/hicolor/{s}x{s}/apps/{APP_ID}.png", s, s)
+            for s in (16, 22, 24, 32, 48, 64, 96, 128, 256, 512, 1024)]
+    jobs += [(f"mark/{n}.svg", f"export/mark/{n}-512.png", 512, 512)
+             for n in ("thyme-mark", "thyme-mark-reversed", "thyme-mark-mono-dark", "thyme-mark-mono-light")]
+    jobs += [(f"wordmark/{n}.svg", f"export/wordmark/{n}.png", 1200)
+             for n in ("thyme-lockup-horizontal", "thyme-lockup-horizontal-reversed", "thyme-lockup-stacked",
+                       "thyme-lockup-stacked-reversed")]
+    with ThreadPoolExecutor(6) as pool:
+        list(pool.map(lambda j: optimise(rsvg(*j)), jobs))
 
 
 def main():
@@ -244,7 +248,7 @@ def main():
         glyphs.build(out)
     if "art" in stages:
         import art
-        art.build(out, a.font, ROOT)
+        art.build(a.font)
     if "exports" in stages:
         build_exports()
 
