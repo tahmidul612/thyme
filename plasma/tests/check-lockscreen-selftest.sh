@@ -29,6 +29,8 @@ mutate "extra root import"     main.qml           's/^import QtQuick$/import QtQ
 mutate "dbus in root"          main.qml           's/^import QtQuick$/import QtQuick\nimport org.kde.plasma.workspace.dbus as DBus/'
 mutate "write call"            Agenda.qml         's/member: "Snapshot"/member: "Complete"/'
 mutate "other interface"       Agenda.qml         's/iface: Ids.IFACE_LOCK/iface: Ids.IFACE_CONTROL/'
+mutate "settings interface"    Agenda.qml         's/iface: Ids.IFACE_LOCK/iface: "io.github.tahmidul612.Thyme.Settings1"/'
+mutate "settings in config"    config.qml         's/^import QtQuick$/import QtQuick\n\/\/ io.github.tahmidul612.Thyme.Settings1/'
 mutate "second call"           Agenda.qml         's/^(\s*)function fetch\(\) \{/\1function poke() { DBus.SessionBus.asyncCall({}) }\n\1function fetch() {/'
 mutate "console logging"       Agenda.qml         's/^(\s*)function fetch\(\) \{/\1function fetch() { console.warn("x")/'
 mutate "Qt.quit"               Agenda.qml         's/^(\s*)function fetch\(\) \{/\1function fetch() { Qt.quit()/'
@@ -58,6 +60,17 @@ mutate "SystemBus"             Agenda.qml         's/DBus\.SessionBus\.asyncCall
 
 rm -rf "$work/pkg"; cp -r "$root/plasma/lockscreen" "$work/pkg"; : > "$work/pkg/contents/ui/libplugin.so"
 if "$check" "$work/pkg" "$ids" >/dev/null 2>&1; then echo "FAIL: compiled plugin not caught"; status=1; else echo "ok: compiled plugin"; fi
+
+# The same, hidden in the identifiers.
+for line in 'var IFACE_SETTINGS = "x"' 'IFACE_LOCK = "io.github.tahmidul612.Thyme." + "Agenda1"'; do
+    cp "$ids" "$work/Ids.js"
+    echo "$line" >>"$work/Ids.js"
+    if "$check" "$root/plasma/lockscreen" "$work/Ids.js" >/dev/null 2>&1; then
+        echo "FAIL: not caught in Ids.js: $line"; status=1
+    else
+        echo "ok: Ids.js: $line"
+    fi
+done
 
 images="$work/pkg/contents/images"
 rm -rf "$work/pkg"; cp -r "$root/plasma/lockscreen" "$work/pkg"; mkdir -p "$images"

@@ -6,6 +6,7 @@
 #   - the root main.qml imports only QtQuick and org.kde.plasma.plasmoid;
 #   - every greeter file imports only from an allowlist;
 #   - the only D-Bus call is LockView1.Snapshot, made from Agenda.qml;
+#   - nothing in the package names Settings1, the interface that writes;
 #   - no input, focus, console output, quitting, processes, file or network reads;
 #   - all text is Text.PlainText, through PlainText.qml;
 #   - no compiled plugins;
@@ -73,6 +74,13 @@ ifaces="$(grep -rhoE 'iface:[[:space:]]*[^,}]+' "$tmp" | sed -E 's/iface:[[:spac
 [[ -z "$ifaces" || "$ifaces" == 'Ids.IFACE_LOCK' ]] || err "D-Bus iface must be Ids.IFACE_LOCK, got: $(echo "$ifaces" | tr '\n' ' ')"
 grep -qE 'IFACE_LOCK = "io\.github\.[A-Za-z0-9_-]+\.Thyme\.LockView1"' "$ids" || err "$ids: IFACE_LOCK must be …Thyme.LockView1"
 if grep -qE '^[[:space:]]*import' "$ids"; then err "$ids: must import nothing"; fi
+
+# The settings interface is not even named here: not in a comment, not in
+# config.qml, and not in the identifiers the package shares with the plasmoid.
+while IFS= read -r hit; do
+    err "the lock package must not name the settings interface: ${hit#"$pkg"/}"
+done < <(grep -rniE 'settings1|iface_settings|thyme\.error' "$pkg" "$ids" --include='*.qml' --include='*.js' --include='*.json' --include='*.xml' --include=qmldir || true)
+[[ "$(grep -cE 'IFACE_LOCK' "$ids")" == 1 ]] || err "$ids: IFACE_LOCK must be set once"
 
 # 4. Banned constructs.
 banned=(
