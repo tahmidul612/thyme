@@ -46,6 +46,12 @@ mutate "dynamic Qt member"     Agenda.qml         's/^(\s*)function fetch\(\) \{
 mutate "numeric textFormat"    lock/QuietView.qml 's/^(\s*)PlainText \{/\1PlainText { textFormat: 2/'
 mutate "unpinned PlainText"    lock/PlainText.qml '/onTextFormatChanged/d'
 mutate "Popup"                 lock/LockView.qml  's/^(\s*)property real dx: 0/\1Popup { }\n\1property real dx: 0/'
+mutate "print()"               Agenda.qml         's/^(\s*)function fetch\(\) \{/\1function fetch() { print("x")/'
+mutate "aliased Qt"            Agenda.qml         's/^(\s*)function fetch\(\) \{/\1function fetch() { const q = Qt; q.beep()/'
+mutate "aliased console"       Agenda.qml         's/^(\s*)function fetch\(\) \{/\1function fetch() { const c = [console]/'
+mutate "eval"                  Agenda.qml         's/^(\s*)function fetch\(\) \{/\1function fetch() { eval("1")/'
+mutate "code after ' //'"      Agenda.qml         "s/^(\s*)function fetch\(\) \{/\1function fetch() { const s = 'a \/\/'; Qt.quit()/"
+mutate "accessible action"     lock/LockView.qml  's/^(\s*)property real dx: 0/\1Accessible.onPressAction: {}\n\1property real dx: 0/'
 mutate "SystemBus"             Agenda.qml         's/DBus\.SessionBus\.asyncCall/DBus.SystemBus.asyncCall/'
 
 rm -rf "$work/pkg"; cp -r "$root/plasma/lockscreen" "$work/pkg"; : > "$work/pkg/contents/ui/libplugin.so"
