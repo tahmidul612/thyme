@@ -121,6 +121,10 @@ thyme account list | remove <id>
     - `BYSETPOS` in a weekly rule counts from the start of the first week; `rrule` counted from DTSTART.
 - **Time zones:** a `TZID` can be an IANA name or a Windows name (CLDR's default mapping). Anything else falls back to the user's zone.
 - **Changed occurrences:** `RDATE` adds occurrences (a period gives only its start). A `RECURRENCE-ID` override also shows when it moves an occurrence into the window from outside.
+- **Bad provider data:**
+  - **ICS:** a 200 response must open with `BEGIN:VCALENDAR` and close with `END:VCALENDAR`, or the sync fails and the old events stay. A calendar without events still clears the list.
+  - **Todoist sync token:** a 400 on an incremental sync drops the token and retries once with a full sync. Todoist's docs name no error for a stale token, only 400 for a bad request. Auth, rate-limit and server errors keep the token.
+  - **Todoist items:** an odd priority, duration or deadline is dropped. Any other unreadable item is skipped and counted in a warning, with ids at debug and never the title. If a full sync has no readable item at all, it fails. The engine can't tell a skipped item from a deleted one, so after a full sync it can log a skipped routine task as done.
 - **Lock timeline:** blocks that ended over an hour ago are dropped first, then the oldest past ones, so the next 12 fit (L1).
 - **Busy blocks:** ICS events titled `Busy` (or untitled) become `busy` timeline blocks.
 - **Bin days:** a title with the word bin, bins, recycling, rubbish, trash, garbage or compost shows as `bin` in Ahead, even when it is a routine task.
