@@ -164,16 +164,20 @@ pub fn parse_due(date: &str, tz: &TimeZone) -> Option<Due> {
 
 impl RawItem {
     fn into_task(self, account: &str, projects: &HashMap<String, String>, tz: &TimeZone) -> Task {
-        let (due, recurring, recurrence) = match self.due {
+        let (due, recurring, recurrence, due_zone) = match self.due {
             Some(d) => {
+                // Only a fixed date ends in "Z"; Todoist sends its zone too.
+                let fixed = d.date.ends_with('Z') || d.timezone.is_some();
+                let due_zone =
+                    fixed.then(|| d.timezone.clone().unwrap_or_else(|| "UTC".to_owned()));
                 let tz = d
                     .timezone
                     .as_deref()
                     .and_then(|n| TimeZone::get(n).ok())
                     .unwrap_or_else(|| tz.clone());
-                (parse_due(&d.date, &tz), d.is_recurring, d.string)
+                (parse_due(&d.date, &tz), d.is_recurring, d.string, due_zone)
             }
-            None => (None, false, None),
+            None => (None, false, None, None),
         };
         let duration_min = self.duration.and_then(|d| match d.unit.as_str() {
             "minute" => Some(d.amount),
@@ -198,6 +202,7 @@ impl RawItem {
             duration_min,
             recurring,
             recurrence: if recurring { recurrence } else { None },
+            due_zone,
         }
     }
 }

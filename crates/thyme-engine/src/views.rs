@@ -1317,6 +1317,7 @@ mod tests {
             duration_min: Some(u32::MAX),
             recurring: true,
             recurrence: None,
+            due_zone: None,
         }];
         let sync = SyncInfo::default();
         let inp = ViewInput {

@@ -315,6 +315,7 @@ mod tests {
             duration_min: Some(duration_min),
             recurring: false,
             recurrence: None,
+            due_zone: None,
         }
     }
 

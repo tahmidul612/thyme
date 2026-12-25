@@ -109,6 +109,7 @@ mod tests {
             duration_min: None,
             recurring: false,
             recurrence: None,
+            due_zone: None,
         }
     }
 

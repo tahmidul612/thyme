@@ -483,11 +483,35 @@ impl State {
             .inspect_err(read)
             .unwrap_or_default();
         let ok = |a: &str| self.enabled(a) && want(a);
-        let tasks: Vec<Task> = tasks.into_iter().filter(|t| ok(&t.account)).collect();
+        let mut tasks: Vec<Task> = tasks.into_iter().filter(|t| ok(&t.account)).collect();
         let events: Vec<Event> = events.into_iter().filter(|e| ok(&e.account)).collect();
+        let accounts: HashSet<String> = tasks.iter().map(|t| t.account.clone()).collect();
+        for account in accounts {
+            // Saved before the zone changed while we were not running.
+            let saved = self.store.tasks_zone(&account).ok().flatten();
+            let Some(from) = saved.and_then(|z| TimeZone::get(&z).ok()) else {
+                continue;
+            };
+            if from != self.tz {
+                for t in tasks.iter_mut().filter(|t| t.account == account) {
+                    t.move_zone(&from, &self.tz);
+                }
+                self.unsaved_tasks.insert(account);
+            }
+        }
         self.tasks.extend(tasks);
         self.events.extend(events);
         self.find_mirrors();
+    }
+
+    /// Change the user's zone. Floating times keep their clock time, so they
+    /// don't look rescheduled when they are next read in the new zone.
+    fn set_zone(&mut self, tz: TimeZone) {
+        for t in &mut self.tasks {
+            t.move_zone(&self.tz, &tz);
+            self.unsaved_tasks.insert(t.account.clone());
+        }
+        self.tz = tz;
     }
 
     fn set_due(&mut self, task_id: &str, due: Due) {
@@ -716,7 +740,10 @@ impl State {
         if !self.unsaved_tasks.contains(account) && mine.iter().copied().eq(before.iter()) {
             return;
         }
-        match self.store.replace_tasks(account, &mine) {
+        match self
+            .store
+            .replace_tasks(account, &mine, self.tz.iana_name())
+        {
             Ok(()) => {
                 self.unsaved_tasks.remove(account);
             }
@@ -1042,10 +1069,22 @@ impl Engine {
 
     /// Sync one account and apply the result. Returns whether it worked.
     async fn sync_account(&self, account: &str, conn: &mut Connection, ctx: &SyncContext) -> bool {
-        let result = conn.provider.sync(ctx).await;
+        let mut result = conn.provider.sync(ctx).await;
         let ok = result.is_ok();
         conn.synced = ok.then_some(ctx.now);
-        self.st().apply(account, result, ctx.now);
+        let mut st = self.st();
+        // The zone changed while we were waiting for the answer.
+        if st.tz != ctx.tz
+            && let Ok(Delta {
+                tasks: Some(TaskDelta::Full(tasks) | TaskDelta::Partial { upsert: tasks, .. }),
+                ..
+            }) = &mut result
+        {
+            for t in tasks {
+                t.move_zone(&ctx.tz, &st.tz);
+            }
+        }
+        st.apply(account, result, ctx.now);
         ok
     }
 
@@ -1931,7 +1970,9 @@ impl Engine {
                 } else {
                     Rebuild::No
                 };
-                st.tz = tz;
+                if tz != st.tz {
+                    st.set_zone(tz);
+                }
                 st.cfg = cfg;
                 st.config_error = None;
                 rebuild
@@ -1953,7 +1994,7 @@ impl Engine {
             return false;
         }
         tracing::info!(zone = views::zone_name(&tz), "time zone changed");
-        st.tz = tz;
+        st.set_zone(tz);
         true
     }
 
@@ -2154,6 +2195,7 @@ mod tests {
             duration_min: None,
             recurring: false,
             recurrence: None,
+            due_zone: None,
         }
     }
 

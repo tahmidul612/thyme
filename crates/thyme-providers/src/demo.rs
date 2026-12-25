@@ -122,6 +122,7 @@ impl DemoProvider {
                     duration_min: t.duration,
                     recurring: t.recurring,
                     recurrence: t.recurrence,
+                    due_zone: None,
                 }
             })
             .collect();

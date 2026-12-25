@@ -285,6 +285,7 @@ mod tests {
             duration_min: None,
             recurring,
             recurrence: None,
+            due_zone: None,
         }
     }
 
