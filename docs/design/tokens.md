@@ -19,6 +19,7 @@ Hearth has two widget faces, walnut (dark) and paper (light), plus a lock-screen
 | `track` | `oklch(0.30 0.028 52)` | `#392a21` |
 | `chip` | `oklch(0.31 0.028 52)` | `#3c2c23` |
 | `accent` | `oklch(0.73 0.13 45)` | `#ea8b60` |
+| `accent-text` (accent as text) | `oklch(0.76 0.116 44)` | `#f09a74` |
 | `accent-ink` | `oklch(0.20 0.03 45)` | `#21110a` |
 | `warn` (overdue, missed) | `oklch(0.76 0.12 18)` | `#f49194` |
 | `ok` (done) | `oklch(0.72 0.075 145)` | `#87b188` |
@@ -39,6 +40,7 @@ Hearth has two widget faces, walnut (dark) and paper (light), plus a lock-screen
 | `line` | `oklch(0.86 0.03 75)` | `#ddcfbc` |
 | `track` / `chip` | `oklch(0.90 0.03 80)` | `#e9dcc8` |
 | `accent` | `oklch(0.55 0.14 42)` | `#b35025` |
+| `accent-text` | `oklch(0.46 0.121 42)` | `#8f3d18` |
 | `accent-ink` | `oklch(0.97 0.015 85)` | `#faf5ea` |
 | `warn` | `oklch(0.50 0.16 22)` | `#ac3037` |
 | `ok` | `oklch(0.52 0.08 145)` | `#4a754c` |
@@ -60,12 +62,19 @@ Text never goes above L 0.88, to limit burn-in.
 | `accent` | `oklch(0.74 0.13 50)` | `#ec915c` |
 | `warn` | `oklch(0.74 0.12 20)` | `#ed8b8b` |
 | `ok` | `oklch(0.72 0.075 145)` | `#87b188` |
-| `night-clock` (70–80 % opacity) | `oklch(0.56 0.12 38)` | `#af583d` |
+| `night-clock` (70–80 % opacity) † | `oklch(0.63 0.128 38)` | `#c96a4c` |
+| `night-dim` ("Next:", the time) † | `oklch(0.63 0.111 40)` | `#c06f52` |
+| `night-hi` (the next step) † | `oklch(0.70 0.102 41)` | `#d68a6e` |
+| `aside-opacity` (Ahead beside the morning briefing, no glow behind it) † | 85 % | |
 | `line` / `track` | `fg` at 10 % / 7 % alpha | |
+
+† Raised in review pass 3 from the approved mockups' values (`night-clock` `#af583d`, `night-dim` `#89543c`, `night-hi` `#b36b51`, Ahead at 35 %) to meet the contrast rules below. The owner has still to confirm this (board #233).
 
 ### Contrast rules
 
-- All text meets WCAG AA against its surface; `fg-3` is the lowest level allowed for text.
+- All text meets WCAG AA against its surface; `fg-3` is the lowest level allowed for text, so the lock's `fg-4` is for marks only.
+- `accent` is for fills, lines and marks; accent-coloured text uses `accent-text`. With "Follow Plasma accent" on, it is derived until it reaches 4.5:1.
+- Large lock text at night (24 px and up) keeps 3:1 at its reduced opacity. Text on a calendar's own colour is dark or light, whichever reaches 4.5:1.
 - State is never conveyed by colour alone. Overdue and missed also get a clock icon or a ring marker; done gets a strike-through; next gets a filled dot.
 
 ## Type
