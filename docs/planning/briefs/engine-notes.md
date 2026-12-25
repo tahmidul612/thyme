@@ -108,7 +108,19 @@ thyme account list | remove <id>
   - a sync on resume (`PrepareForSleep(false)`).
 - **Feeds over https only:** production HTTP clients are `https_only`, which also refuses a redirect to `http://` (review L4).
 - **Times for clients:** `DayView` and `LockSnapshot` carry `now_epoch`, `tz` and `utc_offset_min`, so clients use the daemon's clock and zone (review L6). Blocks ending at or after midnight end at `"24:00"` with `end_day_label` (H5), and a `next` on another day has a `day_label` (H4).
-- **RRULE `UNTIL`:** it is normalised before expansion. A date-only `UNTIL` on an all-day series becomes UTC midnight (H2); with a TZID start, a date-only or floating `UNTIL` is read in that zone and converted to UTC (H6). A series that still fails falls back to one occurrence and logs the UID's hash at debug.
+- **RRULE:** `thyme-providers/src/recur.rs` expands rules on `jiff`. No jiff-based crate was mature enough in December 2026 (`occur` was three weeks old and `jiff-rrule` four days old, each with one maintainer).
+  - **Local time:** rules expand in the wall time of DTSTART's zone, so a series keeps its local hour across DST. A time in a DST gap moves forward by the gap; an ambiguous time is the first of the two.
+  - **`UNTIL`:** on an all-day series only its date counts (H2). With a timed start, a date-only `UNTIL` lasts to the end of that day in the start's zone, and a floating one is read in that zone (H6).
+  - **Fallback:** an unsupported rule, or an `UNTIL` before DTSTART, keeps one occurrence. An unsupported rule logs the UID's hash at debug.
+  - **DTSTART that doesn't match its rule** is not an occurrence, as before (RFC 5545 leaves this undefined).
+  - **Bounds:** work is counted in steps of about one day: 100,000 per series and 10 million per feed (about 0.2 s in a release build). Series past the feed's limit show nothing. UIDs over 1 KiB are hashed, and longer titles are cut.
+  - **Differences from `rrule` 0.14**, from 24,000 random rules, also checked against `occur` and python-dateutil:
+    - `BYDAY=1MO,FR` gives both kinds of day; `rrule` kept only days matching both.
+    - `BYDAY=-5FR` works; `rrule` refused it.
+    - Times in a DST gap are kept; `rrule` dropped them, and refused a DTSTART in a gap or overlap.
+    - `BYSETPOS` in a weekly rule counts from the start of the first week; `rrule` counted from DTSTART.
+- **Time zones:** a `TZID` can be an IANA name or a Windows name (CLDR's default mapping). Anything else falls back to the user's zone.
+- **Changed occurrences:** `RDATE` adds occurrences (a period gives only its start). A `RECURRENCE-ID` override also shows when it moves an occurrence into the window from outside.
 - **Lock timeline:** blocks that ended over an hour ago are dropped first, then the oldest past ones, so the next 12 fit (L1).
 - **Busy blocks:** ICS events titled `Busy` (or untitled) become `busy` timeline blocks.
 - **Bin days:** a title with the word bin, bins, recycling, rubbish, trash, garbage or compost shows as `bin` in Ahead, even when it is a routine task.
@@ -128,7 +140,7 @@ thyme account list | remove <id>
 - **Recurrence history:**
   - The "Every 2 days, missed the last 4" reason needs history we don't have, so recurring overdue chores read "Every week, catch up".
   - The week strip's done/missed counts come only from the local log, starting at install.
-- **ICS:** TZIDs that aren't IANA (Windows names) fall back to the user's zone. A DTSTART inside a DST gap or overlap expands in UTC, an hour off after the change. `RDATE` and `EXRULE` are ignored.
+- **ICS:** `FREQ=HOURLY`, `MINUTELY` and `SECONDLY`, `BYWEEKNO`, `BYYEARDAY`, `RSCALE` and more than 48 times a day fall back to one occurrence (`rrule` expanded the first five). `EXRULE`, `RANGE=THISANDFUTURE`, the length of an `RDATE` period, and custom `VTIMEZONE` rules are ignored.
 - **Month dots:** they cover the sync window (today − 7 to today + 9 days), not the whole month.
 - **Not built (later milestones):** `Settings1` (KCM), nudges, notifications, DND, the Unix-socket API and the 72 h soak.
 - **Identifiers:** every name comes from `thyme_model::ids`, except the zbus `#[interface(name = …)]` and `#[proxy]` literals, which the macros require. A contract test checks the served names against `ids`. A rename also touches `packaging/dbus/io.github.tahmidul612.Thyme.service.in`.
