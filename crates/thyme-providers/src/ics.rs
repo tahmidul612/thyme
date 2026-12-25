@@ -18,7 +18,7 @@ use thyme_model::domain::global_id;
 use thyme_model::{Event, EventWhen};
 
 use crate::net::{client, net_err, status_err};
-use crate::recur::{Budget, Rule, Series};
+use crate::recur::{Budget, Rule, RuleError, Series};
 use crate::windows_zones::windows_to_iana;
 use crate::{Delta, ProviderError, SyncContext};
 
@@ -34,6 +34,17 @@ pub const MAX_EVENTS: usize = 3000;
 /// Longest text kept from one property, in bytes. Every occurrence of a
 /// series carries its own copy.
 const MAX_TEXT: usize = 1024;
+/// Longest rule kept, in bytes. A longer one is refused.
+const MAX_RULE: usize = 4096;
+/// Longest unfolded line, in bytes; the rest of a longer one is ignored.
+const MAX_LINE: usize = 1024 * 1024;
+/// Longest description searched for a meeting link, in bytes.
+const MAX_SEARCHED: usize = 64 * 1024;
+/// Most `VEVENT`s kept per feed. Real ones take over 200 bytes each, so a
+/// feed under [`MAX_BYTES`] rarely gets here.
+const MAX_RAW_EVENTS: usize = 40_000;
+/// Most `EXDATE` and `RDATE` values kept per feed.
+const MAX_DATES: usize = 200_000;
 
 /// ICS provider for one calendar URL.
 #[derive(Debug)]
@@ -44,6 +55,8 @@ pub struct IcsProvider {
     url: Secret,
     allow_http: bool,
     http: reqwest::Client,
+    /// Unsupported rules in the last feed, to warn only when it changes.
+    unsupported: usize,
 }
 
 impl IcsProvider {
@@ -64,6 +77,7 @@ impl IcsProvider {
             url,
             allow_http: false,
             http: client(true)?,
+            unsupported: 0,
         })
     }
 
@@ -114,12 +128,23 @@ impl IcsProvider {
             }
             body.extend_from_slice(&chunk);
         }
-        let text = String::from_utf8_lossy(&body);
+        let text = into_text(body);
         check_calendar(&text)?;
-        let events = parse_feed(&text, &self.meta(), ctx);
+        let feed = read_feed(&text, &self.meta(), ctx);
+        if feed.unsupported > 0 && feed.unsupported != self.unsupported {
+            tracing::warn!(
+                account = %self.account,
+                series = feed.unsupported,
+                "unsupported recurrence rules; these series show only their first occurrence"
+            );
+        }
+        self.unsupported = feed.unsupported;
+        if feed.truncated {
+            tracing::warn!(account = %self.account, "the feed is over our limits; some events or dates are left out");
+        }
         Ok(Delta {
             tasks: None,
-            events: Some(events),
+            events: Some(feed.events),
             done: Vec::new(),
             skipped: Vec::new(),
         })
@@ -169,72 +194,84 @@ fn check_calendar(text: &str) -> Result<(), ProviderError> {
     Err(ProviderError::Parse(problem.to_owned()))
 }
 
-/// A content line: name, params, value.
-#[derive(Debug, Clone)]
-struct Prop {
-    name: String,
-    params: Vec<(String, String)>,
-    value: String,
+/// The start of `s`, at most `max` bytes.
+fn cap(s: &str, max: usize) -> &str {
+    &s[..s.floor_char_boundary(max)]
 }
 
-impl Prop {
-    fn param(&self, key: &str) -> Option<&str> {
+/// Decode in place, with `?` for bytes that aren't UTF-8. A lossy copy could
+/// take three times the feed's size.
+fn into_text(mut body: Vec<u8>) -> String {
+    let mut from = 0;
+    while let Err(e) = std::str::from_utf8(&body[from..]) {
+        let start = from + e.valid_up_to();
+        let end = e.error_len().map_or(body.len(), |n| start + n);
+        body[start..end].fill(b'?');
+        from = end;
+    }
+    String::from_utf8(body).unwrap_or_default()
+}
+
+/// A content line, borrowed from the feed.
+#[derive(Debug, Clone, Copy)]
+struct Prop<'a> {
+    name: &'a str,
+    params: &'a str,
+    value: &'a str,
+}
+
+impl<'a> Prop<'a> {
+    fn is(&self, name: &str) -> bool {
+        self.name.eq_ignore_ascii_case(name)
+    }
+
+    fn param(&self, key: &str) -> Option<&'a str> {
         self.params
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(key))
-            .map(|(_, v)| v.as_str())
+            .split(';')
+            .filter_map(|p| p.split_once('='))
+            .find(|(k, _)| k.trim().eq_ignore_ascii_case(key))
+            .map(|(_, v)| v.trim_matches('"'))
     }
 }
 
-/// Unfold folded lines (RFC 5545 §3.1).
-fn unfold(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for line in text.split('\n') {
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        if let Some(rest) = line.strip_prefix([' ', '\t'])
-            && let Some(last) = out.last_mut()
+/// Call `f` with each line, unfolded (RFC 5545 §3.1), without empty ones.
+/// Only a folded line is copied.
+fn for_each_line(text: &str, mut f: impl FnMut(&str)) {
+    let mut line: Option<&str> = None;
+    // The unfolded text of `line`, when it is folded.
+    let mut joined = String::new();
+    for next in text.split('\n') {
+        let next = next.strip_suffix('\r').unwrap_or(next);
+        if let (Some(first), Some(rest)) = (line, next.strip_prefix([' ', '\t'])) {
+            if joined.is_empty() {
+                joined.push_str(cap(first, MAX_LINE));
+            }
+            joined.push_str(cap(rest, MAX_LINE.saturating_sub(joined.len())));
+        } else if !next.is_empty()
+            && let Some(done) = line.replace(next)
         {
-            last.push_str(rest);
-            continue;
-        }
-        if !line.is_empty() {
-            out.push(line.to_owned());
+            f(if joined.is_empty() { done } else { &joined });
+            joined.clear();
         }
     }
-    out
+    if let Some(done) = line {
+        f(if joined.is_empty() { done } else { &joined });
+    }
 }
 
-fn parse_prop(line: &str) -> Option<Prop> {
+fn parse_prop(line: &str) -> Option<Prop<'_>> {
     // Find the first ':' outside double quotes.
     let mut in_quotes = false;
-    let mut colon = None;
-    for (i, c) in line.char_indices() {
-        match c {
-            '"' => in_quotes = !in_quotes,
-            ':' if !in_quotes => {
-                colon = Some(i);
-                break;
-            }
-            _ => {}
-        }
-    }
-    let colon = colon?;
+    let colon = line.bytes().position(|b| {
+        in_quotes ^= b == b'"';
+        b == b':' && !in_quotes
+    })?;
     let (head, value) = (&line[..colon], &line[colon + 1..]);
-    let mut parts = head.split(';');
-    let name = parts.next()?.trim().to_ascii_uppercase();
-    let params = parts
-        .filter_map(|p| {
-            let (k, v) = p.split_once('=')?;
-            Some((
-                k.trim().to_ascii_uppercase(),
-                v.trim_matches('"').to_owned(),
-            ))
-        })
-        .collect();
+    let (name, params) = head.split_once(';').unwrap_or((head, ""));
     Some(Prop {
-        name,
+        name: name.trim(),
         params,
-        value: value.to_owned(),
+        value,
     })
 }
 
@@ -256,7 +293,7 @@ fn unescape(s: &str) -> String {
 }
 
 /// A parsed date or date-time value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum IcsTime {
     Date(Date),
     At(Timestamp),
@@ -269,7 +306,7 @@ struct Start {
     series: Series,
 }
 
-fn parse_time(prop: &Prop, default_tz: &TimeZone) -> Option<Start> {
+fn parse_time(prop: &Prop<'_>, default_tz: &TimeZone) -> Option<Start> {
     parse_time_value(
         prop.value.trim(),
         prop.param("VALUE"),
@@ -377,83 +414,120 @@ fn find_meeting_link(text: &str) -> Option<String> {
 }
 
 /// The values of an `EXDATE` or `RDATE`. An `RDATE` period gives its start.
-fn parse_time_list(p: &Prop, default_tz: &TimeZone) -> impl Iterator<Item = IcsTime> {
-    p.value.split(',').filter_map(|v| {
+fn parse_time_list(p: Prop<'_>, default_tz: &TimeZone) -> impl Iterator<Item = IcsTime> {
+    let (value_type, tzid) = (p.param("VALUE"), p.param("TZID"));
+    p.value.split(',').filter_map(move |v| {
         let v = v.split_once('/').map_or(v, |(start, _)| start);
-        let t = parse_time_value(v.trim(), p.param("VALUE"), p.param("TZID"), default_tz)?;
+        let t = parse_time_value(v.trim(), value_type, tzid, default_tz)?;
         Some(t.time)
     })
 }
 
-fn collect_events(lines: &[String], default_tz: &TimeZone) -> Vec<RawEvent> {
-    let mut events = Vec::new();
-    let mut cur: Option<RawEvent> = None;
-    let mut depth_other = 0u32;
-    for line in lines {
-        let Some(p) = parse_prop(line) else { continue };
-        match (
-            p.name.as_str(),
-            p.value.trim().to_ascii_uppercase().as_str(),
-        ) {
-            ("BEGIN", "VEVENT") if cur.is_none() => {
-                cur = Some(RawEvent::default());
-                continue;
-            }
-            ("END", "VEVENT") => {
-                if let Some(ev) = cur.take() {
-                    events.push(ev);
-                }
-                continue;
-            }
-            ("BEGIN", _) if cur.is_some() => {
-                depth_other += 1;
-                continue;
-            }
-            ("END", _) if cur.is_some() && depth_other > 0 => {
-                depth_other -= 1;
-                continue;
-            }
-            _ => {}
+/// Reads the `VEVENT`s of a feed.
+#[derive(Default)]
+struct Reader {
+    events: Vec<RawEvent>,
+    current: Option<RawEvent>,
+    /// Open components inside the current event, such as `VALARM`.
+    nested: u32,
+    dates: usize,
+    /// Events or dates were left out by a cap.
+    truncated: bool,
+}
+
+impl Reader {
+    fn line(&mut self, line: &str, default_tz: &TimeZone) {
+        let Some(p) = parse_prop(line) else { return };
+        let is_event = p.value.trim().eq_ignore_ascii_case("VEVENT");
+        if p.is("END") && is_event {
+            self.nested = 0;
+            self.finish();
+            return;
         }
-        let Some(ev) = cur.as_mut() else { continue };
-        if depth_other > 0 {
-            continue; // VALARM and friends
+        let Some(ev) = self.current.as_mut() else {
+            if p.is("BEGIN") && is_event {
+                self.current = Some(RawEvent::default());
+            }
+            return;
+        };
+        if p.is("BEGIN") {
+            self.nested = self.nested.saturating_add(1);
+        } else if p.is("END") {
+            self.nested = self.nested.saturating_sub(1);
+        } else if self.nested == 0 {
+            let left = MAX_DATES - self.dates;
+            let before = ev.exdates.len() + ev.rdates.len();
+            ev.set(p, default_tz, left);
+            let added = ev.exdates.len() + ev.rdates.len() - before;
+            self.dates += added;
+            self.truncated |= added > 0 && added == left;
         }
-        match p.name.as_str() {
+    }
+
+    fn finish(&mut self) {
+        let Some(ev) = self.current.take() else {
+            return;
+        };
+        // Without a start only an override means anything: it can cancel.
+        if ev.start.is_none() && ev.recurrence_id.is_none() {
+            return;
+        }
+        if self.events.len() < MAX_RAW_EVENTS {
+            self.events.push(ev);
+        } else {
+            self.truncated = true;
+        }
+    }
+}
+
+impl RawEvent {
+    /// Apply one property. `dates` is how many more dates may be kept.
+    fn set(&mut self, p: Prop<'_>, default_tz: &TimeZone, dates: usize) {
+        let value = p.value.trim();
+        match cap(p.name, 32).to_ascii_uppercase().as_str() {
             "UID" => {
-                let uid = p.value.trim();
-                ev.uid = Some(if uid.len() > MAX_TEXT {
-                    fnv(uid)
+                self.uid = Some(if value.len() > MAX_TEXT {
+                    fnv(value)
                 } else {
-                    uid.to_owned()
+                    value.to_owned()
                 });
             }
             "SUMMARY" => {
-                let mut text = unescape(&p.value);
-                text.truncate(text.floor_char_boundary(MAX_TEXT));
-                ev.summary = Some(text);
+                // An escape takes two bytes for one.
+                let text = unescape(cap(p.value, 2 * MAX_TEXT));
+                self.summary = Some(cap(&text, MAX_TEXT).to_owned());
             }
             "DTSTART" => {
-                ev.start = parse_time(&p, default_tz);
-                ev.start_local = Some(p.value.trim().to_owned());
+                self.start = parse_time(&p, default_tz);
+                self.start_local = Some(cap(value, MAX_TEXT).to_owned());
             }
-            "DTEND" => ev.end = parse_time(&p, default_tz).map(|t| t.time),
-            "DURATION" => ev.duration = parse_duration(p.value.trim()),
-            "RRULE" => ev.rrule = Some(p.value.trim().to_owned()),
-            "EXDATE" => ev.exdates.extend(parse_time_list(&p, default_tz)),
-            "RDATE" => ev.rdates.extend(parse_time_list(&p, default_tz)),
-            "RECURRENCE-ID" => ev.recurrence_id = parse_time(&p, default_tz).map(|t| t.time),
-            "STATUS" => ev.cancelled = p.value.trim().eq_ignore_ascii_case("CANCELLED"),
-            "URL" | "X-GOOGLE-CONFERENCE" if ev.url.is_none() => {
-                ev.url = find_meeting_link(p.value.trim());
+            "DTEND" => self.end = parse_time(&p, default_tz).map(|t| t.time),
+            "DURATION" => self.duration = parse_duration(value),
+            // Cut rules could mean something else; an empty one is refused.
+            "RRULE" => {
+                self.rrule = Some(if value.len() > MAX_RULE {
+                    String::new()
+                } else {
+                    value.to_owned()
+                });
             }
-            "DESCRIPTION" | "LOCATION" if ev.url.is_none() => {
-                ev.url = find_meeting_link(&unescape(&p.value));
+            "EXDATE" => self
+                .exdates
+                .extend(parse_time_list(p, default_tz).take(dates)),
+            "RDATE" => self
+                .rdates
+                .extend(parse_time_list(p, default_tz).take(dates)),
+            "RECURRENCE-ID" => self.recurrence_id = parse_time(&p, default_tz).map(|t| t.time),
+            "STATUS" => self.cancelled = value.eq_ignore_ascii_case("CANCELLED"),
+            "URL" | "X-GOOGLE-CONFERENCE" if self.url.is_none() => {
+                self.url = find_meeting_link(value);
+            }
+            "DESCRIPTION" | "LOCATION" if self.url.is_none() => {
+                self.url = find_meeting_link(&unescape(cap(p.value, MAX_SEARCHED)));
             }
             _ => {}
         }
     }
-    events
 }
 
 fn fnv(s: &str) -> String {
@@ -480,6 +554,11 @@ fn instant(t: IcsTime) -> Option<Timestamp> {
     }
 }
 
+fn parse_rule(ev: &RawEvent, start: &Start) -> Option<Result<Rule, RuleError>> {
+    let rule = Rule::parse(ev.rrule.as_deref()?);
+    Some(rule.and_then(|r| r.for_start(&start.series)))
+}
+
 /// Occurrence starts of a master event from `lo` to `hi`: its `RRULE`
 /// expansion, or its own start, plus its `RDATE`s.
 fn expand(
@@ -490,7 +569,7 @@ fn expand(
     budget: &mut Budget,
 ) -> Vec<IcsTime> {
     let mut out = Vec::new();
-    match ev.rrule.as_deref().map(Rule::parse) {
+    match parse_rule(ev, start) {
         None => out.push(start.time),
         Some(Err(error)) => {
             let uid = fnv(ev.uid.as_deref().unwrap_or(""));
@@ -562,14 +641,43 @@ fn overlaps(when: &EventWhen, ctx: &SyncContext) -> bool {
     }
 }
 
+/// What a feed holds.
+struct Feed {
+    events: Vec<Event>,
+    /// Series whose rule we can't expand.
+    unsupported: usize,
+    /// Events or dates were left out by a cap.
+    truncated: bool,
+}
+
 /// Parse a feed into event occurrences inside the context's window.
 pub fn parse_feed(text: &str, meta: &FeedMeta<'_>, ctx: &SyncContext) -> Vec<Event> {
-    let lines = unfold(text);
-    let raw = collect_events(&lines, &ctx.tz);
+    read_feed(text, meta, ctx).events
+}
 
+fn read_feed(text: &str, meta: &FeedMeta<'_>, ctx: &SyncContext) -> Feed {
+    let mut reader = Reader::default();
+    for_each_line(text, |line| reader.line(line, &ctx.tz));
+    let raw = reader.events;
+    let unsupported = raw
+        .iter()
+        .filter(|e| e.recurrence_id.is_none() && !e.cancelled)
+        .filter(|e| {
+            let rule = e.start.as_ref().and_then(|start| parse_rule(e, start));
+            matches!(rule, Some(Err(_)))
+        })
+        .count();
+    Feed {
+        events: occurrences(&raw, meta, ctx),
+        unsupported,
+        truncated: reader.truncated,
+    }
+}
+
+fn occurrences(raw: &[RawEvent], meta: &FeedMeta<'_>, ctx: &SyncContext) -> Vec<Event> {
     // Overrides keyed by (uid, original start).
     let mut overrides: HashMap<(String, String), &RawEvent> = HashMap::new();
-    for ev in &raw {
+    for ev in raw {
         if let (Some(uid), Some(rid)) = (&ev.uid, ev.recurrence_id) {
             overrides.insert((uid.clone(), time_key(rid)), ev);
         }
@@ -595,10 +703,10 @@ pub fn parse_feed(text: &str, meta: &FeedMeta<'_>, ctx: &SyncContext) -> Vec<Eve
             .unwrap_or_else(|| fnv(ev.start_local.as_deref().unwrap_or("")));
         let len = event_len(ev, start.time);
         let (lo, hi) = search_range(start.time, len, ctx);
-        let exdates: HashSet<String> = ev.exdates.iter().map(|t| time_key(*t)).collect();
+        let exdates: HashSet<IcsTime> = ev.exdates.iter().copied().collect();
         for occ in expand(ev, start, lo, hi, &mut budget) {
             let key = time_key(occ);
-            if exdates.contains(&key) {
+            if exdates.contains(&occ) {
                 continue;
             }
             let (source, occ_start) = match overrides.get(&(uid.clone(), key.clone())) {
@@ -632,7 +740,7 @@ pub fn parse_feed(text: &str, meta: &FeedMeta<'_>, ctx: &SyncContext) -> Vec<Eve
     }
     // Overrides not reached above: the master is missing from the feed, or the
     // occurrence was moved into the window from outside it.
-    for o in &raw {
+    for o in raw {
         let (Some(uid), Some(rid), Some(start)) = (&o.uid, o.recurrence_id, &o.start) else {
             continue;
         };
@@ -831,11 +939,43 @@ mod tests {
 
     #[test]
     fn unfolds_continuation_lines() {
-        let lines = unfold("SUMMARY:Hello\r\n  world\r\nUID:1\r\n");
+        let unfold = |text: &str| {
+            let mut lines = Vec::new();
+            for_each_line(text, |l| lines.push(l.to_owned()));
+            lines
+        };
         assert_eq!(
-            lines,
-            vec!["SUMMARY:Hello world".to_owned(), "UID:1".to_owned()]
+            unfold("SUMMARY:Hello\r\n  world\r\n\t!\r\n\r\nUID:1\r\n"),
+            ["SUMMARY:Hello world!", "UID:1"]
         );
+        assert_eq!(unfold(" stray\nA:1\n\n b"), [" stray", "A:1b"]);
+        assert_eq!(unfold("\r\n"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn reads_params_and_quotes() {
+        let p = parse_prop("DTSTART;x=1;tzid=\"A:B\":20261127T090000").unwrap();
+        assert_eq!((p.name, p.value), ("DTSTART", "20261127T090000"));
+        assert_eq!(p.param("TZID"), Some("A:B"));
+        assert_eq!(p.param("VALUE"), None);
+    }
+
+    #[test]
+    fn bytes_that_are_not_utf8_become_question_marks() {
+        assert_eq!(into_text(b"x\xe9 \xc3\xa9 \xf0\x9f".to_vec()), "x? é ??");
+        assert_eq!(into_text(b"plain".to_vec()), "plain");
+    }
+
+    #[test]
+    fn caps_say_when_they_leave_something_out() {
+        let event = "BEGIN:VEVENT\nDTSTART:20261127\nEND:VEVENT\n";
+        let truncated = |f: &str| read_feed(f, &META, &ctx()).truncated;
+        assert!(!truncated(&event.repeat(MAX_RAW_EVENTS)));
+        assert!(truncated(&event.repeat(MAX_RAW_EVENTS + 1)));
+        let dates = "20261128,".repeat(MAX_DATES + 1);
+        assert!(truncated(&feed(&format!(
+            "DTSTART:20261127\nEXDATE:{dates}"
+        ))));
     }
 
     fn feed(body: &str) -> String {
@@ -976,8 +1116,8 @@ mod tests {
     #[test]
     fn unsupported_or_ended_rules_keep_the_first_occurrence() {
         for rule in [
-            "FREQ=HOURLY",
-            "FREQ=YEARLY;BYWEEKNO=48",
+            "FREQ=MINUTELY",
+            "FREQ=YEARLY;RSCALE=HEBREW",
             "nonsense",
             "FREQ=DAILY;UNTIL=20200101T000000Z",
         ] {
@@ -987,6 +1127,30 @@ mod tests {
                 "{rule}"
             );
         }
+    }
+
+    #[test]
+    fn hourly_series_expand_in_the_window() {
+        assert_eq!(
+            times(
+                "DTSTART;TZID=Europe/London:20260601T060000\nRRULE:FREQ=HOURLY;INTERVAL=8;UNTIL=20261126T235959Z"
+            ),
+            [
+                "2026-11-26T06:00:00Z",
+                "2026-11-26T14:00:00Z",
+                "2026-11-26T22:00:00Z"
+            ]
+        );
+    }
+
+    #[test]
+    fn unsupported_rules_are_counted() {
+        let count = |body: &str| read_feed(&feed(body), &META, &ctx()).unsupported;
+        assert_eq!(count("DTSTART:20261127T090000Z\nRRULE:FREQ=SECONDLY"), 1);
+        // A date has no hours.
+        assert_eq!(count("DTSTART;VALUE=DATE:20261127\nRRULE:FREQ=HOURLY"), 1);
+        assert_eq!(count("DTSTART:20261127T090000Z\nRRULE:FREQ=HOURLY"), 0);
+        assert_eq!(count("DTSTART:20261127T090000Z"), 0);
     }
 
     #[test]
