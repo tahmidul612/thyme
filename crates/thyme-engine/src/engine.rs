@@ -1759,4 +1759,26 @@ mod tests {
             Some(Due::At("2026-11-28T09:00:00Z".parse().unwrap()))
         );
     }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_routine_log_is_pruned_while_running() {
+        let now = Arc::new(Mutex::new("2026-11-01T10:00:00Z".parse().unwrap()));
+        let opts = EngineOptions {
+            clock: Clock::Manual(now.clone()),
+            ..EngineOptions::default()
+        };
+        let e = Engine::new(Config::default(), opts, None).unwrap();
+        e.st().log(LogEntry {
+            task_id: "a:1".into(),
+            date: jiff::civil::date(2026, 11, 1),
+            time: "08:00".parse().unwrap(),
+            title: "x".into(),
+            done: true,
+        });
+        e.recompute();
+        assert_eq!(e.st().log.len(), 1);
+        *now.lock().unwrap() = "2026-11-20T10:00:00Z".parse().unwrap();
+        e.recompute();
+        assert_eq!(e.st().log.len(), 0);
+    }
 }
