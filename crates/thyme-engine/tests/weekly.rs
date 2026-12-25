@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use jiff::Timestamp;
 use serde_json::{Value, json};
 use thyme_auth::{AnyStore, MemoryStore, Secret, SecretKey, SecretStore};
-use thyme_engine::{Clock, Engine, EngineOptions};
+use thyme_engine::{Clock, Engine, EngineOptions, SnoozePreset};
 use thyme_model::config::Config;
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -447,4 +447,41 @@ async fn a_routine_deleted_while_the_daemon_was_off_was_not_done() {
     let e = s.engine("").await;
     assert_eq!(review(&e)["done"], 0);
     assert_eq!(today(&e)["routine"]["total"], 1);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_fixed_zone_task_keeps_its_zone_when_it_moves() {
+    let fixed = |id: &str, due: &str| {
+        let mut i = item(id, Some(due), false);
+        i["due"]["timezone"] = json!("America/New_York");
+        i
+    };
+    let s = Setup::new(
+        "2026-11-27T10:00:00Z",
+        &[
+            fixed("evening", "2026-11-26T20:00:00Z"),
+            fixed("passed", "2026-11-26T08:00:00Z"),
+            fixed("later", "2026-11-28T09:00:00Z"),
+        ],
+    )
+    .await;
+    s.accept(&[]).await;
+    let e = s.engine("").await;
+    assert_eq!(e.move_overdue().await, 2);
+    assert!(e.snooze("todoist:later", SnoozePreset::NextWeek).await);
+    let requests = s.server.received_requests().await.unwrap();
+    let dues: Vec<Value> = requests
+        .iter()
+        .flat_map(sent)
+        .map(|c| c["args"]["due"].clone())
+        .collect();
+    // As the sync API documents it: UTC, with the zone beside it.
+    assert_eq!(
+        dues,
+        [
+            json!({"date": "2026-11-27T20:00:00Z", "timezone": "America/New_York"}),
+            json!({"date": "2026-11-27"}),
+            json!({"date": "2026-11-30T09:00:00Z", "timezone": "America/New_York"}),
+        ]
+    );
 }

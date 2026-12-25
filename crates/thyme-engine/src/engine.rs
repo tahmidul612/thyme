@@ -531,6 +531,9 @@ impl State {
 
     fn set_due(&mut self, task_id: &str, due: Due) {
         if let Some(t) = self.tasks.iter_mut().find(|t| t.id == task_id) {
+            if matches!(due, Due::Date(_)) {
+                t.due_zone = None;
+            }
             t.due = Some(due);
         }
     }
@@ -2197,6 +2200,7 @@ fn reschedule(task: &Task, due: &Due) -> Action {
     Action::Reschedule {
         native_id: task.native_id.clone(),
         due: due.clone(),
+        zone: task.due_zone.clone(),
     }
 }
 

@@ -404,21 +404,29 @@ impl TodoistProvider {
             Action::Close { native_id } => {
                 json!({"type": "item_close", "uuid": uuid, "args": {"id": native_id}})
             }
-            Action::Reschedule { native_id, due } => {
+            Action::Reschedule {
+                native_id,
+                due,
+                zone,
+            } => {
                 if self.recurring.get(native_id).copied().unwrap_or(false) {
                     return Err(ProviderError::Unsupported(
                         "rescheduling a recurring Todoist task could drop its recurrence",
                     ));
                 }
-                let date = match due {
-                    Due::Date(d) => d.to_string(),
-                    // Floating local wall time, as the apps create it.
-                    Due::At(ts) => ZonedDateTime::new(*ts, tz.clone())
-                        .datetime()
-                        .strftime("%Y-%m-%dT%H:%M:%S")
-                        .to_string(),
+                let due = match (due, zone) {
+                    (Due::Date(d), _) => json!({"date": d.to_string()}),
+                    // Fixed: UTC, with its zone.
+                    (Due::At(ts), Some(zone)) => {
+                        json!({"date": ts.to_string(), "timezone": zone})
+                    }
+                    // Floating: local wall time, as the apps create it.
+                    (Due::At(ts), None) => {
+                        let local = ZonedDateTime::new(*ts, tz.clone()).datetime();
+                        json!({"date": local.strftime("%Y-%m-%dT%H:%M:%S").to_string()})
+                    }
                 };
-                json!({"type": "item_update", "uuid": uuid, "args": {"id": native_id, "due": {"date": date}}})
+                json!({"type": "item_update", "uuid": uuid, "args": {"id": native_id, "due": due}})
             }
         };
         let resp = self
