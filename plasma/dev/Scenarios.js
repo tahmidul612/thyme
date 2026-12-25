@@ -49,6 +49,7 @@ function dayEmpty(day) {
     d.free_until = null
     d.folded = 0
     d.overdue = 0
+    d.overdue_movable = 0
     d.drift_alerts = []
     d.routine = { done: 0, total: 0, missed: 0, items: [] }
     return d
@@ -60,6 +61,7 @@ function dayCrowded(day) {
     d.ranked.forEach(t => { t.overdue = true; t.meta = "Overdue by 4 days · P1" })
     d.folded = 137
     d.overdue = 41
+    d.overdue_movable = 38
     d.drift_alerts = [{ title: "Morning stretch", late: "5 h 42" }, { title: "Breakfast", late: "5 h" }]
     d.routine.missed = 4
     return d
@@ -71,10 +73,18 @@ function daySync(day, state, ago) {
     return d
 }
 
+function dayOverdue(day) {
+    const d = clone(day)
+    d.overdue = 7
+    d.overdue_movable = 5
+    return d
+}
+
 // What a v0.1 daemon sends: no overdue total, no `recurring`.
 function dayOldDaemon(day) {
     const d = clone(day)
     delete d.overdue
+    delete d.overdue_movable
     d.ranked.forEach(t => { delete t.recurring })
     return d
 }
@@ -86,6 +96,17 @@ function aheadEmpty(ahead) {
     a.week.forEach(w => { w.load_pct = 0; w.done = 0; w.missed = 0 })
     a.summary = ""
     a.someday_pick = null
+    return a
+}
+
+// The review day; `days` is on how many of the seven Thyme synced.
+function aheadReview(ahead, days) {
+    const a = clone(ahead)
+    a.review = {
+        range_label: "Mon 23 – Sun 29", done: 24, missed: 5, logged_days: days, incomplete: days < 7,
+        note: "Next week is heaviest on Tuesday (2 events · 6 h 24).", triage: 7, overdue_movable: 5, unscheduled: 31,
+        next_week: { range_label: "Mon 30 – Sun 6", load_pct: 45, heaviest: { date: "2026-12-01", label: "Tuesday", load_pct: 80, load_label: "2 events · 6 h 24" } }
+    }
     return a
 }
 
