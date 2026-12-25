@@ -156,7 +156,7 @@ async fn a_task_that_became_unreadable_is_kept_and_not_logged_as_done() {
     // Once the source stops sending it, it is gone.
     s.serve(&[call]).await;
     e.sync_now().await;
-    assert_eq!(today(&e)["routine"]["done"], 1);
+    assert_eq!(today(&e)["routine"]["total"], 0);
 }
 
 fn review(e: &Engine) -> Value {
@@ -419,4 +419,32 @@ async fn hiding_something_on_the_lock_screen_tells_its_clients() {
         s.set_now(&format!("2026-11-27T12:0{minute}:00Z"));
         assert!(!settings("").await, "minute {minute}");
     }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_restart_right_after_catching_up_does_not_log_it_as_done() {
+    let tea = |due: &str| item("tea", Some(due), true);
+    let s = Setup::new("2026-11-29T12:00:00Z", &[tea("2026-11-29T10:00:00")]).await;
+    s.accept(&[]).await;
+    let e = s.engine("").await;
+    assert_eq!(e.catch_up().await, 1);
+    drop(e);
+    // The next daemon reads the cache, then hears of the new date.
+    s.serve(&[tea("2026-11-30T10:00:00")]).await;
+    let r = review(&*s.engine("").await);
+    assert_eq!((&r["done"], &r["missed"]), (&json!(0), &json!(1)));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_routine_deleted_while_the_daemon_was_off_was_not_done() {
+    let items = [
+        item("tea", Some("2026-11-29T10:00:00"), true),
+        item("walk", Some("2026-11-29T10:30:00"), true),
+    ];
+    let s = Setup::new("2026-11-29T10:05:00Z", &items).await;
+    drop(s.engine("").await);
+    s.serve(&items[1..]).await;
+    let e = s.engine("").await;
+    assert_eq!(review(&e)["done"], 0);
+    assert_eq!(today(&e)["routine"]["total"], 1);
 }

@@ -406,19 +406,12 @@ async fn the_lock_schedule_fires_during_a_slow_sync() {
 #[tokio::test(flavor = "current_thread")]
 async fn a_hidden_routine_task_that_leaves_todoist_stays_off_the_lock_screen() {
     let s = Setup::new("2026-11-27T10:05:00Z").await;
-    s.todoist(
-        "*",
-        full(&[item(
-            "1",
-            "Take medication",
-            "h",
-            "2026-11-27T10:00:00",
-            true,
-        )]),
-    )
-    .await;
-    // Completed for good in the app (the last occurrence of the series).
-    s.todoist("tok", full(&[])).await;
+    let due = |due: &str| item("1", "Take medication", "h", due, true);
+    s.todoist("*", full(&[due("2026-11-27T10:00:00")])).await;
+    // Done in the app, and then the series is deleted.
+    s.todoist("tok-1", partial(&[due("2026-11-28T10:00:00")]))
+        .await;
+    s.todoist("tok-2", full(&[])).await;
     let e = s
         .engine(&toml(&format!(
             "[lock]\nhidden_projects = [\"Health\"]\n{TODOIST}"
@@ -426,6 +419,7 @@ async fn a_hidden_routine_task_that_leaves_todoist_stays_off_the_lock_screen() {
         .await;
     e.sync_now().await;
     assert!(!e.snapshot_json().contains("medication"));
+    e.sync_now().await;
     e.sync_now().await;
     assert!(
         e.today_json().contains("medication"),

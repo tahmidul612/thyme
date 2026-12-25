@@ -608,17 +608,18 @@ impl State {
     }
 
     /// A routine task whose due moved forward was completed (or caught up).
-    fn detect_done(&mut self, old: &Task, new: Option<&Task>, now: Timestamp) {
+    /// One that is gone was more likely deleted.
+    fn detect_done(&mut self, old: &Task, new: &Task, now: Timestamp) {
         if !old.recurring || !thyme_routine::is_routine_task(old, &self.cfg.routine) {
             return;
         }
         let Some(Due::At(old_ts)) = old.due else {
             return;
         };
-        let advanced = match new.and_then(|n| n.due.as_ref()) {
+        let advanced = match &new.due {
             Some(Due::At(n)) => *n > old_ts,
             Some(Due::Date(d)) => *d > local_date(old_ts, &self.tz),
-            None => new.is_none(),
+            None => false,
         };
         // A due that moves forward is a completion elsewhere, or a postpone;
         // the sync data cannot tell them apart. Postponing usually happens
@@ -734,7 +735,9 @@ impl State {
                 let new_ids: HashMap<&str, &Task> =
                     new.iter().map(|t| (t.id.as_str(), t)).collect();
                 for (id, o) in &old {
-                    self.detect_done(o, new_ids.get(id.as_str()).copied(), now);
+                    if let Some(t) = new_ids.get(id.as_str()) {
+                        self.detect_done(o, t, now);
+                    }
                 }
                 self.tasks.retain(|t| t.account != account);
                 self.tasks.extend(new);
@@ -745,7 +748,7 @@ impl State {
                 }
                 for t in &upsert {
                     if let Some(o) = old.get(&t.id) {
-                        self.detect_done(o, Some(t), now);
+                        self.detect_done(o, t, now);
                     }
                 }
                 let ids: HashSet<String> =
@@ -754,10 +757,16 @@ impl State {
                 self.tasks.extend(upsert);
             }
         }
-        let mine: Vec<&Task> = self.tasks.iter().filter(|t| t.account == account).collect();
-        if !self.unsaved_tasks.contains(account) && mine.iter().copied().eq(before.iter()) {
-            return;
+        let mine = self.tasks.iter().filter(|t| t.account == account);
+        if self.unsaved_tasks.contains(account) || !mine.eq(before.iter()) {
+            self.save_tasks(account);
         }
+    }
+
+    /// Write the tasks of `account` to the cache; a later sync tries again if
+    /// that fails.
+    fn save_tasks(&mut self, account: &str) {
+        let mine: Vec<&Task> = self.tasks.iter().filter(|t| t.account == account).collect();
         match self
             .store
             .replace_tasks(account, &mine, self.tz.iana_name())
@@ -1650,9 +1659,10 @@ impl Engine {
             };
         }
         let mut st = self.st();
-        // The change is ours; the next sync may not mention it.
-        st.unsaved_tasks.insert(task.account.clone());
         apply(&mut st, &task, extra);
+        // The next sync may not mention our own change, and after a restart
+        // the old due date would look like one that was done elsewhere.
+        st.save_tasks(&task.account);
         Acted::Done
     }
 
