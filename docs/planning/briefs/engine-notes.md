@@ -110,21 +110,24 @@ thyme account list | remove <id>
 - **Times for clients:** `DayView` and `LockSnapshot` carry `now_epoch`, `tz` and `utc_offset_min`, so clients use the daemon's clock and zone (review L6). Blocks ending at or after midnight end at `"24:00"` with `end_day_label` (H5), and a `next` on another day has a `day_label` (H4).
 - **RRULE:** `thyme-providers/src/recur.rs` expands rules on `jiff`. No jiff-based crate was mature enough in December 2026 (`occur` was three weeks old and `jiff-rrule` four days old, each with one maintainer).
   - **Local time:** rules expand in the wall time of DTSTART's zone, so a series keeps its local hour across DST. A time in a DST gap moves forward by the gap; an ambiguous time is the first of the two.
+  - **`HOURLY`** counts wall-clock hours, so every 8 hours from 06:00 stays at 06:00, 14:00 and 22:00. On the spring change day an hour that doesn't exist falls on the next one (shown once, but both count towards `COUNT`), and the time between two occurrences is an hour shorter. On the autumn day the repeated hour shows once, and that time is an hour longer.
   - **`UNTIL`:** on an all-day series only its date counts (H2). With a timed start, a date-only `UNTIL` lasts to the end of that day in the start's zone, and a floating one is read in that zone (H6).
   - **Fallback:** an unsupported rule, or an `UNTIL` before DTSTART, keeps one occurrence. An unsupported rule logs the UID's hash at debug.
   - **DTSTART that doesn't match its rule** is not an occurrence, as before (RFC 5545 leaves this undefined).
-  - **Bounds:** work is counted in steps of about one day: 100,000 per series and 10 million per feed (about 0.2 s in a release build). Series past the feed's limit show nothing. UIDs over 1 KiB are hashed, and longer titles are cut.
+  - **Bounds:** work is counted in steps of about one day (an hour for `HOURLY`): 100,000 per series and 10 million per feed (about 0.2 s in a release build). Series past the feed's limit show nothing. UIDs over 1 KiB are hashed, and longer titles are cut.
+  - **Memory:** the ICS parser reads a feed line by line and copies only folded lines. It keeps at most 40,000 `VEVENT`s and 200,000 `EXDATE`/`RDATE` values, and warns when it leaves some out. The worst feed under the 8 MiB cap adds about 14 MB (229 MB before); `tests/ics_memory.rs` holds it under 24 MB, because the systemd unit stops the daemon at 64 MB.
   - **Differences from `rrule` 0.14**, from 24,000 random rules, also checked against `occur` and python-dateutil:
     - `BYDAY=1MO,FR` gives both kinds of day; `rrule` kept only days matching both.
     - `BYDAY=-5FR` works; `rrule` refused it.
     - Times in a DST gap are kept; `rrule` dropped them, and refused a DTSTART in a gap or overlap.
     - `BYSETPOS` in a weekly rule counts from the start of the first week; `rrule` counted from DTSTART.
+    - `BYWEEKNO` without `BYDAY` uses DTSTART's weekday (RFC 5545 §3.3.10); `rrule` gave all seven days. Week numbers match the ISO calendar; `rrule` and dateutil put some days around New Year in the wrong week.
 - **Time zones:** a `TZID` can be an IANA name or a Windows name (CLDR's default mapping). Anything else falls back to the user's zone.
 - **Changed occurrences:** `RDATE` adds occurrences (a period gives only its start). A `RECURRENCE-ID` override also shows when it moves an occurrence into the window from outside.
 - **Bad provider data:**
   - **ICS:** a 200 response must open with `BEGIN:VCALENDAR` and close with `END:VCALENDAR`, or the sync fails and the old events stay. A calendar without events still clears the list.
   - **Todoist sync token:** a 400 on an incremental sync drops the token and retries once with a full sync. Todoist's docs name no error for a stale token, only 400 for a bad request. Auth, rate-limit and server errors keep the token.
-  - **Todoist items:** an odd priority, duration or deadline is dropped. Any other unreadable item is skipped and counted in a warning, with ids at debug and never the title. If a full sync has no readable item at all, it fails. The engine can't tell a skipped item from a deleted one, so after a full sync it can log a skipped routine task as done.
+  - **Todoist items:** an odd priority, duration or deadline is dropped. Any other unreadable item is skipped and counted in a warning, with ids at debug and never the title. If a full sync has no readable item at all, it fails. `Delta.skipped` lists their global ids, so the engine can tell a skipped task from a deleted one. It doesn't read the field yet, so after a full sync it can still log a skipped routine task as done.
 - **Lock timeline:** blocks that ended over an hour ago are dropped first, then the oldest past ones, so the next 12 fit (L1).
 - **Busy blocks:** ICS events titled `Busy` (or untitled) become `busy` timeline blocks.
 - **Bin days:** a title with the word bin, bins, recycling, rubbish, trash, garbage or compost shows as `bin` in Ahead, even when it is a routine task.
@@ -144,7 +147,7 @@ thyme account list | remove <id>
 - **Recurrence history:**
   - The "Every 2 days, missed the last 4" reason needs history we don't have, so recurring overdue chores read "Every week, catch up".
   - The week strip's done/missed counts come only from the local log, starting at install.
-- **ICS:** `FREQ=HOURLY`, `MINUTELY` and `SECONDLY`, `BYWEEKNO`, `BYYEARDAY`, `RSCALE` and more than 48 times a day fall back to one occurrence (`rrule` expanded the first five). `EXRULE`, `RANGE=THISANDFUTURE`, the length of an `RDATE` period, and custom `VTIMEZONE` rules are ignored.
+- **ICS:** `FREQ=MINUTELY` and `SECONDLY`, `RSCALE`, `HOURLY` on an all-day event and more than 48 times a day (or an hour, for `HOURLY`) fall back to one occurrence. The log warns with a count per feed when that count changes. `EXRULE`, `RANGE=THISANDFUTURE`, the length of an `RDATE` period, and custom `VTIMEZONE` rules are ignored.
 - **Month dots:** they cover the sync window (today − 7 to today + 9 days), not the whole month.
 - **Not built (later milestones):** `Settings1` (KCM), nudges, notifications, DND, the Unix-socket API and the 72 h soak.
 - **Identifiers:** every name comes from `thyme_model::ids`, except the zbus `#[interface(name = …)]` and `#[proxy]` literals, which the macros require. A contract test checks the served names against `ids`. A rename also touches `packaging/dbus/io.github.tahmidul612.Thyme.service.in`.

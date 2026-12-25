@@ -52,6 +52,10 @@ pub struct Delta {
     pub events: Option<Vec<Event>>,
     /// Routine occurrences the provider knows were done.
     pub done: Vec<DoneRecord>,
+    /// Global ids of tasks the source sent but we couldn't read. They are in
+    /// neither list of `tasks`, and they are not done or deleted. An item
+    /// without a readable id is only counted in the log.
+    pub skipped: Vec<String>,
 }
 
 /// A completed occurrence of a recurring task.

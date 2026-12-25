@@ -1,27 +1,33 @@
 //! RFC 5545 recurrence rules (`RRULE`) on `jiff`.
 //!
-//! This covers what calendar feeds use: `DAILY`, `WEEKLY`, `MONTHLY` and
-//! `YEARLY` with `INTERVAL`, `COUNT`, `UNTIL`, `WKST`, `BYMONTH`,
-//! `BYMONTHDAY`, `BYDAY`, `BYHOUR`, `BYMINUTE`, `BYSECOND` and `BYSETPOS`.
-//! [`Rule::parse`] refuses everything else, and the caller keeps one
-//! occurrence.
+//! This covers what calendar feeds use: every frequency from `HOURLY` to
+//! `YEARLY` and every rule part of RFC 5545. [`Rule::parse`] refuses
+//! `MINUTELY`, `SECONDLY` and extensions such as `RSCALE`, and the caller
+//! keeps one occurrence.
 //!
 //! Rules expand in local wall time and each result is then placed in the
 //! series' zone, so a 09:00 series stays at 09:00 across DST. A time inside a
 //! DST gap moves forward by the gap, and an ambiguous time is its first
 //! occurrence (RFC 5545 §3.3.5).
 //!
-//! Rules are untrusted. Work is counted in [`Budget`] steps, one per day
-//! looked at, so a rule that never matches still ends.
+//! `HOURLY` counts wall-clock hours too, so every 8 hours from 06:00 is
+//! 06:00, 14:00 and 22:00 all year. When the clocks go forward, an hour that
+//! doesn't exist falls on the next one and shows once. When they go back,
+//! the repeated hour shows once.
+//!
+//! Rules are untrusted. Work is counted in [`Budget`] steps, one per day (or
+//! hour, for `HOURLY`) looked at, so a rule that never matches still ends.
 
 use jiff::civil::{Date, DateTime, Time, Weekday};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
 
-/// Most steps one series may use: about 270 years of days.
+/// Most steps one series may use: about 270 years of days or 11 of hours.
+/// Only a rule with `COUNT` has to walk from its start.
 const MAX_STEPS_PER_SERIES: u32 = 100_000;
-/// Most times per day from `BYHOUR` × `BYMINUTE` × `BYSECOND`.
-const MAX_TIMES_PER_DAY: usize = 48;
+/// Most times per day from `BYHOUR` × `BYMINUTE` × `BYSECOND`, or per hour
+/// for `HOURLY`.
+const MAX_TIMES: usize = 48;
 
 /// Steps left for a whole feed.
 #[derive(Debug)]
@@ -46,12 +52,13 @@ pub(crate) enum RuleError {
     Part,
     #[error("{0} is not allowed with this frequency")]
     NotWithFrequency(&'static str),
-    #[error("too many times per day")]
+    #[error("too many times per day or hour")]
     TooManyTimes,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Freq {
+    Hourly,
     Daily,
     Weekly,
     Monthly,
@@ -142,6 +149,10 @@ pub(crate) struct Rule {
     /// Bit `n` for month `n`; zero for any.
     months: u16,
     month_days: Positions,
+    /// Days of the year, sorted; negative from the end.
+    year_days: Vec<i16>,
+    /// Week numbers, for weeks that start on `week_start`.
+    weeks: Positions,
     /// Weekdays without an ordinal, bit 0 for Monday.
     weekdays: u8,
     /// Weekdays with an ordinal (`2MO`, `-1FR`), Monday first.
@@ -217,6 +228,8 @@ impl Rule {
             week_start: Weekday::Monday,
             months: 0,
             month_days: Positions::default(),
+            year_days: Vec::new(),
+            weeks: Positions::default(),
             weekdays: 0,
             nth_weekdays: [Positions::default(); 7],
             hours: Vec::new(),
@@ -251,6 +264,7 @@ impl Rule {
         match key {
             "FREQ" => {
                 self.freq = match v {
+                    "HOURLY" => Freq::Hourly,
                     "DAILY" => Freq::Daily,
                     "WEEKLY" => Freq::Weekly,
                     "MONTHLY" => Freq::Monthly,
@@ -270,6 +284,12 @@ impl Rule {
             "BYMONTHDAY" => {
                 for n in numbers(v, "BYMONTHDAY", -31, 31)? {
                     self.month_days.insert(n);
+                }
+            }
+            "BYYEARDAY" => self.year_days = numbers(v, "BYYEARDAY", -366, 366)?,
+            "BYWEEKNO" => {
+                for n in numbers(v, "BYWEEKNO", -53, 53)? {
+                    self.weeks.insert(n);
                 }
             }
             "BYDAY" => self.set_by_day(v)?,
@@ -302,20 +322,41 @@ impl Rule {
 
     fn check(&self) -> Result<(), RuleError> {
         let has_nth = self.nth_weekdays.iter().any(|p| !p.is_empty());
-        if has_nth && matches!(self.freq, Freq::Daily | Freq::Weekly) {
+        if has_nth && !matches!(self.freq, Freq::Monthly | Freq::Yearly) {
             return Err(RuleError::NotWithFrequency("an ordinal BYDAY"));
+        }
+        if has_nth && !self.weeks.is_empty() {
+            return Err(RuleError::NotWithFrequency(
+                "an ordinal BYDAY with BYWEEKNO",
+            ));
+        }
+        if !self.weeks.is_empty() && self.freq != Freq::Yearly {
+            return Err(RuleError::NotWithFrequency("BYWEEKNO"));
+        }
+        if !self.year_days.is_empty() && !matches!(self.freq, Freq::Hourly | Freq::Yearly) {
+            return Err(RuleError::NotWithFrequency("BYYEARDAY"));
         }
         if self.freq == Freq::Weekly && !self.month_days.is_empty() {
             return Err(RuleError::NotWithFrequency("BYMONTHDAY"));
         }
-        let times = [&self.hours, &self.minutes, &self.seconds]
-            .iter()
-            .map(|l| l.len().max(1))
-            .product::<usize>();
-        if times > MAX_TIMES_PER_DAY {
+        // An hourly rule only filters by BYHOUR.
+        let hours = match self.freq {
+            Freq::Hourly => 1,
+            _ => self.hours.len().max(1),
+        };
+        let times = hours * self.minutes.len().max(1) * self.seconds.len().max(1);
+        if times > MAX_TIMES {
             return Err(RuleError::TooManyTimes);
         }
         Ok(())
+    }
+
+    /// Refuse a rule that doesn't fit its start: a date has no hours.
+    pub(crate) fn for_start(self, series: &Series) -> Result<Self, RuleError> {
+        if series.all_day && self.freq == Freq::Hourly {
+            return Err(RuleError::NotWithFrequency("an all-day start"));
+        }
+        Ok(self)
     }
 
     /// Whether `UNTIL` is before the start, which leaves an empty series.
@@ -349,12 +390,16 @@ impl Rule {
         let mut rule = self.clone();
         let has_day = self.weekdays != 0
             || !self.month_days.is_empty()
+            || !self.year_days.is_empty()
             || self.nth_weekdays.iter().any(|p| !p.is_empty());
         if has_day {
             return rule;
         }
         match self.freq {
-            Freq::Daily => {}
+            Freq::Hourly | Freq::Daily => {}
+            Freq::Yearly if !self.weeks.is_empty() => {
+                rule.weekdays = 1 << weekday_index(start.weekday());
+            }
             Freq::Weekly => rule.weekdays = 1 << weekday_index(start.weekday()),
             Freq::Monthly => rule.month_days.insert(i16::from(start.day())),
             Freq::Yearly => {
@@ -367,8 +412,8 @@ impl Rule {
         rule
     }
 
-    /// The wall times of one day, in order.
-    fn times(&self, series: &Series) -> Vec<Time> {
+    /// The wall times of one day, in order, or of one `hour` of it.
+    fn times(&self, series: &Series, hour: Option<i8>) -> Vec<Time> {
         let start = series.start.time();
         if series.all_day {
             return vec![start];
@@ -377,8 +422,13 @@ impl Rule {
             [] => vec![default],
             _ => list.to_vec(),
         };
+        let hours = match hour {
+            None => or(&self.hours, start.hour()),
+            Some(h) if self.hours.is_empty() || self.hours.contains(&h) => vec![h],
+            Some(_) => Vec::new(),
+        };
         let mut out = Vec::new();
-        for &h in &or(&self.hours, start.hour()) {
+        for &h in &hours {
             for &m in &or(&self.minutes, start.minute()) {
                 for &s in &or(&self.seconds, start.second()) {
                     out.extend(Time::new(h, m, s, 0));
@@ -392,11 +442,36 @@ impl Rule {
         self.months == 0 || (self.months >> d.month()) & 1 == 1
     }
 
-    /// Whether `d`, in a matching month, meets `BYMONTHDAY` and `BYDAY`.
+    fn week_matches(&self, d: Date) -> bool {
+        if self.weeks.is_empty() {
+            return true;
+        }
+        // Week 1 is the first with at least four days in the year, so a week
+        // belongs to the year of its fourth day.
+        let fourth = self.week_of(d).saturating_add(3.days());
+        let n = fourth.day_of_year();
+        self.weeks
+            .contains((n - 1) / 7, (fourth.days_in_year() - n) / 7)
+    }
+
+    /// Whether `d`, in a matching month, meets every other day part.
     fn day_matches(&self, d: Date) -> bool {
         let before = i16::from(d.day()) - 1;
         let after = i16::from(d.days_in_month()) - i16::from(d.day());
         if !self.month_days.is_empty() && !self.month_days.contains(before, after) {
+            return false;
+        }
+        if !self.year_days.is_empty() {
+            let n = d.day_of_year();
+            let from_end = n - d.days_in_year() - 1;
+            if ![n, from_end]
+                .iter()
+                .any(|n| self.year_days.binary_search(n).is_ok())
+            {
+                return false;
+            }
+        }
+        if !self.week_matches(d) {
             return false;
         }
         let day = weekday_index(d.weekday());
@@ -423,6 +498,8 @@ impl Rule {
     fn period(&self, start: Date, k: u32) -> Option<(Date, Date)> {
         let n = i64::from(k).checked_mul(i64::from(self.interval))?;
         match self.freq {
+            // One hour: see `hour_period`.
+            Freq::Hourly => None,
             Freq::Daily => {
                 let d = start.checked_add(1.day().checked_mul(n).ok()?).ok()?;
                 Some((d, d))
@@ -451,6 +528,18 @@ impl Rule {
         }
     }
 
+    /// Day and hour of the `k`th interval of an hourly rule.
+    fn hour_period(&self, start: DateTime, k: u32) -> Option<(Date, i8)> {
+        let hours = i64::from(k)
+            .checked_mul(i64::from(self.interval))?
+            .checked_add(i64::from(start.hour()))?;
+        let day = start
+            .date()
+            .checked_add(1.day().checked_mul(hours / 24).ok()?)
+            .ok()?;
+        Some((day, i8::try_from(hours % 24).ok()?))
+    }
+
     /// First day of the week holding `d`.
     fn week_of(&self, d: Date) -> Date {
         let back = d.weekday().since(self.week_start);
@@ -459,13 +548,15 @@ impl Rule {
 
     /// The last interval that starts on or before `target`, so a search can
     /// begin there and not at `DTSTART`.
-    fn periods_until(&self, start: Date, target: Date) -> u32 {
+    fn periods_until(&self, start: DateTime, target: Date) -> u32 {
+        let (start, hour) = (start.date(), i64::from(start.hour()));
         if target <= start {
             return 0;
         }
         let days = |from: Date| from.duration_until(target).as_hours() / 24;
         let years = i64::from(target.year()) - i64::from(start.year());
         let units = match self.freq {
+            Freq::Hourly => days(start) * 24 - hour,
             Freq::Daily => days(start),
             Freq::Weekly => days(self.week_of(start)) / 7,
             Freq::Monthly => years * 12 + i64::from(target.month()) - i64::from(start.month()),
@@ -494,17 +585,29 @@ impl Rule {
         let first_day = wall_date(lo).saturating_sub(1.day());
         let last_day = wall_date(until.map_or(hi, |u| u.min(hi))).saturating_add(1.day());
 
-        let times = rule.times(series);
+        let mut times = match rule.freq {
+            Freq::Hourly => Vec::new(),
+            _ => rule.times(series, None),
+        };
         let steps = MAX_STEPS_PER_SERIES.min(budget.0);
         let mut left = steps;
         let mut counted = 0u32;
         // COUNT needs every occurrence from the start; other rules can skip.
         let mut k = match self.count {
             Some(_) => 0,
-            None => rule.periods_until(start, first_day),
+            None => rule.periods_until(series.start, first_day),
         };
         let mut set = Vec::new();
-        'search: while let Some((first, last)) = rule.period(start, k) {
+        'search: loop {
+            let period = if rule.freq == Freq::Hourly {
+                rule.hour_period(series.start, k).map(|(day, hour)| {
+                    times = rule.times(series, Some(hour));
+                    (day, day)
+                })
+            } else {
+                rule.period(start, k)
+            };
+            let Some((first, last)) = period else { break };
             if first > last_day {
                 break;
             }
@@ -537,6 +640,9 @@ impl Rule {
             let Some(next) = k.checked_add(1) else { break };
             k = next;
         }
+        // Two wall times can be one moment where the clocks go forward.
+        out.times.sort_unstable();
+        out.times.dedup();
         budget.0 -= steps - left;
         out
     }
@@ -861,6 +967,185 @@ mod tests {
     }
 
     #[test]
+    fn rfc5545_year_day_and_week_number_examples() {
+        assert_eq!(
+            dates(
+                "FREQ=YEARLY;INTERVAL=3;COUNT=10;BYYEARDAY=1,100,200",
+                "1997-01-01T09:00",
+                99
+            ),
+            "1997-01-01 1997-04-10 1997-07-19 2000-01-01 2000-04-09 2000-07-18 2003-01-01 \
+             2003-04-10 2003-07-19 2006-01-01"
+        );
+        assert_eq!(
+            dates("FREQ=YEARLY;BYWEEKNO=20;BYDAY=MO", "1997-05-12T09:00", 3),
+            "1997-05-12 1998-05-11 1999-05-17"
+        );
+        // Counted from the end, across a leap year.
+        assert_eq!(
+            dates("FREQ=YEARLY;BYYEARDAY=-307", "2027-02-28T09:00", 3),
+            "2027-02-28 2028-02-29 2029-02-28"
+        );
+    }
+
+    #[test]
+    fn week_numbers_cross_the_new_year() {
+        // Week 1 of 2026 starts on 29 December 2025; 2026 has 53 weeks.
+        assert_eq!(
+            dates("FREQ=YEARLY;BYWEEKNO=1;BYDAY=MO,FR", "2025-12-01T09:00", 4),
+            "2025-12-29 2026-01-02 2027-01-04 2027-01-08"
+        );
+        for week in ["53", "-1"] {
+            let rule = format!("FREQ=YEARLY;BYWEEKNO={week};BYDAY=MO,FR");
+            assert_eq!(
+                dates(&rule, "2026-12-01T09:00", 2),
+                "2026-12-28 2027-01-01",
+                "{rule}"
+            );
+        }
+        // WKST moves the weeks: from Sunday, 2027 starts its week 1 on 3
+        // January, and 1 January 2026 is in a week 53.
+        assert_eq!(
+            dates(
+                "FREQ=YEARLY;BYWEEKNO=1;BYDAY=SU;WKST=SU",
+                "2026-01-01T09:00",
+                2
+            ),
+            "2026-01-04 2027-01-03"
+        );
+    }
+
+    #[test]
+    fn week_numbers_match_the_iso_calendar() {
+        let rules: Vec<_> = (1..=53)
+            .map(|n| {
+                let from_end = Rule::parse(&format!("FREQ=YEARLY;BYWEEKNO=-{n}")).unwrap();
+                (
+                    Rule::parse(&format!("FREQ=YEARLY;BYWEEKNO={n}")).unwrap(),
+                    from_end,
+                )
+            })
+            .collect();
+        let mut day = jiff::civil::date(2019, 12, 1);
+        while day.year() < 2034 {
+            let iso = day.iso_week_date();
+            let last = jiff::civil::date(iso.year(), 12, 28).iso_week_date().week();
+            for (n, (rule, from_end)) in (1i8..).zip(&rules) {
+                assert_eq!(rule.week_matches(day), iso.week() == n, "{day} {n}");
+                assert_eq!(
+                    from_end.week_matches(day),
+                    last + 1 - iso.week() == n,
+                    "{day} -{n}"
+                );
+            }
+            day = day.tomorrow().unwrap();
+        }
+    }
+
+    #[test]
+    fn a_week_number_alone_uses_the_weekday_of_the_start() {
+        // rrule and python-dateutil gave all seven days of the week.
+        assert_eq!(
+            dates("FREQ=YEARLY;BYWEEKNO=20", "2026-05-13T09:00", 3),
+            "2026-05-13 2027-05-19 2028-05-17"
+        );
+    }
+
+    #[test]
+    fn hourly_rules() {
+        // RFC 5545: every 3 hours from 9 AM to 5 PM on a day.
+        assert_eq!(
+            walls(
+                "FREQ=HOURLY;INTERVAL=3;UNTIL=19970902T210000Z",
+                NY,
+                "1997-09-02T09:00",
+                9
+            ),
+            [
+                "1997-09-02 09:00 -0400",
+                "1997-09-02 12:00 -0400",
+                "1997-09-02 15:00 -0400"
+            ]
+        );
+        assert_eq!(
+            walls(
+                "FREQ=HOURLY;INTERVAL=8;BYDAY=MO",
+                "UTC",
+                "2026-06-07T22:15",
+                4
+            ),
+            [
+                "2026-06-08 06:15 +0000",
+                "2026-06-08 14:15 +0000",
+                "2026-06-08 22:15 +0000",
+                "2026-06-15 06:15 +0000"
+            ]
+        );
+        assert_eq!(
+            walls(
+                "FREQ=HOURLY;BYHOUR=9,10;BYMINUTE=0,30;BYSETPOS=-1",
+                "UTC",
+                "2026-06-07T09:00",
+                3
+            ),
+            [
+                "2026-06-07 09:30 +0000",
+                "2026-06-07 10:30 +0000",
+                "2026-06-08 09:30 +0000"
+            ]
+        );
+    }
+
+    #[test]
+    fn hourly_rules_keep_wall_hours_when_the_clocks_change() {
+        // Every 8 hours stays at 06:00, 14:00 and 22:00.
+        assert_eq!(
+            walls("FREQ=HOURLY;INTERVAL=8", NY, "2026-03-07T22:00", 3),
+            [
+                "2026-03-07 22:00 -0500",
+                "2026-03-08 06:00 -0400",
+                "2026-03-08 14:00 -0400"
+            ]
+        );
+        assert_eq!(
+            walls("FREQ=HOURLY;INTERVAL=8", NY, "2026-10-31T22:00", 3),
+            [
+                "2026-10-31 22:00 -0400",
+                "2026-11-01 06:00 -0500",
+                "2026-11-01 14:00 -0500"
+            ]
+        );
+        // Forward: 02:00 is 03:00, which shows once but uses up two of COUNT.
+        assert_eq!(
+            walls("FREQ=HOURLY;COUNT=5", NY, "2026-03-08T00:00", 9),
+            [
+                "2026-03-08 00:00 -0500",
+                "2026-03-08 01:00 -0500",
+                "2026-03-08 03:00 -0400",
+                "2026-03-08 04:00 -0400"
+            ]
+        );
+        // A dose at 02:00 is not lost.
+        assert_eq!(
+            walls("FREQ=HOURLY;INTERVAL=8", NY, "2026-03-07T18:00", 3),
+            [
+                "2026-03-07 18:00 -0500",
+                "2026-03-08 03:00 -0400",
+                "2026-03-08 10:00 -0400"
+            ]
+        );
+        // Back: 01:00 happens twice and shows the first time.
+        assert_eq!(
+            walls("FREQ=HOURLY", NY, "2026-11-01T00:00", 3),
+            [
+                "2026-11-01 00:00 -0400",
+                "2026-11-01 01:00 -0400",
+                "2026-11-01 02:00 -0500"
+            ]
+        );
+    }
+
+    #[test]
     fn keeps_the_local_hour_across_dst() {
         assert_eq!(
             walls("FREQ=WEEKLY", "Europe/London", "2026-10-18T09:00", 3),
@@ -933,6 +1218,9 @@ mod tests {
         let s = series("Europe/London", "2001-01-31T07:30");
         let lo: Timestamp = "2026-05-01T00:00:00Z".parse().unwrap();
         for rule in [
+            "FREQ=HOURLY;INTERVAL=7",
+            "FREQ=YEARLY;INTERVAL=2;BYWEEKNO=1,-1",
+            "FREQ=YEARLY;BYYEARDAY=-1,60",
             "FREQ=DAILY;INTERVAL=13",
             "FREQ=WEEKLY;INTERVAL=3;BYDAY=SU,WE;WKST=SU",
             "FREQ=MONTHLY;INTERVAL=5",
@@ -945,7 +1233,7 @@ mod tests {
             let got = expand(rule);
             assert_eq!(got.times.len(), 5, "{rule}");
             // COUNT turns skipping off.
-            let want = expand(&format!("{rule};COUNT=9999"));
+            let want = expand(&format!("{rule};COUNT=99999"));
             assert_eq!(got, want, "{rule}");
         }
     }
@@ -956,8 +1244,10 @@ mod tests {
             "",
             "COUNT=3",
             "FREQ",
-            "FREQ=HOURLY",
+            "FREQ=MINUTELY",
             "FREQ=SECONDLY",
+            "FREQ=HOURLY;BYDAY=1MO",
+            "FREQ=HOURLY;BYWEEKNO=3",
             "FREQ=DAILY;FREQ=WEEKLY",
             "FREQ=DAILY;INTERVAL=0",
             "FREQ=DAILY;INTERVAL=-1",
@@ -974,8 +1264,12 @@ mod tests {
             "FREQ=MONTHLY;BYMONTHDAY=0",
             "FREQ=MONTHLY;BYMONTHDAY=32",
             "FREQ=YEARLY;BYMONTH=13",
-            "FREQ=YEARLY;BYWEEKNO=20",
-            "FREQ=YEARLY;BYYEARDAY=100",
+            "FREQ=YEARLY;BYWEEKNO=54",
+            "FREQ=YEARLY;BYWEEKNO=0",
+            "FREQ=YEARLY;BYWEEKNO=20;BYDAY=1MO",
+            "FREQ=MONTHLY;BYWEEKNO=20",
+            "FREQ=YEARLY;BYYEARDAY=367",
+            "FREQ=DAILY;BYYEARDAY=100",
             "FREQ=YEARLY;BYSETPOS=367",
             "FREQ=DAILY;BYHOUR=24",
             "FREQ=DAILY;BYHOUR=1,2,3,4,5,6,7;BYMINUTE=1,2,3,4,5,6,7",
@@ -999,6 +1293,11 @@ mod tests {
                 "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30",
                 "FREQ=MONTHLY;BYDAY=53MO;UNTIL=99991231T235959Z",
                 "FREQ=DAILY;BYSETPOS=366",
+                "FREQ=HOURLY;COUNT=4294967295",
+                "FREQ=HOURLY;INTERVAL=4294967295",
+                "FREQ=HOURLY;BYMONTH=2;BYMONTHDAY=30",
+                "FREQ=HOURLY;INTERVAL=2;BYHOUR=1;BYYEARDAY=366,-366",
+                "FREQ=YEARLY;BYWEEKNO=53;BYYEARDAY=100",
                 "FREQ=YEARLY;BYMONTHDAY=31,30,29;BYDAY=MO,TU,WE,TH,FR,SA,SU;BYHOUR=0,1,2;BYSETPOS=-366",
             ] {
                 for zone in [NY, "Pacific/Kiritimati"] {
