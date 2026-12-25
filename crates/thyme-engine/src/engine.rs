@@ -37,7 +37,7 @@ use crate::nudges::{
 use crate::review::{Coverage, is_movable, moved_to_today};
 use crate::sanitize::{sanitize, to_bounded_json};
 use crate::store::{HealthRow, LogEntry, Store, StoreError};
-use crate::views::{self, LockInput, ViewInput};
+use crate::views::{self, LockInput, Seen, ViewInput};
 
 /// After this long without a good sync the data is stale, unless the
 /// configured interval is longer.
@@ -51,6 +51,9 @@ const MAX_TITLE_CHARS: usize = 500;
 const SYNC_GRACE: Duration = Duration::from_secs(2);
 /// Longest the scheduler sleeps without re-checking.
 const MAX_SLEEP: Duration = Duration::from_mins(15);
+/// Before an action, data older than this is synced again: it could be from
+/// before the computer slept.
+const ACT_ON_DATA_FROM: SignedDuration = SignedDuration::from_secs(10);
 /// Kv key of the lock control state.
 const LOCK_KEY: &str = "lock_control";
 /// Kv key of the ledger of sent nudges.
@@ -198,7 +201,26 @@ impl Default for EngineOptions {
 #[derive(Debug, Clone)]
 struct Slot {
     account: AccountConfig,
-    provider: Arc<tokio::sync::Mutex<AnyProvider>>,
+    provider: Arc<tokio::sync::Mutex<Connection>>,
+}
+
+#[derive(Debug)]
+struct Connection {
+    provider: AnyProvider,
+    /// When what we hold was last known to match the source; `None` before
+    /// the first sync and after an action with an unknown outcome.
+    synced: Option<Timestamp>,
+}
+
+/// How an action went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Acted {
+    Done,
+    /// Nothing was sent: the task is no longer what the action was meant for.
+    Outdated,
+    Failed,
+    /// The account could not be reached.
+    Unreachable,
 }
 
 #[derive(Debug, Clone)]
@@ -466,6 +488,12 @@ impl State {
         self.tasks.extend(tasks);
         self.events.extend(events);
         self.find_mirrors();
+    }
+
+    fn set_due(&mut self, task_id: &str, due: Due) {
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.id == task_id) {
+            t.due = Some(due);
+        }
     }
 
     fn find_mirrors(&mut self) {
@@ -847,7 +875,10 @@ impl Engine {
         };
         let slot = |account: AccountConfig, p: AnyProvider| Slot {
             account,
-            provider: Arc::new(tokio::sync::Mutex::new(p)),
+            provider: Arc::new(tokio::sync::Mutex::new(Connection {
+                provider: p,
+                synced: None,
+            })),
         };
         let mut providers: Vec<Slot> = Vec::new();
         let mut health: HashMap<String, Health> = HashMap::new();
@@ -1002,12 +1033,20 @@ impl Engine {
         for s in slots {
             // Held until the result is applied, so an action on this account
             // cannot land between the two and be undone.
-            let mut p = s.provider.lock().await;
-            let result = p.sync(&ctx).await;
-            self.st().apply(&s.account.id, result, ctx.now);
+            let mut conn = s.provider.lock().await;
+            self.sync_account(&s.account.id, &mut conn, &ctx).await;
         }
         self.st().last_sync = Some(ctx.now);
         self.recompute();
+    }
+
+    /// Sync one account and apply the result. Returns whether it worked.
+    async fn sync_account(&self, account: &str, conn: &mut Connection, ctx: &SyncContext) -> bool {
+        let result = conn.provider.sync(ctx).await;
+        let ok = result.is_ok();
+        conn.synced = ok.then_some(ctx.now);
+        self.st().apply(account, result, ctx.now);
+        ok
     }
 
     /// Build the provider for one account from its secret.
@@ -1143,7 +1182,9 @@ impl Engine {
 
     /// `Agenda1.Today()` JSON.
     pub fn today_json(&self) -> String {
-        self.with_input(|inp, _| serde_json::to_string(&views::day_view(inp)).unwrap_or_default())
+        self.with_input(|inp, _| {
+            serde_json::to_string(&views::client_day_view(inp)).unwrap_or_default()
+        })
     }
 
     /// `Agenda1.Ahead(days)` JSON.
@@ -1252,7 +1293,7 @@ impl Engine {
             }
         }
         let fp = self.with_input(|inp, st| {
-            let mut day = views::day_view(inp);
+            let mut day = views::client_day_view(inp);
             let mut ahead = views::ahead_view(inp, 7);
             day.generation = 0;
             day.now.clear();
@@ -1435,22 +1476,86 @@ impl Engine {
         self.recompute();
     }
 
-    fn find_task(&self, id: &str) -> Option<Task> {
-        self.st().tasks.iter().find(|t| t.id == id).cloned()
+    /// The connection of `account`, locked. The accounts may be reconnected
+    /// while we wait, so check that it is still the one in use.
+    async fn connection(&self, account: &str) -> Option<tokio::sync::OwnedMutexGuard<Connection>> {
+        let current = || {
+            let slots = self.slots();
+            let slot = slots.iter().find(|s| s.account.id == account);
+            slot.map(|s| s.provider.clone())
+        };
+        loop {
+            let provider = current()?;
+            let conn = provider.clone().lock_owned().await;
+            if current().is_some_and(|p| Arc::ptr_eq(&p, &provider)) {
+                return Some(conn);
+            }
+        }
     }
 
-    async fn act(&self, task: &Task, action: Action) -> Result<(), ProviderError> {
-        let tz = self.st().tz.clone();
-        let slot = self
-            .slots()
-            .iter()
-            .find(|s| s.account.id == task.account)
-            .cloned()
-            .ok_or(ProviderError::Unsupported("account not connected"))?;
-        slot.provider.lock().await.act(&action, &tz).await?;
+    /// Change a task at its provider, if it is still the one the user meant.
+    ///
+    /// `expected` is the occurrence the user saw; `None`
+    /// takes the one we hold when the call arrives. Everything that decides
+    /// happens under the account's lock, after a sync if our data is old:
+    /// `plan` says what to send (`None` for nothing), and `apply` makes the
+    /// same change here. The next action or sync starts from its result.
+    async fn act<T>(
+        &self,
+        task_id: &str,
+        expected: Option<Seen>,
+        plan: impl FnOnce(&Task) -> Option<(Action, T)>,
+        apply: impl FnOnce(&mut State, &Task, T),
+    ) -> Acted {
+        let find = |seen: Option<&Seen>| {
+            let st = self.st();
+            let mut tasks = st.tasks.iter();
+            tasks
+                .find(|t| t.id == task_id && seen.is_none_or(|s| t.due == s.0))
+                .cloned()
+        };
+        let Some(seen) = find(expected.as_ref()) else {
+            tracing::info!(task = task_id, "action out of date");
+            return Acted::Outdated;
+        };
+        let Some(mut conn) = self.connection(&seen.account).await else {
+            tracing::warn!(task = task_id, "action failed: account not connected");
+            return Acted::Failed;
+        };
+        let ctx = self.sync_ctx();
+        let age = conn.synced.map(|t| ctx.now.duration_since(t));
+        if !age.is_some_and(|a| (SignedDuration::ZERO..=ACT_ON_DATA_FROM).contains(&a)) {
+            let ok = self.sync_account(&seen.account, &mut conn, &ctx).await;
+            self.recompute();
+            if !ok {
+                return Acted::Unreachable;
+            }
+        }
+        let planned =
+            find(Some(&Seen(seen.due.clone()))).and_then(|t| plan(&t).map(|(a, x)| (t, a, x)));
+        let Some((task, action, extra)) = planned else {
+            tracing::info!(task = task_id, "action out of date");
+            return Acted::Outdated;
+        };
+        if let Err(e) = conn.provider.act(&action, &ctx.tz).await {
+            tracing::warn!(task = task_id, error = %e, "action failed");
+            if !e.is_refusal() {
+                // It may have worked: find out before anything else is sent.
+                conn.synced = None;
+                self.refresh.notify_one();
+            }
+            return match e {
+                ProviderError::Network(_)
+                | ProviderError::RateLimited
+                | ProviderError::Unauthorized => Acted::Unreachable,
+                _ => Acted::Failed,
+            };
+        }
+        let mut st = self.st();
         // The change is ours; the next sync may not mention it.
-        self.st().unsaved_tasks.insert(task.account.clone());
-        Ok(())
+        st.unsaved_tasks.insert(task.account.clone());
+        apply(&mut st, &task, extra);
+        Acted::Done
     }
 
     /// What to learn if `action` on `task` succeeds. Call it before the
@@ -1478,30 +1583,34 @@ impl Engine {
 
     /// `Agenda1.Complete`.
     pub async fn complete(&self, task_id: &str) -> bool {
-        let Some(task) = self.find_task(task_id) else {
-            return false;
+        self.complete_if_due(task_id, None).await
+    }
+
+    /// [`Engine::complete`], only if the task is due at `expected`, when
+    /// given. Otherwise the id from a view says which occurrence was meant.
+    pub async fn complete_if_due(&self, task_id: &str, expected: Option<&Due>) -> bool {
+        let (id, shown) = views::split_occurrence(task_id);
+        let expected = expected.map(|d| Seen(Some(d.clone()))).or(shown);
+        let unnamed = expected.is_none();
+        let plan = |task: &Task| {
+            // A plain id doesn't say which occurrence was meant. No view
+            // offers a repeating task before its day, so then it was an
+            // earlier one, which is done.
+            if unnamed && task.recurring && self.is_after_today(task) {
+                return None;
+            }
+            let close = Action::Close {
+                native_id: task.native_id.clone(),
+                occurrence: task.due.clone(),
+            };
+            Some((close, self.lesson(task, thyme_rank::Action::Completed)))
         };
-        let lesson = self.lesson(&task, thyme_rank::Action::Completed);
-        let result = self
-            .act(
-                &task,
-                Action::Close {
-                    native_id: task.native_id.clone(),
-                },
-            )
-            .await;
-        if let Err(e) = result {
-            tracing::warn!(task = task_id, error = %e, "complete failed");
-            return false;
-        }
-        tracing::info!(task = task_id, "completed");
         let now = self.now();
-        {
-            let mut st = self.st();
+        let apply = |st: &mut State, task: &Task, lesson: Option<thyme_rank::Event>| {
             if let Some(l) = &lesson {
                 st.learning.record(l);
             }
-            if task.recurring && thyme_routine::is_routine_task(&task, &st.cfg.routine) {
+            if task.recurring && thyme_routine::is_routine_task(task, &st.cfg.routine) {
                 let time = match task.due {
                     Some(Due::At(ts)) if local_date(ts, &st.tz) == local_date(now, &st.tz) => {
                         clock_of(ts, &st.tz)
@@ -1520,89 +1629,98 @@ impl Engine {
             // It leaves the views now; a recurring task returns with its next date at the next sync.
             st.tasks.retain(|t| t.id != task.id);
             st.closed.push(task.clone());
+        };
+        if self.act(id, expected, plan, apply).await != Acted::Done {
+            return false;
         }
+        tracing::info!(task = id, "completed");
         self.after_action();
         true
     }
 
+    fn is_after_today(&self, task: &Task) -> bool {
+        let now = self.now();
+        let st = self.st();
+        let today = local_date(now, &st.tz);
+        match task.due {
+            Some(Due::At(ts)) => local_date(ts, &st.tz) > today,
+            Some(Due::Date(d)) => d > today,
+            None => false,
+        }
+    }
+
     /// `Agenda1.Snooze`.
     pub async fn snooze(&self, task_id: &str, preset: SnoozePreset) -> bool {
-        let Some(task) = self.find_task(task_id) else {
-            return false;
+        self.snooze_if_due(task_id, preset, None).await
+    }
+
+    /// [`Engine::snooze`] with the check of [`Engine::complete_if_due`].
+    pub async fn snooze_if_due(
+        &self,
+        task_id: &str,
+        preset: SnoozePreset,
+        expected: Option<&Due>,
+    ) -> bool {
+        let (id, shown) = views::split_occurrence(task_id);
+        let expected = expected.map(|d| Seen(Some(d.clone()))).or(shown);
+        let plan = |task: &Task| {
+            // Contract: recurring tasks are never rescheduled (their
+            // recurrence could be lost).
+            if task.recurring {
+                tracing::info!(task = id, "snooze refused: recurring task");
+                return None;
+            }
+            let tz = self.st().tz.clone();
+            let due = snooze_due(task, preset, self.now(), &tz)?;
+            let lesson = self.lesson(task, thyme_rank::Action::Snoozed);
+            Some((reschedule(task, &due), (due, lesson)))
         };
-        // Contract: recurring tasks are never rescheduled (their recurrence
-        // could be lost). Checked here on the engine's own data, which also
-        // covers tasks loaded from the cache before any provider sync.
-        if task.recurring {
-            tracing::info!(task = task_id, "snooze refused: recurring task");
-            return false;
-        }
-        let due = {
-            let st = self.st();
-            snooze_due(&task, preset, self.now(), &st.tz)
-        };
-        let Some(due) = due else { return false };
-        let lesson = self.lesson(&task, thyme_rank::Action::Snoozed);
-        let action = Action::Reschedule {
-            native_id: task.native_id.clone(),
-            due: due.clone(),
-        };
-        if let Err(e) = self.act(&task, action).await {
-            tracing::warn!(task = task_id, error = %e, "snooze failed");
-            return false;
-        }
-        tracing::info!(task = task_id, "snoozed");
-        {
-            let mut st = self.st();
+        let apply = |st: &mut State, task: &Task, (due, lesson)| {
             if let Some(l) = &lesson {
                 st.learning.record(l);
             }
-            if let Some(t) = st.tasks.iter_mut().find(|t| t.id == task.id) {
-                t.due = Some(due);
-            }
+            st.set_due(&task.id, due);
+        };
+        if self.act(id, expected, plan, apply).await != Acted::Done {
+            return false;
         }
+        tracing::info!(task = id, "snoozed");
         self.after_action();
         true
     }
 
     /// `Agenda1.CatchUp`: advance every missed routine task to its next occurrence.
     pub async fn catch_up(&self) -> u32 {
-        let ids = self.with_input(|inp, _| thyme_routine::catch_up_plan(&views::routine(inp)));
+        let missed =
+            || self.with_input(|inp, _| thyme_routine::catch_up_plan(&views::routine(inp)));
         let mut moved = 0u32;
-        for id in ids {
-            let Some(task) = self.find_task(&id) else {
-                continue;
-            };
-            // Closing a one-off task would complete it for good.
-            if !task.recurring {
-                continue;
-            }
-            match self
-                .act(
-                    &task,
-                    Action::Close {
+        for (id, seen) in self.as_seen_now(missed()) {
+            let plan = |task: &Task| {
+                // Closing a one-off task would complete it for good.
+                (task.recurring && missed().contains(&task.id)).then(|| {
+                    let close = Action::Close {
                         native_id: task.native_id.clone(),
-                    },
-                )
-                .await
-            {
-                Ok(()) => {
-                    moved += 1;
-                    let mut st = self.st();
-                    if let Some(Due::At(ts)) = task.due {
-                        let entry = LogEntry {
-                            task_id: task.id.clone(),
-                            date: local_date(ts, &st.tz),
-                            time: clock_of(ts, &st.tz),
-                            title: task.title.clone(),
-                            done: false,
-                        };
-                        st.log(entry);
-                    }
-                    st.tasks.retain(|t| t.id != task.id);
-                    st.closed.push(task.clone());
+                        occurrence: task.due.clone(),
+                    };
+                    (close, ())
+                })
+            };
+            let apply = |st: &mut State, task: &Task, ()| {
+                if let Some(Due::At(ts)) = task.due {
+                    let entry = LogEntry {
+                        task_id: task.id.clone(),
+                        date: local_date(ts, &st.tz),
+                        time: clock_of(ts, &st.tz),
+                        title: task.title.clone(),
+                        done: false,
+                    };
+                    st.log(entry);
                 }
-                Err(e) => tracing::warn!(task = %id, error = %e, "catch-up failed"),
+                st.tasks.retain(|t| t.id != task.id);
+                st.closed.push(task.clone());
+            };
+            if self.act(&id, Some(seen), plan, apply).await == Acted::Done {
+                moved += 1;
             }
         }
         if moved > 0 {
@@ -1611,59 +1729,49 @@ impl Engine {
         moved
     }
 
+    /// Each task with its occurrence as we hold it now.
+    fn as_seen_now(&self, ids: Vec<String>) -> Vec<(String, Seen)> {
+        let st = self.st();
+        let due = |id: &String| Some(st.tasks.iter().find(|t| t.id == *id)?.due.clone());
+        ids.into_iter()
+            .filter_map(|id| due(&id).map(|d| (id, Seen(d))))
+            .collect()
+    }
+
     /// `Agenda1.MoveOverdue`: move every overdue one-off task to today.
     /// Returns how many the provider accepted.
     pub async fn move_overdue(&self) -> u32 {
-        let movable = |t: &Task, st: &State| {
+        // Today's due date for a task that may move.
+        let target = |t: &Task, st: &State| {
             let now = self.now();
-            is_movable(t, &st.cfg, now, local_date(now, &st.tz))
+            let today = local_date(now, &st.tz);
+            let due = t.due.as_ref()?;
+            is_movable(t, &st.cfg, now, today).then(|| moved_to_today(due, now, today, &st.tz))
         };
-        let ids: Vec<String> = {
+        let overdue: Vec<(String, String, Seen)> = {
             let st = self.st();
-            let tasks = st.tasks.iter().filter(|t| movable(t, &st));
-            tasks.map(|t| t.id.clone()).collect()
+            let tasks = st.tasks.iter().filter(|t| target(t, &st).is_some());
+            tasks
+                .map(|t| (t.account.clone(), t.id.clone(), Seen(t.due.clone())))
+                .collect()
         };
         let mut moved = 0u32;
         // Each attempt can take until the timeout, so an account that cannot
         // be reached twice is left for later.
         let mut unreachable: HashMap<String, u32> = HashMap::new();
-        for id in ids {
-            // A sync may have changed it since the last one was sent.
-            let (task, due) = {
-                let st = self.st();
-                let Some(t) = st.tasks.iter().find(|t| t.id == id && movable(t, &st)) else {
-                    continue;
-                };
-                let Some(due) = &t.due else { continue };
-                let now = self.now();
-                let due = moved_to_today(due, now, local_date(now, &st.tz), &st.tz);
-                (t.clone(), due)
-            };
-            if unreachable.get(&task.account).is_some_and(|n| *n >= 2) {
+        for (account, id, seen) in overdue {
+            if unreachable.get(&account).is_some_and(|n| *n >= 2) {
                 continue;
             }
-            let action = Action::Reschedule {
-                native_id: task.native_id.clone(),
-                due: due.clone(),
+            let plan = |t: &Task| {
+                let due = target(t, &self.st())?;
+                Some((reschedule(t, &due), due))
             };
-            match self.act(&task, action).await {
-                Ok(()) => {
-                    moved += 1;
-                    if let Some(t) = self.st().tasks.iter_mut().find(|t| t.id == id) {
-                        t.due = Some(due);
-                    }
-                }
-                Err(e) => {
-                    tracing::warn!(task = %id, error = %e, "move to today failed");
-                    if matches!(
-                        e,
-                        ProviderError::Network(_)
-                            | ProviderError::RateLimited
-                            | ProviderError::Unauthorized
-                    ) {
-                        *unreachable.entry(task.account).or_default() += 1;
-                    }
-                }
+            let apply = |st: &mut State, t: &Task, due| st.set_due(&t.id, due);
+            match self.act(&id, Some(seen), plan, apply).await {
+                Acted::Done => moved += 1,
+                Acted::Unreachable => *unreachable.entry(account).or_default() += 1,
+                Acted::Outdated | Acted::Failed => {}
             }
         }
         if moved > 0 {
@@ -1977,6 +2085,13 @@ fn demo_account() -> AccountConfig {
 }
 
 /// The new due for a snooze.
+fn reschedule(task: &Task, due: &Due) -> Action {
+    Action::Reschedule {
+        native_id: task.native_id.clone(),
+        due: due.clone(),
+    }
+}
+
 fn snooze_due(task: &Task, preset: SnoozePreset, now: Timestamp, tz: &TimeZone) -> Option<Due> {
     let today = local_date(now, tz);
     let time = match task.due {

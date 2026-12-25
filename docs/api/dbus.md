@@ -16,7 +16,7 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
 | --- | --- | --- |
 | `Today()` | `→ s` | A `DayView` (below) |
 | `Ahead(u days)` | `→ s` | An `AheadView`; `days` is clamped to 1–7 |
-| `Complete(s task_id)` | `→ b` | Closes the task at the provider; on success the task leaves the views at the next `Changed` |
+| `Complete(s task_id)` | `→ b` | Closes the task at the provider; on success the task leaves the views at the next `Changed`. `false` also means that the task is no longer the one that was shown: see "Task ids" below |
 | `Snooze(s task_id, s preset)` | `→ b` | `preset` ∈ `later_today`, `tomorrow`, `next_week`; another preset is an `InvalidArgs` error. Returns `false` for a recurring Todoist task (v0.1 does not reschedule those, to keep their recurrence) |
 | `CatchUp()` | `→ u` | Moves missed routine occurrences to their next occurrence; returns how many moved |
 | `MoveOverdue()` | `→ u` | Moves every overdue task that doesn't repeat to today, and returns how many the provider accepted. A task keeps its time of day if that is still to come today, else it becomes all-day. One refusal doesn't stop the rest; an account that can't be reached twice is left alone. Compare the result with `overdue_movable` to see whether any failed. Tasks are sent one by one, so allow a long call timeout. The daemon never does this by itself |
@@ -40,7 +40,7 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
                 "color": "#87b188", "past": false, "joinable": false, "end_day_label": null}],
   "routine": {"done": 3, "total": 9, "missed": 1,
               "items": [{"id": "r1", "title": "Breakfast", "time": "08:00", "state": "done|missed|next|upcoming", "day_label": null}]},
-  "ranked": [{"task_id": "t1", "rank": 1, "title": "Call a friend", "reason": "Quick 15 min, do it before lunch",
+  "ranked": [{"task_id": "todoist:t1@2026-11-25", "rank": 1, "title": "Call a friend", "reason": "Quick 15 min, do it before lunch",
               "meta": "due Wed", "overdue": true, "priority": 4, "duration_min": 15, "recurring": false}],
   "folded": 4, "overdue": 7, "overdue_movable": 5,
   "drift_alerts": [{"title": "Morning stretch", "late": "5 h 42"}],
@@ -56,6 +56,9 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
 - **`sync.message`** is a short line for the user, or `null`. It can be set while `state` is `ok`: a config file with a mistake is ignored (the previous settings stay in effect) and the message says where it is, e.g. ``Config file ignored, line 4: unknown field `headings` ``. If the file is unusable when the daemon starts, there are no accounts, so `state` is `needs_signin` with that message.
 - **`sync.state`** `needs_signin` also covers a calendar address the server no longer knows (404 or 410): it needs a new address.
 - `folded` counts every candidate task that is not in `ranked`: overflow beyond the top N, recurring chores not yet due, tasks beyond the look-ahead window, and undated someday tasks. Routine items are never ranked or folded.
+- **Task ids:** treat `ranked[].task_id` as opaque and send it back as it is. It names the task and the occurrence that was shown, because a repeating task keeps its id when it moves to its next date. If the task has moved since, done or rescheduled here or elsewhere, `Complete` and `Snooze` change nothing and return `false`.
+  - An id without the `@…` part still works, as in v0.1. It means the occurrence the daemon holds when the call arrives, and never completes a repeating task that isn't due before tomorrow.
+  - Every action first syncs data that is more than 10 s old, so it can take two network requests. `CatchUp` and `MoveOverdue` make the same check for each task.
 - `overdue` counts every overdue task, ranked or folded, by the same test as `ranked[].overdue`. Routine items are not counted; they have `routine.missed`.
 - `overdue_movable` is how many of `overdue` `MoveOverdue()` would move: those that don't repeat.
 - `ranked[].recurring` is `true` for a repeating task. `Snooze` always refuses those, so clients can hide the control.

@@ -38,6 +38,9 @@ pub struct TodoistProvider {
     projects: HashMap<String, String>,
     // Recurring flag per native id, to refuse destructive reschedules.
     recurring: HashMap<String, bool>,
+    // Actions whose outcome is unknown, by native id, with the uuid they were
+    // sent with. Todoist runs a uuid only once, so a retry reuses it.
+    unanswered: HashMap<String, (Action, String)>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -228,6 +231,7 @@ impl TodoistProvider {
             sync_token: None,
             projects: HashMap::new(),
             recurring: HashMap::new(),
+            unanswered: HashMap::new(),
         })
     }
 
@@ -329,6 +333,7 @@ impl TodoistProvider {
         let mut remove = Vec::new();
         for id in gone {
             self.recurring.remove(&id);
+            self.unanswered.remove(&id);
             remove.push(global_id(&self.account, &id));
         }
         let mut upsert = Vec::new();
@@ -336,6 +341,13 @@ impl TodoistProvider {
             let task = item.into_task(&self.account, &self.projects, &ctx.tz);
             self.recurring
                 .insert(task.native_id.clone(), task.recurring);
+            // It has moved on, so the same action again would be a new one.
+            if let Some((Action::Close { occurrence, .. }, _)) =
+                self.unanswered.get(&task.native_id)
+                && *occurrence != task.due
+            {
+                self.unanswered.remove(&task.native_id);
+            }
             upsert.push(task);
         }
         self.sync_token = Some(resp.sync_token);
@@ -358,9 +370,12 @@ impl TodoistProvider {
     /// [`ProviderError::Unsupported`] for rescheduling a recurring task;
     /// [`ProviderError::Rejected`] when the command fails.
     pub async fn act(&mut self, action: &Action, tz: &TimeZone) -> Result<(), ProviderError> {
-        let uuid = uuid::Uuid::new_v4().to_string();
+        let uuid = match self.unanswered.get(action.native_id()) {
+            Some((same, uuid)) if same == action => uuid.clone(),
+            _ => uuid::Uuid::new_v4().to_string(),
+        };
         let command = match action {
-            Action::Close { native_id } => {
+            Action::Close { native_id, .. } => {
                 json!({"type": "item_close", "uuid": uuid, "args": {"id": native_id}})
             }
             Action::Reschedule { native_id, due } => {
@@ -380,10 +395,19 @@ impl TodoistProvider {
                 json!({"type": "item_update", "uuid": uuid, "args": {"id": native_id, "due": {"date": date}}})
             }
         };
+        self.unanswered.insert(
+            action.native_id().to_owned(),
+            (action.clone(), uuid.clone()),
+        );
         let resp = self
             .post_sync(&[("commands", json!([command]).to_string())])
             .await?;
-        match resp.sync_status.get(&uuid) {
+        let status = resp.sync_status.get(&uuid);
+        if status.is_some() {
+            // Todoist doesn't record a failed command either.
+            self.unanswered.remove(action.native_id());
+        }
+        match status {
             Some(serde_json::Value::String(s)) if s == "ok" => Ok(()),
             Some(other) => Err(ProviderError::Rejected(
                 other
@@ -392,7 +416,7 @@ impl TodoistProvider {
                     .unwrap_or("command failed")
                     .to_owned(),
             )),
-            None => Err(ProviderError::Rejected("no sync_status".to_owned())),
+            None => Err(ProviderError::Parse("no sync_status".to_owned())),
         }
     }
 }

@@ -286,6 +286,7 @@ async fn moving_gives_up_on_an_account_that_cannot_be_reached() {
         .mount(&s.server)
         .await;
     assert_eq!(e.move_overdue().await, 0);
-    assert_eq!(s.moves().await.len(), 2);
+    let requests = s.server.received_requests().await.unwrap().len();
+    assert_eq!(requests, 2, "two attempts, not ten");
     assert_eq!(today(&e)["overdue"], 10, "nothing is shown as moved");
 }
