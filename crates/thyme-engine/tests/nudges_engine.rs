@@ -235,6 +235,35 @@ async fn no_buttons_while_the_lock_state_is_unknown() {
     assert_eq!(next(&mut rx), None);
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn a_failure_notice_does_not_keep_a_hidden_title() {
+    let server = MockServer::start().await;
+    todoist(&server).await;
+    for locked in [Some(true), None] {
+        let dir = tempfile::tempdir().unwrap();
+        let now = at("2026-11-27T09:16:00Z");
+        let cfg = format!(
+            "{HEAD}[lock]\nhidden_projects = [\"Home\"]\n[nudges]\ndrift = true\n{TODOIST}"
+        );
+        let cache = dir.path().join("c.sqlite");
+        let e = engine_with(&server, &now, &cache, &cfg, Some(false)).await;
+        let mut rx = e.connect_nudges();
+        e.recompute();
+        next(&mut rx).unwrap();
+        let done = press(&e, Slot::Drift, "done").unwrap();
+        assert!(!e.nudge_action(done).await);
+        let b = next(&mut rx).unwrap();
+        assert!(matches!(&b.ops[..], [Op::Show(n)] if n.lines[0] == "Pay rent"));
+        e.set_locked(locked);
+        let b = next(&mut rx).unwrap();
+        assert_eq!(
+            b.ops,
+            [Op::Close(Slot::Drift), Op::Close(Slot::Problem)],
+            "{locked:?}"
+        );
+    }
+}
+
 fn demo(now: &Now, nudges: &str) -> Arc<Engine> {
     let opts = EngineOptions {
         demo: true,

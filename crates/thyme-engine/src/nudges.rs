@@ -901,7 +901,7 @@ impl Nudger {
         };
         let before = self.ledger.clone();
         self.prune(v.now);
-        self.refresh(&ctx, inp.locked == Some(true), &mut step.ops);
+        self.refresh(&ctx, inp.locked == Some(false), &mut step.ops);
 
         let meeting = ctx.meeting().filter(|_| v.cfg.nudges.dnd);
         let quiet =
@@ -925,9 +925,9 @@ impl Nudger {
     }
 
     /// Update or close what is on screen.
-    fn refresh(&mut self, ctx: &Ctx<'_>, locked: bool, ops: &mut Vec<Op>) {
+    fn refresh(&mut self, ctx: &Ctx<'_>, unlocked: bool, ops: &mut Vec<Op>) {
         self.live.retain(|slot, live| {
-            let Some(n) = ctx.render(live).filter(|n| !(locked && n.private)) else {
+            let Some(n) = ctx.render(live).filter(|n| unlocked || !n.private) else {
                 ops.push(Op::Close(slot.clone()));
                 return false;
             };
