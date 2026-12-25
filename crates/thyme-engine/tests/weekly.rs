@@ -385,3 +385,38 @@ async fn tasks_assigned_to_someone_else_are_not_moved() {
     let moved: Vec<String> = s.moves().await.into_iter().map(|(id, _)| id).collect();
     assert!(!moved.contains(&"theirs".to_owned()), "{moved:?}");
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn hiding_something_on_the_lock_screen_tells_its_clients() {
+    let s = Setup::new(
+        "2026-11-27T12:00:00Z",
+        &[
+            item("call", Some("2026-11-27"), false),
+            item("tea", Some("2026-11-27T10:00:00"), true),
+        ],
+    )
+    .await;
+    let e = s.engine("").await;
+    let mut news = e.subscribe();
+    let mut changed = || {
+        let c = news.has_changed().unwrap();
+        news.borrow_and_update();
+        c
+    };
+    changed();
+    let mut settings = async |extra: &str| {
+        s.write_config("UTC", extra);
+        e.reload().await;
+        e.recompute();
+        changed()
+    };
+    assert!(settings("[lock]\ntitles = false\n").await);
+    assert!(settings("[lock]\nhidden_projects = [\"Home\"]\n").await);
+    assert!(!settings("[lock]\nhidden_projects = [\"Home\"]\n").await);
+    assert!(settings("").await);
+    // Time alone is no news: the drift alert only gets later.
+    for minute in 1..10 {
+        s.set_now(&format!("2026-11-27T12:0{minute}:00Z"));
+        assert!(!settings("").await, "minute {minute}");
+    }
+}

@@ -16,7 +16,9 @@ use thyme_model::clock::plus;
 use thyme_model::config::{AccountConfig, AccountKind, Config, DEFAULT_OPEN_WITH};
 use thyme_model::ids::PAYLOAD_VERSION;
 use thyme_model::views::RoutineState;
-use thyme_model::views::{AccountStatus, LearningStatus, LockState, Status, SyncInfo, SyncState};
+use thyme_model::views::{
+    AccountStatus, LearningStatus, LockSnapshot, LockState, Status, SyncInfo, SyncState,
+};
 use thyme_model::{ClockTime, Due, Event, Task};
 use thyme_providers::caldav::CaldavProvider;
 use thyme_providers::demo::{DEMO_ACCOUNT, DemoProvider};
@@ -1251,14 +1253,40 @@ impl Engine {
 
     /// `LockView1.Snapshot()` JSON: filtered, sanitised, bounded.
     pub fn snapshot_json(&self) -> String {
+        to_bounded_json(self.snapshot())
+    }
+
+    fn snapshot(&self) -> LockSnapshot {
         self.with_lock_input(|inp, st| {
             let day = views::day_view(inp);
             let ahead = views::ahead_view(inp, 3);
             let state = st.lock.state(inp.now, &st.cfg.lock, &st.tz);
             let mut snap = views::lock_snapshot(inp, &day, &ahead, LockInput { state });
             sanitize(&mut snap);
-            to_bounded_json(snap)
+            snap
         })
+    }
+
+    /// The snapshot without what changes every minute, to tell whether the
+    /// lock screen has to pull it again.
+    fn snapshot_key(&self) -> String {
+        let mut snap = self.snapshot();
+        snap.generation = 0;
+        snap.now.clear();
+        snap.now_epoch = 0;
+        if let Some(n) = &mut snap.next {
+            n.in_min = 0;
+        }
+        for r in &mut snap.ranked {
+            r.reason.clear();
+        }
+        // "Title not checked · 5 h 42 late"
+        if let Some(alert) = &mut snap.drift_alert
+            && let Some(i) = alert.rfind(" · ")
+        {
+            alert.truncate(i);
+        }
+        serde_json::to_string(&snap).unwrap_or_default()
     }
 
     /// Current lock display state.
@@ -1347,7 +1375,9 @@ impl Engine {
                 }
             }
         }
-        let fp = self.with_input(|inp, st| {
+        // What it shows also depends on its own settings.
+        let lock_screen = self.snapshot_key();
+        let fp = self.with_input(|inp, _| {
             let mut day = views::client_day_view(inp);
             let mut ahead = views::ahead_view(inp, 7);
             day.generation = 0;
@@ -1370,7 +1400,7 @@ impl Engine {
             serde_json::to_string(&ahead)
                 .unwrap_or_default()
                 .hash(&mut h);
-            format!("{:?}", st.lock.state(now, &st.cfg.lock, &st.tz)).hash(&mut h);
+            lock_screen.hash(&mut h);
             h.finish()
         });
         let bumped = {
