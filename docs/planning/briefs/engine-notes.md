@@ -90,7 +90,9 @@ thyme account list | remove <id>
 - **Lock exclusions:**
   - `accounts[].lock_hidden` hides an account;
   - on a CalDAV account only the user's own calendars show; `accounts.calendars[].lock_hidden` changes that per calendar (see **CalDAV**);
-  - `lock.hidden_projects` lists project names to hide;
+  - `lock.hidden_projects` lists project names to hide. A project that has matched a name stays hidden when it is renamed: the engine remembers its id until that name is removed from the list. `thyme status` names such a project, so the config can be updated.
+    - The ids are in the cache database. **If the cache is cleared or replaced because it was damaged, they are gone**, and a project renamed before that shows until its new name is listed.
+    - A project renamed before the engine first saw it under the hidden name can't be recognised either;
   - `lock.titles = false` replaces each title with its kind.
 
   These apply before the snapshot is built. The sanitiser then:

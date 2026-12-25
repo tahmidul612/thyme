@@ -637,6 +637,15 @@ pub struct LearningStatus {
     pub events: u32,
 }
 
+/// A project the lock screen hides under a name it no longer has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenamedProject {
+    /// The name in `lock.hidden_projects`.
+    pub hidden_as: String,
+    /// Its name now.
+    pub name: String,
+}
+
 /// `Control1.Status()` payload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
@@ -655,6 +664,9 @@ pub struct Status {
     /// The learned ranker.
     #[serde(default)]
     pub learning: LearningStatus,
+    /// Hidden projects that were renamed: the config needs their new name.
+    #[serde(default)]
+    pub renamed_hidden_projects: Vec<RenamedProject>,
 }
 
 #[cfg(test)]

@@ -301,6 +301,14 @@ pub fn status(v: &Value) -> String {
     for p in arr(v, "pending") {
         let _ = writeln!(o, "  pending: {} at {}", s(p, "state"), s(p, "at"));
     }
+    for p in arr(v, "renamed_hidden_projects") {
+        let _ = writeln!(
+            o,
+            "  hidden project “{}” is now called “{}”. It stays hidden; update hidden_projects in the config",
+            s(p, "hidden_as"),
+            s(p, "name")
+        );
+    }
     if let Some(line) = learning_line(&v["learning"]) {
         let _ = writeln!(o, "Learned ranking: {line}");
     }
@@ -332,6 +340,14 @@ mod tests {
         let out = today(&v);
         assert!(out.contains("Party Next: fake"), "{out:?}");
         assert!(!out.contains(['\u{1b}', '\u{9b}', '\u{202E}']), "{out:?}");
+    }
+
+    #[test]
+    fn status_names_a_hidden_project_that_was_renamed() {
+        let out = status(&serde_json::json!({
+            "renamed_hidden_projects": [{"hidden_as": "Private", "name": "Health"}]
+        }));
+        assert!(out.contains("“Private” is now called “Health”"), "{out}");
     }
 
     #[test]

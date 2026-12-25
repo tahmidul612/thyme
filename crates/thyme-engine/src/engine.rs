@@ -30,6 +30,7 @@ use thyme_routine::DoneOccurrence;
 use tokio::sync::{Notify, mpsc, watch};
 
 use crate::dedupe::{Source, dedupe, detect_mirrors};
+use crate::hidden::{HiddenProjects, ProjectNames};
 use crate::learning::Learning;
 use crate::lockctl::{LockControl, Switch, next_occurrence};
 use crate::nudges::{
@@ -58,6 +59,8 @@ const MAX_SLEEP: Duration = Duration::from_mins(15);
 const ACT_ON_DATA_FROM: SignedDuration = SignedDuration::from_secs(10);
 /// Kv key of the lock control state.
 const LOCK_KEY: &str = "lock_control";
+/// Kv key of the projects that matched a hidden name.
+const HIDDEN_KEY: &str = "hidden_projects";
 /// Kv key of the ledger of sent nudges.
 const NUDGES_KEY: &str = "nudges";
 /// How long after the start nudges wait for the lock state.
@@ -242,6 +245,9 @@ struct State {
     health: HashMap<String, Health>,
     log: Vec<LogEntry>,
     coverage: Coverage,
+    // The projects of each account as last synced or cached.
+    projects: ProjectNames,
+    hidden: HiddenProjects,
     lock: LockControl,
     generation: u64,
     fingerprint: u64,
@@ -505,9 +511,16 @@ impl State {
                 self.unsaved_tasks.insert(account);
             }
         }
+        for t in &tasks {
+            if let (Some(id), Some(name)) = (&t.project_id, &t.project) {
+                let names = self.projects.entry(t.account.clone()).or_default();
+                names.insert(id.clone(), name.clone());
+            }
+        }
         self.tasks.extend(tasks);
         self.events.extend(events);
         self.find_mirrors();
+        self.update_hidden();
     }
 
     /// Change the user's zone. Floating times keep their clock time, so they
@@ -520,9 +533,31 @@ impl State {
         self.tz = tz;
     }
 
+    /// Call after the config or a project's name changed.
+    fn update_hidden(&mut self) {
+        // With an unreadable config we don't know what is to be hidden.
+        if self.config_error.is_some()
+            || !self
+                .hidden
+                .update(&self.cfg.lock.hidden_projects, &self.projects)
+        {
+            return;
+        }
+        match serde_json::to_string(&self.hidden) {
+            Ok(json) => {
+                if let Err(e) = self.store.kv_set(HIDDEN_KEY, &json) {
+                    tracing::warn!(error = %e, "could not save which projects are hidden");
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "could not serialise the hidden projects"),
+        }
+    }
+
     /// Give the tasks we hold the current names of their projects; the lock
     /// screen hides by name.
     fn rename_projects(&mut self, account: &str, names: &HashMap<String, String>) {
+        self.projects.insert(account.to_owned(), names.clone());
+        self.update_hidden();
         for t in self.tasks.iter_mut().filter(|t| t.account == account) {
             if let Some(id) = &t.project_id
                 && t.project.as_ref() != names.get(id)
@@ -582,7 +617,7 @@ impl State {
             .chain(&self.closed)
             .find(|t| t.id == task_id)
         {
-            return task_on_lock(&self.cfg, t);
+            return task_on_lock(&self.cfg, &self.hidden, t);
         }
         let account = task_id.rsplit_once(':').map_or("", |(a, _)| a);
         self.cfg.lock.hidden_projects.is_empty()
@@ -827,6 +862,12 @@ impl Engine {
             .flatten()
             .and_then(|j| serde_json::from_str(&j).ok())
             .unwrap_or_else(|| Coverage::from_log(log.iter().map(|e| e.date)));
+        let hidden = store
+            .kv_get(HIDDEN_KEY)
+            .ok()
+            .flatten()
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default();
         let health_rows: HashMap<String, HealthRow> = store
             .load_health()
             .unwrap_or_default()
@@ -841,6 +882,8 @@ impl Engine {
             health: HashMap::new(),
             log,
             coverage,
+            projects: ProjectNames::new(),
+            hidden,
             lock,
             generation: 1,
             fingerprint: 0,
@@ -1215,6 +1258,7 @@ impl Engine {
             done: &done,
             log: &st.log,
             coverage: &st.coverage,
+            hidden: &st.hidden,
             sync: &sync,
             model: st.model(),
             generation: st.generation,
@@ -1233,7 +1277,7 @@ impl Engine {
         let tasks: Vec<Task> = st
             .tasks
             .iter()
-            .filter(|t| task_on_lock(&st.cfg, t))
+            .filter(|t| task_on_lock(&st.cfg, &st.hidden, t))
             .cloned()
             .collect();
         let done: Vec<DoneOccurrence> = st
@@ -1251,6 +1295,7 @@ impl Engine {
             done: &done,
             log: &st.log,
             coverage: &st.coverage,
+            hidden: &st.hidden,
             sync: &sync,
             model: st.model(),
             generation: st.generation,
@@ -1347,6 +1392,9 @@ impl Engine {
                 active: st.model().is_some_and(LearnedModel::is_active),
                 events: st.learning.model().events(),
             },
+            renamed_hidden_projects: st
+                .hidden
+                .renamed(&st.cfg.lock.hidden_projects, &st.projects),
         };
         serde_json::to_string(&status).unwrap_or_default()
     }
@@ -2056,6 +2104,7 @@ impl Engine {
                 }
                 st.cfg = cfg;
                 st.config_error = None;
+                st.update_hidden();
                 rebuild
             }
             Err(e) => {
