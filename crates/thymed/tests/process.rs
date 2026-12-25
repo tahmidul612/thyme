@@ -1,0 +1,178 @@
+//! The real `thymed` binary on a private bus, on the paths where something
+//! around it is broken (docs/planning/reviews/pass-2.md).
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::missing_panics_doc,
+    clippy::unused_self // D-Bus properties are methods
+)]
+
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+use thyme_model::ids::{BUS_NAME, CONTROL_IFACE, OBJECT_PATH};
+use zbus::{Connection, connection};
+
+const ACCOUNT: &str = "[[accounts]]\nid = \"cal\"\nkind = \"ics\"\nname = \"Cal\"\n";
+
+struct Kill(Child);
+
+impl Drop for Kill {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn bus() -> (Kill, String) {
+    let mut child = Command::new("dbus-daemon")
+        // No service activation: an installed thymed must never answer a test.
+        .arg(concat!(
+            "--config-file=",
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scripts/test-bus.conf"
+        ))
+        .args(["--nofork", "--print-address=1"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("dbus-daemon");
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    (Kill(child), line.trim().to_owned())
+}
+
+fn thymed(addr: &str, home: &Path) -> Kill {
+    std::fs::create_dir_all(home.join("config/thyme")).unwrap();
+    std::fs::write(home.join("config/thyme/config.toml"), ACCOUNT).unwrap();
+    Kill(
+        Command::new(env!("CARGO_BIN_EXE_thymed"))
+            .arg("--no-logind")
+            .env_clear()
+            .env("DBUS_SESSION_BUS_ADDRESS", addr)
+            .env("HOME", home)
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("TZ", "Europe/London")
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    )
+}
+
+async fn connect(addr: &str) -> Connection {
+    connection::Builder::address(addr).build().await.unwrap()
+}
+
+/// `Status()`, retried for up to 5 s.
+async fn status(c: &Connection) -> Option<Value> {
+    let end = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < end {
+        let call = c.call_method(
+            Some(BUS_NAME),
+            OBJECT_PATH,
+            Some(CONTROL_IFACE),
+            "Status",
+            &(),
+        );
+        if let Ok(Ok(r)) = tokio::time::timeout(Duration::from_secs(1), call).await {
+            let s: String = r.body().deserialize().unwrap();
+            return serde_json::from_str(&s).ok();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    None
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_corrupt_cache_does_not_stop_the_daemon() {
+    let home = tempfile::tempdir().unwrap();
+    let (_bus, addr) = bus();
+    std::fs::create_dir_all(home.path().join("cache/thyme")).unwrap();
+    std::fs::write(
+        home.path().join("cache/thyme/cache.sqlite"),
+        "junk".repeat(3000),
+    )
+    .unwrap();
+    let _d = thymed(&addr, home.path());
+    assert!(status(&connect(&addr).await).await.is_some());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_silent_secret_service_does_not_keep_the_daemon_off_the_bus() {
+    // As with a keyring prompt nobody answers: calls to it never return.
+    let home = tempfile::tempdir().unwrap();
+    let (_bus, addr) = bus();
+    let silent = connect(&addr).await;
+    silent
+        .request_name("org.freedesktop.secrets")
+        .await
+        .unwrap();
+    let _d = thymed(&addr, home.path());
+    assert!(status(&connect(&addr).await).await.is_some());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_daemon_exits_when_its_bus_goes_away() {
+    let home = tempfile::tempdir().unwrap();
+    let (bus, addr) = bus();
+    let mut d = thymed(&addr, home.path());
+    assert!(status(&connect(&addr).await).await.is_some());
+    drop(bus);
+    let end = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < end {
+        if let Some(code) = d.0.try_wait().unwrap() {
+            assert!(code.success(), "{code}");
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("still running without a bus");
+}
+
+struct FakeUser;
+
+#[zbus::interface(name = "org.freedesktop.login1.User")]
+impl FakeUser {
+    #[zbus(property)]
+    fn display(&self) -> (String, zbus::OwnedObjectPath) {
+        ("1".into(), "/session/1".try_into().unwrap())
+    }
+}
+
+struct FakeSession;
+
+#[zbus::interface(name = "org.freedesktop.login1.Session")]
+impl FakeSession {
+    #[zbus(property)]
+    fn locked_hint(&self) -> bool {
+        true
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_logind_session_that_appears_late_is_found() {
+    let (_bus, addr) = bus();
+    let (tx, mut rx) = tokio::sync::watch::channel(None);
+    let client = connect(&addr).await;
+    tokio::spawn(async move {
+        thymed::logind::watch_locked_on(&client, tx, Duration::from_millis(50)).await;
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(*rx.borrow(), None);
+    let _logind = connection::Builder::address(addr.as_str())
+        .name("org.freedesktop.login1")
+        .serve_at("/org/freedesktop/login1/user/self", FakeUser)
+        .serve_at("/session/1", FakeSession)
+        .build()
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), rx.wait_for(|v| *v == Some(true)))
+        .await
+        .expect("the lock state never arrived")
+        .unwrap();
+}

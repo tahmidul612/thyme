@@ -3,6 +3,7 @@
 //! fixed fallback interval.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures_util::StreamExt;
 use thyme_engine::Engine;
@@ -49,28 +50,57 @@ async fn session_proxy(system: &Connection) -> zbus::Result<SessionProxy<'static
     SessionProxy::builder(system).path(path).build().await
 }
 
+/// First wait before asking logind again; it doubles up to [`MAX_RETRY`].
+const FIRST_RETRY: Duration = Duration::from_secs(10);
+/// Longest wait between tries.
+const MAX_RETRY: Duration = Duration::from_mins(10);
+
 /// Watch `LockedHint`, sending `Some(locked)`; sends `None` and returns if
-/// logind is not reachable.
+/// there is no system bus.
 pub async fn watch_locked(tx: watch::Sender<Option<bool>>) {
-    let system = match Connection::system().await {
-        Ok(c) => c,
+    match Connection::system().await {
+        Ok(system) => watch_locked_on(&system, tx, FIRST_RETRY).await,
         Err(e) => {
             tracing::info!(error = %e, "no system bus; using the fixed sync interval");
             tx.send_replace(None);
-            return;
         }
-    };
-    let session = match session_proxy(&system).await {
-        Ok(s) => s,
-        Err(e) => {
-            tracing::info!(error = %e, "no logind session; using the fixed sync interval");
-            tx.send_replace(None);
-            return;
-        }
-    };
-    if let Ok(v) = session.locked_hint().await {
-        tx.send_replace(Some(v));
     }
+}
+
+/// [`watch_locked`] on a given bus. At login the daemon can be up before
+/// logind has a display session for the user, so a failure is retried.
+pub async fn watch_locked_on(
+    system: &Connection,
+    tx: watch::Sender<Option<bool>>,
+    first_retry: Duration,
+) {
+    let mut wait = first_retry;
+    loop {
+        let session = match session_proxy(system).await {
+            Ok(s) => s.locked_hint().await.map(|v| (s, v)),
+            Err(e) => Err(e),
+        };
+        match session {
+            Ok((session, locked)) => {
+                tx.send_replace(Some(locked));
+                follow(&session, &tx).await;
+                return;
+            }
+            Err(e) => {
+                if wait == first_retry {
+                    tracing::info!(error = %e, "no logind session yet; using the fixed sync interval");
+                }
+                tokio::select! {
+                    () = tokio::time::sleep(wait) => {}
+                    () = system.closed() => return,
+                }
+                wait = (wait * 2).min(MAX_RETRY);
+            }
+        }
+    }
+}
+
+async fn follow(session: &SessionProxy<'_>, tx: &watch::Sender<Option<bool>>) {
     let mut changes = session.receive_locked_hint_changed().await;
     while let Some(change) = changes.next().await {
         if let Ok(v) = change.get().await {
