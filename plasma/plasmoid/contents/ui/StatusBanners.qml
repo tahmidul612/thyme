@@ -20,7 +20,9 @@ Column {
     readonly property var drift: day && day.drift_alerts ? day.drift_alerts : []
     // The desktop card shows only the account notice.
     property bool attentionOnly: false
-    readonly property bool hasAny: needsAttention || !attentionOnly && (overdue >= 3 || drift.length > 0)
+    property OverdueMover mover: null
+    readonly property bool pileUp: !attentionOnly && (overdue >= 3 || mover !== null && mover.phase !== "idle")
+    readonly property bool hasAny: needsAttention || pileUp || !attentionOnly && drift.length > 0
 
     spacing: 8
 
@@ -40,12 +42,14 @@ Column {
     }
 
     Banner {
-        visible: !banners.attentionOnly && banners.overdue >= 3
+        objectName: "overdueBanner"
+        visible: banners.pileUp
         tone: "warn"
         iconPath: Icons.clock
         text: i18np("%1 overdue", "%1 overdue", banners.overdue)
         strong: true
-        detail: i18n("The most urgent are ranked below.")
+        detail: banners.mover && banners.mover.explanation !== "" ? banners.mover.explanation : i18n("The most urgent are ranked below.")
+        mover: banners.mover
     }
 
     Repeater {
@@ -67,9 +71,10 @@ Column {
         property string text
         property string detail
         property bool strong: false
+        property OverdueMover mover: null
 
         width: banners.width
-        height: bannerRow.implicitHeight + 20
+        height: Math.max(bannerRow.implicitHeight, moveSlot.height) + 20
         radius: 10
         color: tone === "warn" ? banners.tokens.warnSoft : banners.tokens.chip
         Accessible.role: Accessible.AlertMessage
@@ -90,7 +95,7 @@ Column {
                 color: banner.tone === "warn" ? banners.tokens.warn : banners.tokens.fg2
             }
             Column {
-                width: parent.width - 18 * banners.tokens.s - 10
+                width: parent.width - 18 * banners.tokens.s - 10 - (moveSlot.item && banner.mover.offered ? moveSlot.width + 10 : 0)
                 anchors.verticalCenter: parent.verticalCenter
                 PText {
                     width: parent.width
@@ -110,6 +115,18 @@ Column {
                     size: 12
                     color: banners.tokens.fg3
                 }
+            }
+        }
+
+        Loader {
+            id: moveSlot
+            active: banner.mover !== null
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            sourceComponent: MoveOverdueButton {
+                tokens: banners.tokens
+                mover: banner.mover
             }
         }
     }

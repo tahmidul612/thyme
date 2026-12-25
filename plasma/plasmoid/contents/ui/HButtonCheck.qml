@@ -20,8 +20,8 @@ T.AbstractButton {
     Accessible.checked: checked
     Accessible.onPressAction: click()
     Accessible.onToggleAction: click()
-    Keys.onReturnPressed: click()
-    Keys.onEnterPressed: click()
+    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click() }
+    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click() }
 
     FocusRing {
         shown: check.visualFocus

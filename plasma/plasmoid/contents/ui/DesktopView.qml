@@ -16,9 +16,7 @@ Card {
     property var actions
     property bool running: true
     property string problem: "" // AgendaClient.problem
-    // On the review day only: { done, missed, triage, unscheduled, note }. Nothing
-    // sets it until the daemon sends the data.
-    property var review: null
+    readonly property var review: ahead && ahead.review ? ahead.review : null // the review day only
     readonly property bool hasView: running && !!ahead
     readonly property var sync: day ? day.sync : null
     readonly property bool stale: !!sync && ["offline", "stale", "silent"].indexOf(sync.state) >= 0
@@ -35,6 +33,15 @@ Card {
     implicitHeight: (hasView ? deskBody.implicitHeight : idle.implicitHeight) + padTop + padBottom
     padTop: 28
     padBottom: 20
+
+    OverdueMover {
+        id: overdueMover
+        actions: desk.actions
+        overdue: Util.overdueCount(desk.day)
+        // Today is the fresher of the two when both are there.
+        movable: desk.day ? desk.day.overdue_movable || 0 : (desk.review ? desk.review.overdue_movable || 0 : 0)
+        onFinished: (text, complete) => notice.show(text, complete)
+    }
 
     NotRunning {
         id: idle
@@ -188,11 +195,8 @@ Card {
                 width: parent.width
                 height: implicitHeight
                 tokens: desk.tokens
-                done: desk.review ? desk.review.done : 0
-                missed: desk.review ? desk.review.missed : 0
-                triage: desk.review ? desk.review.triage : 0
-                unscheduled: desk.review ? desk.review.unscheduled : 0
-                note: desk.review ? desk.review.note : ""
+                review: desk.review
+                mover: overdueMover
             }
         }
 

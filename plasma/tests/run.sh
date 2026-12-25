@@ -42,9 +42,12 @@ for suite in lockscreen plasmoid; do
         "$qt/qmltestrunner" -input "$here/$suite"
 done
 # The real D-Bus clients against the mock, each on its own private bus. The hang
-# test waits out one 25 s D-Bus timeout, beside everything else.
-start live-mock "$here/live/run.sh" tst_live.qml
+# and slow-move tests wait out one 25 s D-Bus timeout, beside everything else.
+mock=(python3 -I "$plasma/dev/mock_thymed.py" --quiet)
+start live-mock "$here/live/run.sh" tst_live.qml "${mock[@]}" --overdue
 start live-hang "$here/live/run.sh" tst_hang.qml
+start live-slow-move "$here/live/run.sh" tst_slow_move.qml "${mock[@]}" --overdue --move-seconds 31
+start live-old-daemon "$here/live/run.sh" tst_live.qml "${mock[@]}" --old-daemon
 # And against the real daemon's demo data, when it has been built.
 thymed="${THYMED:-$root/target/debug/thymed}"
 if [[ -x "$thymed" ]]; then

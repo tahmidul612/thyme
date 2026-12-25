@@ -8,11 +8,15 @@ Rectangle {
     id: card
 
     property var tokens
-    property int done: 0
-    property int missed: 0
-    property int triage: 0
-    property int unscheduled: 0
-    property string note: ""
+    property var review: null // AheadView.review
+    property OverdueMover mover
+
+    readonly property int done: review ? review.done : 0
+    readonly property int missed: review ? review.missed : 0
+    readonly property int triage: review ? review.triage : 0
+    readonly property int unscheduled: review ? review.unscheduled : 0
+    // The routine counts miss the days Thyme didn't sync.
+    readonly property string gap: review && review.incomplete ? i18n("Done and missed: %1 of 7 days logged", review.logged_days) : ""
 
     readonly property var counts: [
         { n: done, label: i18n("done"), warn: false },
@@ -28,7 +32,7 @@ Rectangle {
     border.width: 1.5
     border.color: tokens.accent
     Accessible.role: Accessible.Grouping
-    Accessible.name: i18n("Weekly review: %1 done, %2 missed, %3 to triage, %4 unscheduled", done, missed, triage, unscheduled)
+    Accessible.name: i18n("Weekly review: %1 done, %2 missed, %3 to triage, %4 unscheduled", done, missed, triage, unscheduled) + (gap ? ". " + gap : "")
 
     Column {
         id: body
@@ -37,12 +41,27 @@ Rectangle {
         width: parent.width - 32
         spacing: 7
 
-        PText {
-            tokens: card.tokens
-            text: i18n("Weekly review")
-            size: 15
-            font.weight: Font.DemiBold
-            Accessible.role: Accessible.Heading
+        Item {
+            width: parent.width
+            height: title.implicitHeight
+
+            PText {
+                id: title
+                tokens: card.tokens
+                text: i18n("Weekly review")
+                size: 15
+                font.weight: Font.DemiBold
+                Accessible.role: Accessible.Heading
+            }
+            PText {
+                anchors.right: parent.right
+                anchors.baseline: title.baseline
+                width: Math.min(implicitWidth, parent.width - title.implicitWidth - 12)
+                tokens: card.tokens
+                text: card.review ? card.review.range_label : ""
+                size: 12
+                color: card.tokens.fg3
+            }
         }
         Row {
             width: parent.width
@@ -82,11 +101,34 @@ Rectangle {
             visible: text !== ""
             width: parent.width
             wrapMode: Text.Wrap
+            tokens: card.tokens
+            text: card.gap
+            size: 12
+            color: card.tokens.fg2
+        }
+        PText {
+            visible: text !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
             maximumLineCount: 2
             tokens: card.tokens
-            text: card.note
+            text: card.review ? card.review.note : ""
             size: 13
             color: card.tokens.fg2
+        }
+        PText {
+            visible: text !== ""
+            width: parent.width
+            wrapMode: Text.Wrap
+            tokens: card.tokens
+            text: card.mover.explanation
+            size: 12
+            color: card.tokens.fg2
+        }
+        MoveOverdueButton {
+            tokens: card.tokens
+            mover: card.mover
+            kind: "accent"
         }
     }
 }

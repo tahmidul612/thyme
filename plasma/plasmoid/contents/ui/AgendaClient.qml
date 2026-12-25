@@ -108,10 +108,13 @@ Item {
 
     // Every action calls `done(result, answered)`: `answered` is false when the
     // daemon gave no usable reply, so the action may or may not have happened.
+    // `timedOut` tells a daemon that is still at it from one that has gone:
+    // calls are given up after 25 s, which this D-Bus module can't change.
     function act(member, args, done) {
-        call(member, args, value => { if (done) done(value, true) }, () => {
+        const started = Date.now()
+        call(member, args, value => { if (done) done(value, true, false) }, current => {
             if (done)
-                done(false, false)
+                done(false, false, current && client.running && Date.now() - started > 20000)
             client.refresh()
         })
     }
@@ -126,6 +129,10 @@ Item {
 
     function catchUp(done) {
         act("CatchUp", [], done)
+    }
+
+    function moveOverdue(done) {
+        act("MoveOverdue", [], done)
     }
 
     function join(eventId, done) {
