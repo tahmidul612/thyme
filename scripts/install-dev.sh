@@ -14,7 +14,7 @@
 #   --bin-dir DIR  install prebuilt binaries from DIR (implies --no-build;
 #               used by the release tarball: --bin-dir bin)
 #   --uninstall stop and disable the service and remove the files above; your
-#               config, cache and keyring entries stay (the end of the output
+#               config, cache, learned ranking and keyring entries stay (the end of the output
 #               says how to remove those)
 #
 # Environment: THYME_INSTALL_NO_SYSTEMCTL=1 skips every systemctl call
@@ -70,6 +70,7 @@ if [[ $uninstall -eq 1 ]]; then
 Uninstalled. These are yours and were left alone:
   ${XDG_CONFIG_HOME:-$HOME/.config}/thyme    settings and the account list
   ${XDG_CACHE_HOME:-$HOME/.cache}/thyme     cached tasks and events
+  ${XDG_STATE_HOME:-$HOME/.local/state}/thyme  what the ranking learned from you
   the "Thyme: <account>" entries in your keyring (\`thyme account remove <id>\`
   deletes one, before uninstalling; or use your keyring manager)
 MSG

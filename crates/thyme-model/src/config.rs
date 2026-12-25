@@ -24,6 +24,8 @@ pub struct Config {
     pub routine: RoutineConfig,
     /// Notifications.
     pub nudges: NudgesConfig,
+    /// Weekly review.
+    pub review: ReviewConfig,
     /// Accounts.
     pub accounts: Vec<AccountConfig>,
 }
@@ -270,6 +272,20 @@ impl NudgesConfig {
     }
 }
 
+/// Weekly review settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ReviewConfig {
+    /// The day the Ahead view shows the weekly review.
+    pub day: Dow,
+}
+
+impl Default for ReviewConfig {
+    fn default() -> Self {
+        Self { day: Dow::Sun }
+    }
+}
+
 /// Provider kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -363,6 +379,7 @@ mod tests {
         assert_eq!(c.sync.active_min, 2);
         assert!(c.lock.titles);
         assert!(c.ranking.learn);
+        assert_eq!(c.review.day, Dow::Sun);
         assert_eq!(c.accounts, []);
     }
 

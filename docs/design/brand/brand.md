@@ -64,40 +64,40 @@ Plain and brief. The tagline is **"Tend your time."**, and the line under it is 
 
 ## What goes where
 
-Nothing is wired into the packages yet. This is the list for that change. `ID` stands for `io.github.tahmidul612.thyme`.
+`ID` stands for `io.github.tahmidul612.thyme`. The scripts copy these files from this folder, so a rebuilt asset reaches the packages at the next staging or install.
 
-| Asset | Destination |
+### In use
+
+| Asset | Where it goes | Wired by |
+| --- | --- | --- |
+| `icons/hicolor/{16x16,22x22,24x24,32x32,scalable}/apps/ID.svg`, `symbolic/apps/ID-symbolic.svg` | `~/.local/share/icons/hicolor/<same path>` | `scripts/install-plasma-dev.sh`, which also removes them on `--uninstall` |
+| The icon name `ID` | `"Icon"` in both staged `metadata.json` files | `plasma/stage.sh --themed-icon`, for installs that also place the icon. Otherwise the stock `view-calendar-day` stays |
+| `glyphs/{16,22}/` for **settings, offline, secrets-locked and snooze** | `contents/ui/Glyphs.js` in the widget package | `plasma/stage.sh`, through `plasma/glyphs.py` |
+| `illustrations/*-{paper,walnut}.svg` | `contents/images/` in the widget package | `plasma/stage.sh`; shown by `Illustration.qml` |
+| `previews/plasmoid-512.png` | `contents/screenshot.png` in the widget package, where the widget explorer looks for it. It is shown as a 128 px square | `plasma/stage.sh` |
+| `previews/lock-preview-1920x1080.png`, `lock-thumbnail-400x250.png` | `contents/images/` in the lock-screen package | `plasma/stage.sh` |
+| `banners/readme-header-{paper,walnut}.png` | Top of `README.md`, following the reader's colour scheme | `README.md` |
+
+- **Glyphs are drawn as shapes.** `Icon.qml` paints the filled paths itself, so a glyph needs neither an installed icon nor shader support. `plasma/glyphs.py` accepts only plain filled paths. To use another glyph, add its name to the `glyphs.py` line in `plasma/stage.sh`. The other 16 are ready but unused; the widget's remaining icons are stroke paths in `Icons.js`.
+- **Lock-screen previews are passive files.** No QML may load them or any other brand file, and `scripts/check-lockscreen.sh` enforces that.
+
+### Not in use yet
+
+| Asset | Meant for |
 | --- | --- |
-| `icons/hicolor/{16x16,22x22,24x24,32x32,scalable}/apps/ID.svg` | `<datadir>/icons/hicolor/<same path>` |
-| `export/icons/hicolor/<size>x<size>/apps/ID.png`, 48 px and up | `<datadir>/icons/hicolor/<same path>`, only for systems without an SVG icon loader |
-| `icons/hicolor/symbolic/apps/ID-symbolic.svg` | `<datadir>/icons/hicolor/symbolic/apps/` |
-| `icons/breeze/{16,22,24}/ID-symbolic.svg` | Only for an upstream Breeze submission; hicolor's `symbolic/` covers our own install |
-| `ID` as the icon name | `"Icon"` in both `metadata.json` files (now `view-calendar-day`), once the hicolor icons are installed |
-| `icons/plasma/ID.plasmoid.svg`, `ID.kcm.svg` | Copies of the app icon under their own names, if the widget or settings page needs a separate one |
-| `icons/plasma/ID-notification-symbolic.svg` | Notification icon, when the daemon sends notifications |
-| `glyphs/{16,22}/thyme-*-symbolic.svg` | `plasma/plasmoid/contents/icons/`, drawn with `Kirigami.Icon`, `isMask: true`. They would replace the stroke paths in `Icons.js` |
-| `illustrations/*-{paper,walnut}.svg` | `plasma/plasmoid/contents/images/`, for the popup's empty states |
-| `previews/plasmoid-512.png` | Screenshot for the widget explorer, which shows it as a 128 px square |
-| `previews/lock-preview-1920x1080.png`, `lock-thumbnail-400x250.png` | `plasma/lockscreen/contents/images/` |
-| `banners/readme-header-{paper,walnut}.png` | Top of `README.md`, in a `<picture>` that follows the colour scheme |
-| `banners/github-social-1280x640.png` | GitHub → Settings → Social preview |
+| `banners/github-social-1280x640.png` | GitHub → Settings → Social preview (set by hand) |
 | `export/icons/hicolor/512x512/apps/ID.png` | KDE Store product logo |
 | `banners/store-banner-1920x1080.png`, `previews/*` | KDE Store gallery |
 | `banners/store-cover-800x400.png` | Announcements and link cards |
+| `icons/plasma/ID-notification-symbolic.svg` | Notification icon |
+| `icons/plasma/ID.plasmoid.svg`, `ID.kcm.svg` | Copies of the app icon, if the widget or settings page needs a name of its own |
+| `icons/breeze/{16,22,24}/ID-symbolic.svg` | An upstream Breeze submission |
+| `export/icons/hicolor/<size>x<size>/apps/ID.png`, 48 px and up | Systems without an SVG icon loader |
+| `icons/hicolor/scalable/apps/ID-dark.svg` | The walnut version of the app icon |
 | `favicon/*` | Root of a future site |
-| `icons/ios`, `icons/android`, `icons/desktop` | Future apps, not shipped |
+| `icons/ios`, `icons/android`, `icons/desktop` | Future apps |
 
-Check these while wiring:
-
-- **Lock screen:** the preview images are passive files. The greeter's QML must not load them or any other brand file (`AGENTS.md` § Security Invariants).
-- **Widget screenshot path:** Plasma's widget explorer reads a `screenshot` value from its model. The package path that fills it was not confirmed, so test it before relying on it.
-- **KDE Store sizes:** no official page was found. A 2021 post on the store's forum gives a square logo (up to 2000 × 2000, 2 MB) and up to five 16:9 gallery pictures (5 MB). The 800 × 400 cover is the brief's own size.
-
-To install the icons for one user:
-
-```sh
-cp -r docs/design/brand/icons/hicolor/. ~/.local/share/icons/hicolor/
-```
+**KDE Store sizes:** no official page was found. A 2021 post on the store's forum gives a square logo (up to 2000 × 2000, 2 MB) and up to five 16:9 gallery pictures (5 MB). The 800 × 400 cover is the brief's own size.
 
 ## Platform notes
 

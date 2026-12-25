@@ -141,8 +141,13 @@ def paste(p, src, crop, x, y, w, radius, shadow=True, pin=None, edge="#150a06"):
 
 
 # ---------------------------------------------------------------- UI capture
-CARD = (40, 40, 1000, 1310)        # the desktop card in a 2x render, without its transparent margin
-PIN = (540, 40, 14.5)
+EDGE = 60  # the margin that Render.qml leaves around the desktop card, at 2x
+
+
+def card(img):
+    """The desktop card in a 2x render: its crop box, and its pin (centre and radius)."""
+    w = img.width() - 2 * EDGE
+    return (EDGE, EDGE, w, img.height() - 2 * EDGE), (EDGE + w / 2, EDGE, 14.5)
 
 
 def capture():
@@ -181,15 +186,17 @@ def build_previews(shots):
     img = QImage(512, 512, QImage.Format.Format_ARGB32_Premultiplied)
     img.fill(0)
     p = painter(img)
-    paste(p, shots["walnut-desktop"], (40, 40, 1000, 960), 10, 18, 492, 14, shadow=False, pin=PIN)
+    box, pin = card(shots["walnut-desktop"])
+    paste(p, shots["walnut-desktop"], (*box[:3], 940), 10, 22, 492, 14, shadow=False, pin=pin)
     p.end()
     save(img, "previews/plasmoid-512.png")
     for face in ("walnut", "paper"):
         src = shots[f"{face}-desktop"]
-        img = QImage(1040, 1360, QImage.Format.Format_ARGB32_Premultiplied)
+        box, pin = card(src)
+        img = QImage(box[2] + 40, box[3] + 50, QImage.Format.Format_ARGB32_Premultiplied)
         img.fill(0)
         p = painter(img)
-        paste(p, src, CARD, 20, 25, 1000, 28, shadow=False, pin=PIN)
+        paste(p, src, box, 20, 25, box[2], 28, shadow=False, pin=pin)
         p.end()
         save(img, f"previews/widget-{face}.png", quant=True)
         save(shots[f"{face}-popup"], f"previews/popup-{face}.png", quant=True)
@@ -234,7 +241,8 @@ def build_banners(shots):
                  + text(SUB2, 82, 440, 25, c["fg2"]), w, h)
     img = raster(back, w, h)
     p = painter(img)
-    paste(p, shots["walnut-desktop"], CARD, 716, 64, 484, 14, pin=PIN)
+    box, pin = card(shots["walnut-desktop"])
+    paste(p, shots["walnut-desktop"], box, 716, 64, 484, 14, pin=pin)
     p.end()
     save(img, "banners/github-social-1280x640.png")
 
@@ -249,7 +257,8 @@ def build_banners(shots):
     p.setPen(QPen(QColor(B.H(.42, .03, 55)), 2))
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(rrect(800, 251, 1028, 578.25, 14))
-    paste(p, shots["paper-popup"], (0, 0, 1560, 1706), 110, 490, 610, 14)
+    popup = shots["paper-popup"]
+    paste(p, popup, (0, 0, popup.width(), popup.height()), 110, 490, 610, 14)
     p.end()
     save(img, "banners/store-banner-1920x1080.png")
 

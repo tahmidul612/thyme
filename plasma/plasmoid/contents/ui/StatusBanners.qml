@@ -4,6 +4,7 @@ import QtQuick
 
 import "Glyphs.js" as Glyphs
 import "Icons.js" as Icons
+import "Util.js" as Util
 
 // Inline notices above the day: sign-in or keyring problems, a pile-up of
 // overdue tasks, and drift alerts. Each pairs its colour with an icon.
@@ -15,7 +16,7 @@ Column {
 
     readonly property var sync: day && day.sync ? day.sync : null
     readonly property bool needsAttention: sync !== null && (sync.state === "needs_signin" || sync.state === "secrets_locked")
-    readonly property int overdue: (day && day.ranked ? day.ranked : []).filter(t => t.overdue).length
+    readonly property int overdue: Util.overdueCount(day)
     readonly property var drift: day && day.drift_alerts ? day.drift_alerts : []
     // The desktop card shows only the account notice.
     property bool attentionOnly: false
@@ -44,7 +45,7 @@ Column {
         iconPath: Icons.clock
         text: i18np("%1 overdue", "%1 overdue", banners.overdue)
         strong: true
-        detail: i18n("Ranked by urgency below.")
+        detail: i18n("The most urgent are ranked below.")
     }
 
     Repeater {

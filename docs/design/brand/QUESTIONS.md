@@ -42,7 +42,6 @@ Decisions taken by the driver session while the owner was away. The owner can co
 
 Every item in the `BRIEF-round2.md` checklist exists, and `src/check.py` passes. Still open:
 
-- Nothing is wired into the packages or the README (`brand.md` § What goes where).
-- The package path for the widget explorer's screenshot was not confirmed.
+- The GitHub social preview has to be uploaded by hand, and the store art waits for a KDE Store listing (`brand.md` § Not in use yet).
 - No official KDE Store image sizes were found; the banner and cover use the brief's fallback sizes.
 - `review.html` is written by hand and has the glyphs inlined, so update it when a glyph changes.

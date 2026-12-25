@@ -21,6 +21,7 @@ trait Agenda {
     fn complete(&self, task_id: &str) -> zbus::Result<bool>;
     fn snooze(&self, task_id: &str, preset: &str) -> zbus::Result<bool>;
     fn catch_up(&self) -> zbus::Result<u32>;
+    fn move_overdue(&self) -> zbus::Result<u32>;
     fn reset_learning(&self) -> zbus::Result<bool>;
     fn refresh(&self) -> zbus::Result<()>;
 }
@@ -75,6 +76,8 @@ enum Cmd {
     },
     /// Move every missed routine item to its next occurrence.
     Catchup,
+    /// Move every overdue task that doesn't repeat to today.
+    MoveOverdue,
     /// Control what the lock screen shows.
     Lockscreen {
         /// `on` or `off`.
@@ -208,6 +211,19 @@ async fn main() -> Result<()> {
                 "Moved {n} missed routine item{} to the next occurrence.",
                 if n == 1 { "" } else { "s" }
             );
+        }
+        Cmd::MoveOverdue => {
+            let day = parse(&agenda.today().await.map_err(unreachable_hint)?)?;
+            let wanted = day["overdue_movable"].as_u64().unwrap_or(0);
+            let n = agenda.move_overdue().await.map_err(unreachable_hint)?;
+            println!(
+                "Moved {n} overdue task{} to today.",
+                if n == 1 { "" } else { "s" }
+            );
+            let failed = wanted.saturating_sub(u64::from(n));
+            if failed > 0 {
+                bail!("{failed} could not be moved (see `thyme status`)");
+            }
         }
         Cmd::Lockscreen { state, at } => {
             match &at {

@@ -604,4 +604,55 @@ TestCase {
         }
         compare(createTemporaryObject(iconC, tc, { path: "M0 0L1 1" }).grid, 24)
     }
+
+    // ── v0.2 fields ──────────────────────────────────────────
+
+    // The total covers folded tasks; an older daemon leaves only the ranked ones to count.
+    function test_overdue_total() {
+        const d = clone(dayFixture)
+        d.overdue = 7
+        const p = make(popupC, { tokens: tokensFor("walnut"), day: d, now: lunchSoon })
+        verify(textsOf(p).indexOf("7 overdue") >= 0, textsOf(p).join("|"))
+        compare(make(tipC, { tokens: tokensFor("walnut"), day: d, now: lunchSoon }).overdue, 7)
+        const folded = clone(dayFixture)
+        folded.ranked.forEach(t => { t.overdue = false })
+        folded.overdue = 1
+        verify(make(vC, { tokens: tokensFor("walnut"), day: folded, now: lunchSoon }).anyOverdue)
+        const old = Sc.dayOldDaemon(dayFixture)
+        compare(make(tipC, { tokens: tokensFor("walnut"), day: old, now: lunchSoon }).overdue, 2)
+        compare(Util.overdueCount(Util.normalizeDay(clone(old))), 2)
+        compare(Util.overdueCount(Util.normalizeDay(Object.assign(clone(old), { overdue: "lots" }))), 2)
+        compare(Util.overdueCount(Util.normalizeDay(Object.assign(clone(old), { overdue: 0 }))), 0)
+    }
+
+    function test_repeating_tasks_have_no_snooze() {
+        const p = make(popupC, { tokens: tokensFor("walnut"), day: Util.normalizeDay(clone(dayFixture)), now: lunchSoon })
+        verify(!findChild(findChild(p, "taskRow-t5"), "snooze").visible)
+        verify(findChild(findChild(p, "taskRow-t1"), "snooze").visible)
+        const old = make(popupC, { tokens: tokensFor("walnut"), day: Util.normalizeDay(Sc.dayOldDaemon(dayFixture)), now: lunchSoon, actions: fakeActions(false) })
+        const row = findChild(old, "taskRow-t5")
+        verify(findChild(row, "snooze").visible, "an older daemon doesn't say, so the button stays")
+        mouseClick(findChild(row, "snooze"))
+        waitForRendering(old)
+        mouseClick(findChild(row, "snooze-tomorrow"))
+        verify(findChild(old, "notice").text.indexOf("Repeating") >= 0, "and the refusal is explained")
+    }
+
+    function test_weekly_review_card() {
+        const review = { done: 23, missed: 6, triage: 4, unscheduled: 31, note: "Next week looks heavy on Tuesday." }
+        for (const s of [1, 1.5]) {
+            const t = tokensFor("walnut")
+            t.s = s
+            const v = make(deskC, { tokens: t, day: clone(dayFixture), ahead: clone(aheadFixture), now: lunchSoon, review: review })
+            v.width = v.implicitWidth
+            const c = findChild(v, "weeklyReview")
+            verify(c.visible)
+            const shown = textsOf(c)
+            for (const text of ["23", "6", "4", "31", "done", "missed", "to triage", "unscheduled", review.note])
+                verify(shown.some(x => String(x) === text), text)
+        }
+        const other = make(deskC, { tokens: tokensFor("walnut"), day: clone(dayFixture), ahead: clone(aheadFixture), now: lunchSoon })
+        verify(!findChild(other, "weeklyReview").visible)
+        verify(textsOf(other).indexOf("AHEAD") >= 0)
+    }
 }

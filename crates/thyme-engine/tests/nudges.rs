@@ -68,6 +68,7 @@ impl World {
                 log: &[],
                 sync: &self.sync,
                 model: None,
+                coverage: &thyme_engine::Coverage::default(),
                 generation: 1,
             },
             lock: self.lock,

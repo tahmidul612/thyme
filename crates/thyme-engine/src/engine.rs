@@ -30,6 +30,7 @@ use crate::dedupe::{dedupe, detect_mirrors};
 use crate::learning::Learning;
 use crate::lockctl::{LockControl, Switch, next_occurrence};
 use crate::nudges::{Batch, Feedback, NudgeAction, NudgeInput, Nudger, Op, on_lock, still_applies};
+use crate::review::{Coverage, is_movable, moved_to_today};
 use crate::sanitize::{sanitize, to_bounded_json};
 use crate::store::{HealthRow, LogEntry, Store, StoreError};
 use crate::views::{self, LockInput, ViewInput};
@@ -52,6 +53,8 @@ const LOCK_KEY: &str = "lock_control";
 const NUDGES_KEY: &str = "nudges";
 /// How long after the start nudges wait for the lock state.
 const LOCK_STATE_WAIT: SignedDuration = SignedDuration::from_mins(1);
+/// Kv key of the days the routine log covers.
+const COVERAGE_KEY: &str = "log_coverage";
 
 /// Engine errors surfaced to callers.
 #[derive(Debug, thiserror::Error)]
@@ -210,6 +213,7 @@ struct State {
     events: Vec<Event>,
     health: HashMap<String, Health>,
     log: Vec<LogEntry>,
+    coverage: Coverage,
     lock: LockControl,
     generation: u64,
     fingerprint: u64,
@@ -462,6 +466,17 @@ impl State {
         self.mirrors = detect_mirrors(&self.events, &tasks);
     }
 
+    /// Remember that the routine log covers `today`.
+    fn note_coverage(&mut self, today: Date) {
+        let keep_from = views::add_days(today, -LOG_DAYS);
+        if self.coverage.note(today, keep_from)
+            && let Ok(json) = serde_json::to_string(&self.coverage)
+            && let Err(e) = self.store.kv_set(COVERAGE_KEY, &json)
+        {
+            tracing::warn!(error = %e, "could not save which days are logged");
+        }
+    }
+
     /// Forget routine log entries older than [`LOG_DAYS`].
     fn prune_log(&mut self, today: Date) {
         let Ok(since) = today.checked_sub(jiff::Span::new().days(LOG_DAYS)) else {
@@ -564,7 +579,8 @@ impl State {
                 h.last_ok = Some(now);
                 h.message = None;
                 if let Some(td) = delta.tasks {
-                    self.apply_tasks(account, td, now);
+                    self.note_coverage(local_date(now, &self.tz));
+                    self.apply_tasks(account, td, &delta.skipped, now);
                 }
                 if let Some(mut events) = delta.events {
                     for e in &mut events {
@@ -621,7 +637,9 @@ impl State {
         }
     }
 
-    fn apply_tasks(&mut self, account: &str, delta: TaskDelta, now: Timestamp) {
+    /// `skipped` tasks were sent but could not be read: they keep the last
+    /// version we have.
+    fn apply_tasks(&mut self, account: &str, delta: TaskDelta, skipped: &[String], now: Timestamp) {
         let old: HashMap<String, Task> = self
             .tasks
             .iter()
@@ -639,6 +657,7 @@ impl State {
                 for t in &mut new {
                     cap_title(&mut t.title);
                 }
+                new.extend(before.iter().filter(|t| skipped.contains(&t.id)).cloned());
                 let new_ids: HashMap<&str, &Task> =
                     new.iter().map(|t| (t.id.as_str(), t)).collect();
                 for (id, o) in &old {
@@ -706,6 +725,12 @@ impl Engine {
             .and_then(|j| serde_json::from_str(&j).ok())
             .unwrap_or_default();
         let nudger = Nudger::load(store.kv_get(NUDGES_KEY).ok().flatten().as_deref());
+        let coverage = store
+            .kv_get(COVERAGE_KEY)
+            .ok()
+            .flatten()
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_else(|| Coverage::from_log(log.iter().map(|e| e.date)));
         let health_rows: HashMap<String, HealthRow> = store
             .load_health()
             .unwrap_or_default()
@@ -719,6 +744,7 @@ impl Engine {
             events: Vec::new(),
             health: HashMap::new(),
             log,
+            coverage,
             lock,
             generation: 1,
             fingerprint: 0,
@@ -1060,6 +1086,7 @@ impl Engine {
             events: &events,
             done: &done,
             log: &st.log,
+            coverage: &st.coverage,
             sync: &sync,
             model: st.model(),
             generation: st.generation,
@@ -1095,6 +1122,7 @@ impl Engine {
             events: &events,
             done: &done,
             log: &st.log,
+            coverage: &st.coverage,
             sync: &sync,
             model: st.model(),
             generation: st.generation,
@@ -1567,6 +1595,68 @@ impl Engine {
             }
         }
         if moved > 0 {
+            self.after_action();
+        }
+        moved
+    }
+
+    /// `Agenda1.MoveOverdue`: move every overdue one-off task to today.
+    /// Returns how many the provider accepted.
+    pub async fn move_overdue(&self) -> u32 {
+        let movable = |t: &Task, st: &State| {
+            let now = self.now();
+            is_movable(t, &st.cfg, now, local_date(now, &st.tz))
+        };
+        let ids: Vec<String> = {
+            let st = self.st();
+            let tasks = st.tasks.iter().filter(|t| movable(t, &st));
+            tasks.map(|t| t.id.clone()).collect()
+        };
+        let mut moved = 0u32;
+        // Each attempt can take until the timeout, so an account that cannot
+        // be reached twice is left for later.
+        let mut unreachable: HashMap<String, u32> = HashMap::new();
+        for id in ids {
+            // A sync may have changed it since the last one was sent.
+            let (task, due) = {
+                let st = self.st();
+                let Some(t) = st.tasks.iter().find(|t| t.id == id && movable(t, &st)) else {
+                    continue;
+                };
+                let Some(due) = &t.due else { continue };
+                let now = self.now();
+                let due = moved_to_today(due, now, local_date(now, &st.tz), &st.tz);
+                (t.clone(), due)
+            };
+            if unreachable.get(&task.account).is_some_and(|n| *n >= 2) {
+                continue;
+            }
+            let action = Action::Reschedule {
+                native_id: task.native_id.clone(),
+                due: due.clone(),
+            };
+            match self.act(&task, action).await {
+                Ok(()) => {
+                    moved += 1;
+                    if let Some(t) = self.st().tasks.iter_mut().find(|t| t.id == id) {
+                        t.due = Some(due);
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(task = %id, error = %e, "move to today failed");
+                    if matches!(
+                        e,
+                        ProviderError::Network(_)
+                            | ProviderError::RateLimited
+                            | ProviderError::Unauthorized
+                    ) {
+                        *unreachable.entry(task.account).or_default() += 1;
+                    }
+                }
+            }
+        }
+        if moved > 0 {
+            tracing::info!(moved, "overdue tasks moved to today");
             self.after_action();
         }
         moved

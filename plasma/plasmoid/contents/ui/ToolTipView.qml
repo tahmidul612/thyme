@@ -18,7 +18,7 @@ Column {
     readonly property real inMin: Util.nextIn(next, day, now)
     readonly property var sync: day ? day.sync : null
     readonly property var ranked: day && day.ranked ? day.ranked : []
-    readonly property int overdue: ranked.filter(t => t.overdue).length
+    readonly property int overdue: Util.overdueCount(day)
     readonly property int total: ranked.length + (day && day.folded ? day.folded : 0)
 
     padding: 14
