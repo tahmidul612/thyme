@@ -37,8 +37,10 @@ fn load_config(path: Option<&PathBuf>) -> (Config, Option<String>) {
         Ok(text) => match Config::from_toml(&text) {
             Ok(c) => (c, None),
             Err(e) => {
+                // Not `e`: it quotes the line, which may hold a misplaced secret.
+                let e = e.summary(&text);
                 tracing::error!(error = %e, "config invalid; using defaults");
-                (Config::default(), Some(e.summary(&text)))
+                (Config::default(), Some(e))
             }
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Config::default(), None),

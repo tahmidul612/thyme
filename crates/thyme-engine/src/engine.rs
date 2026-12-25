@@ -2108,8 +2108,10 @@ impl Engine {
                 rebuild
             }
             Err(e) => {
+                // Not `e`: it quotes the line, which may hold a misplaced secret.
+                let e = e.summary(&text);
                 tracing::warn!(error = %e, "config invalid; keeping the previous one");
-                self.st().config_error = Some(e.summary(&text));
+                self.st().config_error = Some(e);
                 Rebuild::No
             }
         }

@@ -176,3 +176,25 @@ async fn a_logind_session_that_appears_late_is_found() {
         .expect("the lock state never arrived")
         .unwrap();
 }
+
+#[test]
+fn a_mistake_in_the_config_does_not_put_the_line_in_the_log() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("config/thyme");
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = "[lock]\nurl = \"https://calendar.example/private-abc123/basic.ics\"\n";
+    std::fs::write(dir.join("config.toml"), config).unwrap();
+    // No bus at this address, so it stops right after reading the config.
+    let out = Command::new(env!("CARGO_BIN_EXE_thymed"))
+        .arg("--no-logind")
+        .env_clear()
+        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/bus")
+        .env("HOME", home.path())
+        .env("XDG_CONFIG_HOME", home.path().join("config"))
+        .env("XDG_CACHE_HOME", home.path().join("cache"))
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&out.stderr);
+    assert!(log.contains("line 2: unknown field `url`"), "{log}");
+    assert!(!log.contains("abc123"), "{log}");
+}

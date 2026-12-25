@@ -37,11 +37,19 @@ pub struct ConfigError(#[from] toml::de::Error);
 
 impl ConfigError {
     /// One line for a status message, such as ``line 4: unknown field `name` ``.
-    /// `text` is the config that failed to parse.
+    /// `text` is the config that failed to parse. It goes to the log and to
+    /// clients, so it names keys but never repeats a value: a secret may have
+    /// been pasted into the wrong place. `Display` quotes the whole line.
     pub fn summary(&self, text: &str) -> String {
         let what = self.0.message().lines().next().unwrap_or("not valid TOML");
-        // The list of every valid key is for the log, not a one-line status.
+        // Without the list of everything that would have been valid.
         let what = what.split(", expected ").next().unwrap_or(what);
+        // Values are in double quotes, or in backticks for a fixed set.
+        let what = if what.starts_with("unknown variant") {
+            "unknown value"
+        } else {
+            what.split('"').next().unwrap_or(what).trim_end()
+        };
         match self.0.span().and_then(|s| text.get(..s.start)) {
             Some(before) => format!("line {}: {what}", before.matches('\n').count() + 1),
             None => what.to_owned(),
@@ -483,6 +491,36 @@ email = "someone@example.com"
         assert_eq!(c.ranking.contexts[0].days.len(), 2);
         assert!(!c.ranking.learn);
         assert!(c.account("ics-family").unwrap().lock_hidden);
+    }
+
+    #[test]
+    fn a_summary_never_repeats_a_value() {
+        // Someone may paste a secret into the wrong place.
+        let secret = "https://calendar.example/private-abc123/basic.ics";
+        for (config, says) in [
+            (
+                format!("[lock]\ntitles = \"{secret}\"\n"),
+                "line 2: invalid type",
+            ),
+            (format!("[lock]\nnight_start = \"{secret}\"\n"), "line 2: "),
+            (
+                format!("[review]\nday = \"{secret}\"\n"),
+                "line 2: unknown value",
+            ),
+            (
+                format!("[[accounts]]\nid = \"a\"\nname = \"A\"\nkind = \"{secret}\"\n"),
+                "line 4: unknown value",
+            ),
+            (
+                format!("[lock]\nurl = \"{secret}\"\n"),
+                "line 2: unknown field `url`",
+            ),
+            (format!("[lock]\ntitles = {secret}\n"), "line 2: "),
+        ] {
+            let e = Config::from_toml(&config).unwrap_err().summary(&config);
+            assert!(e.starts_with(says), "{e}");
+            assert!(!e.contains("example") && !e.contains("abc123"), "{e}");
+        }
     }
 
     #[test]
