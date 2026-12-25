@@ -268,12 +268,13 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
     };
 
     let (ds, de) = day_bounds(today, tz);
-    let mut timeline: Vec<TimelineItem> = timed
+    // Sorted by instant: wall times repeat when the clocks go back.
+    let mut timeline: Vec<((Timestamp, Timestamp), TimelineItem)> = timed
         .iter()
         .filter_map(|e| {
             let (s, en) = e.timed_range()?;
             let (end, end_day_label) = end_parts(en, today, today, tz);
-            Some(TimelineItem {
+            let item = TimelineItem {
                 id: e.id.clone(),
                 kind: if e.busy_only {
                     TimelineKind::Busy
@@ -289,7 +290,8 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                 joinable: e.url.is_some()
                     && en > now
                     && minus(s, SignedDuration::from_mins(10)) <= now,
-            })
+            };
+            Some(((s.max(ds), en), item))
         })
         .collect();
     let candidates: Vec<Task> = inp
@@ -311,7 +313,7 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                 )),
             );
             let (end_s, end_day_label) = end_parts(end, today, today, tz);
-            timeline.push(TimelineItem {
+            let item = TimelineItem {
                 id: t.id.clone(),
                 kind: TimelineKind::Task,
                 title: t.title.clone(),
@@ -321,7 +323,8 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                 color: None,
                 past: end <= now,
                 joinable: false,
-            });
+            };
+            timeline.push(((ts, end), item));
         }
     }
 
@@ -336,7 +339,7 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
     });
     for s in &ranking.suggestions {
         if let Some(t) = candidates.iter().find(|t| t.id == s.task_id) {
-            timeline.push(TimelineItem {
+            let item = TimelineItem {
                 id: t.id.clone(),
                 kind: TimelineKind::Suggested,
                 title: t.title.clone(),
@@ -346,10 +349,12 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                 color: Some(SUGGESTED_COLOR.to_owned()),
                 past: false,
                 joinable: false,
-            });
+            };
+            timeline.push(((s.start, s.end), item));
         }
     }
-    timeline.sort_by(|a, b| a.start.cmp(&b.start).then_with(|| a.end.cmp(&b.end)));
+    timeline.sort_by_key(|(span, _)| *span);
+    let timeline = timeline.into_iter().map(|(_, item)| item).collect();
 
     let ranked = ranking
         .ranked
@@ -699,7 +704,7 @@ pub struct LockInput {
     pub state: LockState,
 }
 
-fn kind_title(kind: TimelineKind) -> &'static str {
+pub(crate) fn kind_title(kind: TimelineKind) -> &'static str {
     match kind {
         TimelineKind::Event => "Event",
         TimelineKind::Task | TimelineKind::Suggested => "Task",
@@ -707,7 +712,7 @@ fn kind_title(kind: TimelineKind) -> &'static str {
     }
 }
 
-fn ahead_kind_title(kind: AheadKind) -> &'static str {
+pub(crate) fn ahead_kind_title(kind: AheadKind) -> &'static str {
     match kind {
         AheadKind::Task => "Task",
         AheadKind::Event | AheadKind::Allday => "Event",

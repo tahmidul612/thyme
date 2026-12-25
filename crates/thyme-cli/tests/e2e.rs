@@ -94,6 +94,23 @@ fn demo_daemon_serves_the_done_criteria_commands() {
     assert!(text.contains("Do next"), "{text}");
     assert!(text.contains("#1 "), "{text}");
 
+    // A reader that stops at once (`thyme today | head -0`) is not a crash.
+    for args in [
+        &["today"][..],
+        &["today", "--json"],
+        &["ahead"],
+        &["status"],
+    ] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let status = env_cmd(&thyme, &addr, home.path())
+            .args(args)
+            .stdout(writer)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{args:?}: {status}");
+    }
+
     let ahead = run(&thyme, &addr, home.path(), &["ahead"]);
     assert!(ahead.status.success());
     assert!(

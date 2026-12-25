@@ -18,6 +18,22 @@ pub enum StoreError {
     /// Bad JSON in a row.
     #[error("cache row: {0}")]
     Json(#[from] serde_json::Error),
+    /// The file is damaged or has another schema.
+    #[error("cache unusable: {0}")]
+    Unusable(String),
+}
+
+impl StoreError {
+    /// Whether a fresh file would fix it. Other failures (a full disk, a
+    /// read-only home, a lock) say nothing about the file's contents.
+    fn is_bad_file(&self) -> bool {
+        use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+        match self {
+            Self::Unusable(_) => true,
+            Self::Sql(e) => matches!(e.sqlite_error_code(), Some(DatabaseCorrupt | NotADatabase)),
+            Self::Json(_) => false,
+        }
+    }
 }
 
 /// One row of the routine log.
@@ -61,6 +77,16 @@ CREATE TABLE IF NOT EXISTS health (account TEXT PRIMARY KEY, state TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS routine_log (task_id TEXT NOT NULL, date TEXT NOT NULL, time TEXT NOT NULL, title TEXT NOT NULL, done INTEGER NOT NULL, PRIMARY KEY (task_id, date, time));
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ";
+
+/// Every column the code uses; preparing these finds a cache written with
+/// another schema, which `CREATE TABLE IF NOT EXISTS` leaves as it is.
+const COLUMNS: [&str; 5] = [
+    "SELECT account, id, data FROM tasks",
+    "SELECT account, id, data FROM events",
+    "SELECT account, state, last_ok FROM health",
+    "SELECT task_id, date, time, title, done FROM routine_log",
+    "SELECT key, value FROM kv",
+];
 
 fn state_str(s: SyncState) -> &'static str {
     match s {
@@ -106,6 +132,41 @@ impl Store {
         Self::init(conn)
     }
 
+    /// Open the cache, never failing on its account: a damaged file, or one
+    /// with another schema, is renamed to `<name>.bad` and replaced; when no
+    /// file can be used at all, the cache lives in memory for this run.
+    ///
+    /// # Errors
+    /// Only if even an in-memory database fails.
+    pub fn open_or_recover(path: &Path) -> Result<Self, StoreError> {
+        let first = match Self::open(path) {
+            Ok(s) => return Ok(s),
+            Err(e) => e,
+        };
+        let second = if first.is_bad_file() {
+            tracing::warn!(error = %first, "cache unusable; starting a new one");
+            let with = |suffix: &str| {
+                let mut p = path.as_os_str().to_owned();
+                p.push(suffix);
+                std::path::PathBuf::from(p)
+            };
+            // The side files belong to the damaged database.
+            let _ = std::fs::remove_file(with("-wal"));
+            let _ = std::fs::remove_file(with("-shm"));
+            match std::fs::rename(path, with(".bad")) {
+                Ok(()) => match Self::open(path) {
+                    Ok(s) => return Ok(s),
+                    Err(e) => e.to_string(),
+                },
+                Err(e) => e.to_string(),
+            }
+        } else {
+            first.to_string()
+        };
+        tracing::error!(error = %second, "no usable cache file; caching in memory only");
+        Self::in_memory()
+    }
+
     /// In-memory store (demo mode and tests).
     ///
     /// # Errors
@@ -116,6 +177,14 @@ impl Store {
 
     fn init(conn: Connection) -> Result<Self, StoreError> {
         conn.execute_batch(SCHEMA)?;
+        for q in COLUMNS {
+            conn.prepare(q)
+                .map_err(|e| StoreError::Unusable(e.to_string()))?;
+        }
+        let check: String = conn.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+        if check != "ok" {
+            return Err(StoreError::Unusable(check));
+        }
         Ok(Self { conn })
     }
 
@@ -128,7 +197,7 @@ impl Store {
         tx.execute("DELETE FROM tasks WHERE account = ?1", params![account])?;
         {
             let mut stmt =
-                tx.prepare("INSERT INTO tasks (account, id, data) VALUES (?1, ?2, ?3)")?;
+                tx.prepare("INSERT OR REPLACE INTO tasks (account, id, data) VALUES (?1, ?2, ?3)")?;
             for t in tasks {
                 stmt.execute(params![account, t.id, serde_json::to_string(t)?])?;
             }
@@ -155,30 +224,37 @@ impl Store {
         Ok(())
     }
 
-    /// All cached tasks.
+    /// All cached tasks. Rows this version cannot read are skipped; the next
+    /// sync replaces them.
     ///
     /// # Errors
-    /// SQLite or JSON failures.
+    /// SQLite failures.
     pub fn load_tasks(&self) -> Result<Vec<Task>, StoreError> {
-        let mut stmt = self.conn.prepare("SELECT data FROM tasks")?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-        let mut out = Vec::new();
-        for r in rows {
-            out.push(serde_json::from_str(&r?)?);
-        }
-        Ok(out)
+        self.load_rows("tasks")
     }
 
-    /// All cached events.
+    /// All cached events; unreadable rows are skipped like
+    /// [`Store::load_tasks`] does.
     ///
     /// # Errors
-    /// SQLite or JSON failures.
+    /// SQLite failures.
     pub fn load_events(&self) -> Result<Vec<Event>, StoreError> {
-        let mut stmt = self.conn.prepare("SELECT data FROM events")?;
+        self.load_rows("events")
+    }
+
+    fn load_rows<T: serde::de::DeserializeOwned>(&self, table: &str) -> Result<Vec<T>, StoreError> {
+        let mut stmt = self.conn.prepare(&format!("SELECT data FROM {table}"))?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         let mut out = Vec::new();
+        let mut skipped = 0usize;
         for r in rows {
-            out.push(serde_json::from_str(&r?)?);
+            match serde_json::from_str(&r?) {
+                Ok(v) => out.push(v),
+                Err(_) => skipped += 1,
+            }
+        }
+        if skipped > 0 {
+            tracing::warn!(table, skipped, "cached rows from another version skipped");
         }
         Ok(out)
     }
