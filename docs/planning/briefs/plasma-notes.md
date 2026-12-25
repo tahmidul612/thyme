@@ -85,7 +85,7 @@ Use the Qt 6 tools in `/usr/lib/qt6/bin/`: `/usr/bin/qml` on this machine is Qt 
 - Join shows on any event with `joinable` (per timeline item, or `next.joinable`), from 10 min before its start until it ends.
 - `morning.top3` items are `{title, detail}`, and the detail is the sub-line. Bare strings still render, and with `titles: false` the detail is hidden.
 - `needs_signin` shows "Run `thyme account add <provider>` to sign in again" (no method until M2).
-- No weekly-review card unless data is present, and no move-all-overdue button in v0.1.
+- No weekly-review card unless data is present, and no move-all-overdue button in v0.1. v0.2 has both: the card on the review day, and "Move … to today" in the popup's overdue banner and on the card.
 
 ## Pass-1 review fixes (plasma-owned)
 
