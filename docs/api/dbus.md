@@ -19,6 +19,7 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
 | `Complete(s task_id)` | `→ b` | Closes the task at the provider; on success the task leaves the views at the next `Changed` |
 | `Snooze(s task_id, s preset)` | `→ b` | `preset` ∈ `later_today`, `tomorrow`, `next_week`; another preset is an `InvalidArgs` error. Returns `false` for a recurring Todoist task (v0.1 does not reschedule those, to keep their recurrence) |
 | `CatchUp()` | `→ u` | Moves missed routine occurrences to their next occurrence; returns how many moved |
+| `MoveOverdue()` | `→ u` | Moves every overdue task that doesn't repeat to today, and returns how many the provider accepted. A task keeps its time of day if that is still to come today, else it becomes all-day. One refusal doesn't stop the rest; an account that can't be reached twice is left alone. Compare the result with `overdue_movable` to see whether any failed. Tasks are sent one by one, so allow a long call timeout. The daemon never does this by itself |
 | `Join(s event_id)` | `→ b` | Opens the meeting link of any event (the `next` one or any timeline event) with the account-aware handler; clients never see the URL. `false` when the event has no `https` link |
 | `ResetLearning()` | `→ b` | Forgets the learned ranking, so the plain rules order tasks again. `false` when the saved file could not be removed: the reset then lasts only until the daemon restarts |
 | `Refresh()` | `→ ()` | Requests an immediate sync |
@@ -41,7 +42,7 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
               "items": [{"id": "r1", "title": "Breakfast", "time": "08:00", "state": "done|missed|next|upcoming", "day_label": null}]},
   "ranked": [{"task_id": "t1", "rank": 1, "title": "Call a friend", "reason": "Quick 15 min, do it before lunch",
               "meta": "due Wed", "overdue": true, "priority": 4, "duration_min": 15, "recurring": false}],
-  "folded": 4, "overdue": 7,
+  "folded": 4, "overdue": 7, "overdue_movable": 5,
   "drift_alerts": [{"title": "Morning stretch", "late": "5 h 42"}],
   "month": {"year": 2026, "month": 11, "busy": ["2026-11-27", "2026-11-28"]}
 }
@@ -56,6 +57,7 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
 - **`sync.state`** `needs_signin` also covers a calendar address the server no longer knows (404 or 410): it needs a new address.
 - `folded` counts every candidate task that is not in `ranked`: overflow beyond the top N, recurring chores not yet due, tasks beyond the look-ahead window, and undated someday tasks. Routine items are never ranked or folded.
 - `overdue` counts every overdue task, ranked or folded, by the same test as `ranked[].overdue`. Routine items are not counted; they have `routine.missed`.
+- `overdue_movable` is how many of `overdue` `MoveOverdue()` would move: those that don't repeat.
 - `ranked[].recurring` is `true` for a repeating task. `Snooze` always refuses those, so clients can hide the control.
 - `ranked[].reason` may be `"Fits your free slot 10:45–10:55"` only for the task actually placed in the next free gap (the same slot as its `suggested` timeline block).
 - `priority` is the user-facing Todoist number: 1 is most urgent, 4 is none (the API's 4 maps to 1).
@@ -74,9 +76,20 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
             "items": [{"time": "10:00", "title": "Fridge clean-out", "kind": "task|event|bin|allday"}],
             "routine_summary": "Routine as usual"}],
   "week": [{"date": "2026-11-23", "dow": "Mon", "day": 23, "load_pct": 70, "done": 5, "missed": 0, "is_today": false}],
-  "someday_pick": {"task_id": "t9", "title": "Build a shelf"}
+  "someday_pick": {"task_id": "t9", "title": "Build a shelf"},
+  "review": {"range_label": "Mon 23 – Sun 29", "done": 24, "missed": 5, "logged_days": 7, "incomplete": false,
+             "note": "Next week is heaviest on Tuesday (2 events · 6 h 24).",
+             "triage": 4, "overdue_movable": 3, "unscheduled": 31,
+             "next_week": {"range_label": "Mon 30 – Sun 6", "load_pct": 45,
+                           "heaviest": {"date": "2026-12-01", "label": "Tuesday", "load_pct": 80, "load_label": "2 events · 6 h 24"}}}
 }
 ```
+
+- **`review`** is the weekly review on the review day (`[review] day` in the config, `"sun"` by default) and `null` on every other day. It covers the seven days up to today and the seven after it, whatever `days` was asked for.
+  - `logged_days` (0–7) is on how many of the past seven days Thyme synced tasks. Below 7 `incomplete` is `true`: say so next to the routine counts. The day of the first sync doesn't count, because Thyme saw only part of it.
+  - `done` and `missed` count routine tasks, not calendar routines, which can't be checked off. A task left undone for several days counts as one miss.
+  - `triage` is `DayView.overdue`, and `overdue_movable` means the same as there. `unscheduled` counts tasks with neither a due date nor a deadline.
+  - `next_week.load_pct` is the average of the seven days. `heaviest` is the first of the heaviest days, or `null` when nothing takes time. `note` says it in one short sentence, for display.
 
 ## `io.github.tahmidul612.Thyme.LockView1` (lock screen: read-only, no write methods, ever)
 

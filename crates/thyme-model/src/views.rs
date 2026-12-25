@@ -226,6 +226,9 @@ pub struct DayView {
     /// All overdue tasks, ranked or folded; routine items are not counted.
     #[serde(default)]
     pub overdue: u32,
+    /// Those of `overdue` that `MoveOverdue` would move to today.
+    #[serde(default)]
+    pub overdue_movable: u32,
     /// Drift alerts.
     pub drift_alerts: Vec<DriftAlert>,
     /// Current month, for the popup's mini-month dots.
@@ -315,6 +318,56 @@ pub struct SomedayPick {
     pub title: String,
 }
 
+/// The heaviest of the next seven days.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeaviestDay {
+    /// `YYYY-MM-DD`.
+    pub date: String,
+    /// e.g. "Tuesday".
+    pub label: String,
+    /// Load, 0–100.
+    pub load_pct: u8,
+    /// e.g. "2 events · 6 h".
+    pub load_label: String,
+}
+
+/// The seven days after the review day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NextWeek {
+    /// e.g. "Mon 30 – Sun 6".
+    pub range_label: String,
+    /// Average load of the seven days, 0–100.
+    pub load_pct: u8,
+    /// `None` when nothing is planned.
+    pub heaviest: Option<HeaviestDay>,
+}
+
+/// The weekly review, on the review day only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WeeklyReview {
+    /// The seven days up to today, e.g. "Mon 23 – Sun 29".
+    pub range_label: String,
+    /// Routine occurrences done in those days.
+    pub done: u32,
+    /// Routine occurrences missed in those days.
+    pub missed: u32,
+    /// For how many of the seven days the log can be trusted. Below 7, the
+    /// two counts above are incomplete.
+    pub logged_days: u32,
+    /// Whether `logged_days` is below 7.
+    pub incomplete: bool,
+    /// Overdue tasks to triage (`DayView.overdue`).
+    pub triage: u32,
+    /// Those that `MoveOverdue` would move to today.
+    pub overdue_movable: u32,
+    /// Tasks with neither a due date nor a deadline.
+    pub unscheduled: u32,
+    /// One short sentence about the seven days after today.
+    pub note: String,
+    /// The week ahead.
+    pub next_week: NextWeek,
+}
+
 /// `Agenda1.Ahead(days)` payload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AheadView {
@@ -332,6 +385,9 @@ pub struct AheadView {
     pub week: Vec<WeekDay>,
     /// Someday pick on a light day.
     pub someday_pick: Option<SomedayPick>,
+    /// The weekly review, on the review day.
+    #[serde(default)]
+    pub review: Option<WeeklyReview>,
 }
 
 /// Lock display state.
