@@ -199,6 +199,7 @@ fn in_context(
     let time = ClockTime(z.time());
     cfg.contexts
         .iter()
+        .filter(|c| !c.disabled)
         .filter(|c| c.days.is_empty() || c.days.iter().any(|d| d.matches(z.weekday())))
         .filter(|c| {
             let start = ClockTime(c.start.time());
@@ -747,15 +748,20 @@ mod tests {
                 projects: vec!["Work".into()],
                 labels: vec![],
                 boost: 10.0,
+                disabled: false,
             }],
             ..RankingConfig::default()
         };
         let mut w = task("work", Some(Due::Date(date(2026, 11, 29))));
         w.project = Some("Work".into());
         let home = task("home", Some(Due::Date(date(2026, 11, 29))));
-        let r = rank(&[home, w], &[], &cfg);
+        let mut cfg = cfg;
+        let r = rank(&[home.clone(), w.clone()], &[], &cfg);
         assert_eq!(r.ranked[0].task_id, "work");
         assert_eq!(r.ranked[0].reason, "Good fit for work hours");
+        cfg.contexts[0].disabled = true;
+        let r = rank(&[home, w], &[], &cfg);
+        assert_eq!(r.ranked[0].task_id, "home");
     }
 
     #[test]
@@ -777,6 +783,7 @@ mod tests {
                 projects: vec!["Garden".into()],
                 labels: vec![],
                 boost: -3.0,
+                disabled: false,
             }],
             ..RankingConfig::default()
         };

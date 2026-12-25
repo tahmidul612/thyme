@@ -169,6 +169,9 @@ pub struct ContextConfig {
     /// Score added to a match.
     #[serde(default = "default_boost")]
     pub boost: f64,
+    /// Turned off, but kept.
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 fn default_boost() -> f64 {
@@ -590,5 +593,8 @@ lock_hidden = true
         let text = "[lock]\nheadings = true\n";
         let e = Config::from_toml(text).unwrap_err();
         assert_eq!(e.summary(text), "line 2: unknown field `headings`");
+        let text = "[lock]\ntitles = \"https://example.com/private.ics\"\n";
+        let e = Config::from_toml(text).unwrap_err();
+        assert_eq!(e.summary(text), "line 2: invalid type: string");
     }
 }
