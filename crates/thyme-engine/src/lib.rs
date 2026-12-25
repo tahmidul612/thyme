@@ -15,9 +15,11 @@ pub mod nudges;
 pub mod paths;
 mod review;
 pub mod sanitize;
+mod settings;
 pub mod store;
 pub mod views;
 
 pub use engine::{Clock, Engine, EngineError, EngineOptions, SecretConnector, SnoozePreset};
 pub use hidden::HiddenProjects;
 pub use review::Coverage;
+pub use settings::SettingsError;

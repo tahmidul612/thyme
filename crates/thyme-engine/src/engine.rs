@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
@@ -39,7 +39,8 @@ use crate::nudges::{
     task_on_lock,
 };
 use crate::review::{Coverage, is_movable, moved_to_today};
-use crate::sanitize::{sanitize, to_bounded_json};
+use crate::sanitize::{clean, sanitize, to_bounded_json};
+use crate::settings::{self, SettingsError, SettingsView};
 use crate::store::{HealthRow, LogEntry, Store, StoreError};
 use crate::views::{self, LockInput, Seen, ViewInput};
 
@@ -58,6 +59,11 @@ const MAX_SLEEP: Duration = Duration::from_mins(15);
 /// Before an action, data older than this is synced again: it could be from
 /// before the computer slept.
 const ACT_ON_DATA_FROM: SignedDuration = SignedDuration::from_secs(10);
+/// Longest a `CalDAV` server may take to list its calendars. Below the 25 s
+/// after which D-Bus clients give up.
+const CALENDARS_WAIT: Duration = Duration::from_secs(20);
+/// Most project or label names offered on the settings page.
+const MAX_NAMES: usize = 300;
 /// Kv key of the lock control state.
 const LOCK_KEY: &str = "lock_control";
 /// Kv key of the projects that matched a hidden name.
@@ -270,6 +276,8 @@ struct State {
     zone_unknown: HashSet<String>,
     // Why the config file is not in effect.
     config_error: Option<String>,
+    // What a config that is already in use still asks of the providers.
+    rebuild: Rebuild,
     learning: Learning,
     // When the session last became unlocked, or was first seen unlocked.
     unlocked_at: Option<Timestamp>,
@@ -280,7 +288,7 @@ struct State {
 }
 
 /// What a config reload asks of the providers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Rebuild {
     /// Nothing.
     No,
@@ -371,6 +379,14 @@ impl State {
     /// The learned ranking, unless the config turns it off.
     fn model(&self) -> Option<&LearnedModel> {
         self.cfg.ranking.learn.then(|| self.learning.model())
+    }
+
+    fn learning_status(&self) -> LearningStatus {
+        LearningStatus {
+            enabled: self.cfg.ranking.learn,
+            active: self.model().is_some_and(LearnedModel::is_active),
+            events: self.learning.model().events(),
+        }
     }
 
     fn account_order(&self) -> Vec<&str> {
@@ -927,6 +943,7 @@ impl Engine {
             unsaved_events: HashSet::new(),
             zone_unknown: HashSet::new(),
             config_error: opts.config_error.clone(),
+            rebuild: Rebuild::No,
             learning: Learning::load(opts.learned_path.clone().filter(|_| !opts.demo)),
             unlocked_at: None,
             nudges_from: None,
@@ -1125,10 +1142,10 @@ impl Engine {
                 {
                     tracing::warn!(error = %e, "cache cleanup failed");
                 }
-                let State {
-                    tasks, events, cfg, ..
-                } = &mut *st;
-                let on = |a: &str| cfg.account(a).is_some_and(|a| !a.disabled);
+                let State { tasks, events, .. } = &mut *st;
+                // By the accounts of this round. `Settings1` may have changed
+                // the config since; the next round is for that.
+                let on = |id: &str| accounts.iter().any(|a| a.id == id && !a.disabled);
                 tasks.retain(|t| on(&t.account));
                 events.retain(|e| on(&e.account));
                 if st.cfg.accounts.iter().any(|a| !had.contains_key(&a.id)) {
@@ -1420,11 +1437,7 @@ impl Engine {
             sync: st.sync_info(now, self.opts.demo),
             accounts,
             demo: self.opts.demo,
-            learning: LearningStatus {
-                enabled: st.cfg.ranking.learn,
-                active: st.model().is_some_and(LearnedModel::is_active),
-                events: st.learning.model().events(),
-            },
+            learning: st.learning_status(),
             renamed_hidden_projects: st
                 .hidden
                 .renamed(&st.cfg.lock.hidden_projects, &st.projects),
@@ -2085,7 +2098,9 @@ impl Engine {
     /// needs signing in; other settings apply at once. Returns whether
     /// providers were rebuilt.
     pub async fn reload(&self) -> bool {
-        let rebuild = self.reload_config();
+        let new = self.reload_config();
+        let owed = std::mem::replace(&mut self.st().rebuild, Rebuild::No);
+        let rebuild = new.max(owed);
         if rebuild == Rebuild::No {
             return false;
         }
@@ -2147,6 +2162,120 @@ impl Engine {
                 self.st().config_error = Some(e);
                 Rebuild::No
             }
+        }
+    }
+
+    /// `Settings1.Get`: the config file for the settings page.
+    ///
+    /// # Errors
+    /// [`SettingsError::ScreenLocked`].
+    pub fn settings_json(&self) -> Result<String, SettingsError> {
+        self.settings_open()?;
+        let file = self.config_file();
+        let (revision, read) = match &file {
+            Ok(f) => (f.revision(), f.config()),
+            Err(e) => (String::new(), Err(e.clone())),
+        };
+        let st = self.st();
+        let (cfg, problem) = match &read {
+            Ok(cfg) => (cfg, None),
+            Err(e) => (&st.cfg, Some(e.to_string())),
+        };
+        let names = |of: fn(&Task) -> &[String]| -> Vec<&str> {
+            let all: BTreeSet<&str> = st.tasks.iter().flat_map(of).map(String::as_str).collect();
+            all.into_iter().take(MAX_NAMES).collect()
+        };
+        let view = SettingsView::new(
+            revision,
+            problem,
+            cfg,
+            |id| st.health.get(id).map(|h| h.state),
+            names(|t| t.project.as_slice()),
+            names(|t| &t.labels),
+            st.learning_status(),
+        );
+        serde_json::to_string(&view).map_err(|e| SettingsError::NotSaved(e.to_string()))
+    }
+
+    /// `Settings1.Apply`: change the config file and use it at once. Accounts
+    /// are reconnected in the background. Returns the new
+    /// [`Engine::settings_json`].
+    ///
+    /// # Errors
+    /// See [`SettingsError`]; the file is then as it was.
+    pub fn apply_settings(&self, revision: &str, changes: &str) -> Result<String, SettingsError> {
+        self.settings_open()?;
+        self.config_file()?.apply(revision, changes)?;
+        tracing::info!("settings changed");
+        let rebuild = self.reload_config();
+        {
+            let mut st = self.st();
+            st.rebuild = st.rebuild.max(rebuild);
+        }
+        self.recompute();
+        self.replan.notify_one();
+        if rebuild != Rebuild::No {
+            self.request_refresh();
+        }
+        self.settings_json()
+    }
+
+    /// `Settings1.Calendars`: ask a `CalDAV` account's server for its calendars.
+    ///
+    /// # Errors
+    /// See [`SettingsError`].
+    pub async fn calendars_json(&self, account: &str) -> Result<String, SettingsError> {
+        self.settings_open()?;
+        let failed = |why: &str| SettingsError::Unavailable(why.to_owned());
+        let listed = tokio::time::timeout(CALENDARS_WAIT, async {
+            let mut conn = self
+                .connection(account)
+                .await
+                .ok_or_else(|| failed("the account is not connected"))?;
+            let AnyProvider::Caldav(p) = &mut conn.provider else {
+                return Err(failed("not a CalDAV account"));
+            };
+            p.calendars().await.map_err(|e| failed(&e.to_string()))
+        });
+        let listed = listed
+            .await
+            .map_err(|_| failed("the server did not answer in time"))??;
+        // The answer can take seconds.
+        self.settings_open()?;
+        let st = self.st();
+        let settings = st.cfg.account(account);
+        let calendars: Vec<serde_json::Value> = listed
+            .iter()
+            .map(|c| {
+                let id = &c.calendar.id;
+                let own = settings.and_then(|a| a.calendar(id));
+                serde_json::json!({
+                    "id": id,
+                    "name": clean(&c.name),
+                    "calendar_color": c.color,
+                    "own": c.calendar.own,
+                    "lock_hidden": own.and_then(|s| s.lock_hidden).unwrap_or(!c.calendar.own),
+                    "disabled": own.is_some_and(|s| s.disabled),
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({"v": PAYLOAD_VERSION, "calendars": calendars}).to_string())
+    }
+
+    /// Nothing on the lock screen may reach the settings, whoever asks.
+    fn settings_open(&self) -> Result<(), SettingsError> {
+        match self.st().locked {
+            Some(true) => Err(SettingsError::ScreenLocked),
+            _ => Ok(()),
+        }
+    }
+
+    fn config_file(&self) -> Result<settings::File, SettingsError> {
+        match &self.opts.config_path {
+            Some(path) => settings::File::read(path),
+            None => Err(SettingsError::NotSaved(
+                "there is no config file in demo mode".to_owned(),
+            )),
         }
     }
 

@@ -109,3 +109,27 @@ async fn shared_and_hidden_calendars_stay_off_the_lock_screen() {
     assert_eq!(shown(&e.today_json()), ["own", "diary", "team"]);
     assert_eq!(shown(&e.snapshot_json()), Vec::<&str>::new());
 }
+
+#[tokio::test]
+async fn the_settings_page_lists_every_calendar_of_the_server() {
+    let s = server().await;
+    let extra = "[[accounts.calendars]]\nid = \"diary\"\nlock_hidden = true\ndisabled = true\n";
+    let e = engine(&s, extra).await;
+    let list = e.calendars_json("cloud").await.unwrap();
+    let v: serde_json::Value = serde_json::from_str(&list).unwrap();
+    let row = |id: &str| {
+        let all = v["calendars"].as_array().unwrap();
+        let c = all.iter().find(|c| c["id"] == id).unwrap();
+        (
+            c["own"].as_bool().unwrap(),
+            c["lock_hidden"].as_bool().unwrap(),
+            c["disabled"].as_bool().unwrap(),
+        )
+    };
+    assert_eq!(row("own"), (true, false, false));
+    assert_eq!(row("diary"), (true, true, true));
+    assert_eq!(row("team"), (false, true, false), "not the user's own");
+    assert!(!list.contains("not-real") && !list.contains("http"));
+    let gone = e.calendars_json("nope").await.unwrap_err();
+    assert!(matches!(gone, thyme_engine::SettingsError::Unavailable(_)));
+}

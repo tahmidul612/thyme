@@ -195,7 +195,7 @@ The config file is the only store: `Settings1` edits `config.toml` and the daemo
 
 - Both parts are optional. Send only what the user changed. At most 64 KiB.
 - `null` removes the key, which brings back its default. A comment above a removed key stays. `name`, `disabled` and an account's `lock_hidden` can't be `null`, and neither can `ranking.work_hours`: turn that off with `"enabled": false`, which keeps its lists.
-- **Rules:** times are `"HH:MM"`. Night hours need both ends or neither, and different ones. Work hours need different ends. The briefing must start before it ends. `nudges.heads_up_min` is 1 to 120, `routine.grace_min` 0 to 240. Colours are `#rrggbb`. Names are 1 to 100 characters without control characters, and unique among accounts. Lists hold at most 100 names.
+- **Rules:** times are `"HH:MM"`. Night hours need both ends or neither, and different ones. Work hours need different ends. The briefing must start before it ends. `nudges.heads_up_min` is 1 to 120, `routine.grace_min` 0 to 240. Colours are `#rrggbb`. Names are 1 to 200 characters without control characters, can't contain `://` (a pasted address could be a secret), and are unique among accounts. Lists hold at most 100 names.
 - **Renaming** an account also renames it in `routine.calendars`, which refers to calendars by name.
 
 ### `CalendarsView`
