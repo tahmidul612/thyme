@@ -13,7 +13,7 @@ cp -r "$root/docs/design/brand" "$tmp/src/docs/design/"
 mkdir "$tmp/src/plasma"
 cp -r "$root"/plasma/{common,desktop,plasmoid,lockscreen,stage.sh,glyphs.py} "$tmp/src/plasma/"
 export HOME="$tmp/home" QT_QPA_PLATFORM=offscreen
-unset XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME
+unset DBUS_SESSION_BUS_ADDRESS XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME
 data="$HOME/.local/share"
 run() { "$tmp/src/scripts/install-plasma-dev.sh" "$@" >"$tmp/log" 2>&1 || { cat "$tmp/log"; fail "exit status of: $*"; }; }
 fail() { echo "FAIL: $*"; exit 1; }

@@ -137,6 +137,9 @@ impl NudgeAction {
 pub struct Nudge {
     /// Its slot.
     pub slot: Slot,
+    /// Tells it from others that had the slot before or get it later. An
+    /// update keeps it.
+    pub serial: u64,
     /// Plain-text heading.
     pub summary: String,
     /// Plain-text body, one item per line.
@@ -168,22 +171,21 @@ pub struct Batch {
     pub dnd: Option<String>,
 }
 
-/// What the sender reports back.
+/// What the sender reports back. It names notifications by [`Nudge::serial`]:
+/// the sender may be behind, and the slot may already hold another one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Feedback {
     /// The user pressed a button.
     Action {
         /// On this notification.
-        slot: Slot,
+        serial: u64,
         /// The action's key.
         key: String,
     },
-    /// A notification is gone.
-    Closed(Slot),
+    /// A notification is gone, or its server is.
+    Closed(u64),
     /// A notification was certainly not shown: there is no server.
-    Undelivered(Slot),
-    /// The server went away, and every notification with it.
-    ServerGone,
+    Undelivered(u64),
 }
 
 /// The outcome of one [`Nudger::step`].
@@ -233,7 +235,8 @@ enum About {
     Drift(BTreeSet<(String, Timestamp)>),
     HeadsUp,
     Summary,
-    Problem,
+    /// With the action whose item it names, if it does.
+    Problem(Option<NudgeAction>),
 }
 
 #[derive(Debug, Clone)]
@@ -312,7 +315,8 @@ struct Late<'a> {
 }
 
 /// One step's data. With an unknown lock state, items kept off the lock
-/// screen have been filtered out and `redact` applies `lock.titles`.
+/// screen have been filtered out, and `redact` applies `lock.titles` and
+/// leaves out the buttons.
 struct Ctx<'a> {
     v: ViewInput<'a>,
     today: Date,
@@ -413,7 +417,7 @@ impl<'a> Ctx<'a> {
         } else {
             format!("Starts at {}", self.hhmm(start))
         };
-        let actions = joinable(e).then(|| NudgeAction::Join {
+        let actions = (joinable(e) && !self.redact).then(|| NudgeAction::Join {
             event_id: e.id.clone(),
             start,
         });
@@ -422,6 +426,7 @@ impl<'a> Ctx<'a> {
                 event_id: e.id.clone(),
                 start,
             },
+            serial: 0,
             summary: self.title(&e.title, "Event"),
             lines: vec![when],
             actions: actions.into_iter().collect(),
@@ -451,6 +456,9 @@ impl<'a> Ctx<'a> {
                     due: l.due,
                 });
             }
+            if self.redact {
+                actions.clear();
+            }
             (
                 self.title(&l.task.title, "Task"),
                 vec![format!("Not checked off, due at {}", self.hhmm(l.due))],
@@ -470,6 +478,7 @@ impl<'a> Ctx<'a> {
         };
         Nudge {
             slot: Slot::Drift,
+            serial: 0,
             summary,
             lines,
             actions,
@@ -575,6 +584,7 @@ impl<'a> Ctx<'a> {
         }
         Some(Nudge {
             slot: Slot::Briefing,
+            serial: 0,
             summary: "Your day".to_owned(),
             lines,
             actions: Vec::new(),
@@ -645,6 +655,7 @@ impl<'a> Ctx<'a> {
         }
         (!lines.is_empty()).then(|| Nudge {
             slot: Slot::Summary,
+            serial: 0,
             summary: "End of day".to_owned(),
             lines,
             actions: Vec::new(),
@@ -675,6 +686,19 @@ impl<'a> Ctx<'a> {
             .is_some_and(|m| m <= BRIEFING_FRESH_MIN)
     }
 
+    /// The title of the item an action is about, and whether the item may
+    /// show on the lock screen.
+    fn subject(&self, action: &NudgeAction) -> Option<(&'a str, bool)> {
+        let cfg = self.v.cfg;
+        match action {
+            NudgeAction::Join { event_id, start } => find_event(&self.v, event_id, *start)
+                .map(|e| (e.title.as_str(), event_on_lock(cfg, e))),
+            NudgeAction::Done { task_id, due } | NudgeAction::Snooze { task_id, due } => {
+                find_task(&self.v, task_id, *due).map(|t| (t.title.as_str(), task_on_lock(cfg, t)))
+            }
+        }
+    }
+
     /// The live nudge's content now, or `None` when it no longer holds.
     fn render(&self, live: &Live) -> Option<Nudge> {
         let n = &self.v.cfg.nudges;
@@ -693,7 +717,14 @@ impl<'a> Ctx<'a> {
                 (!held.is_empty()).then(|| self.drift(&held))
             }
             (About::Summary, _) if n.summary => self.summary(),
-            (About::Problem, _) => Some(live.nudge.clone()),
+            (About::Problem(named), _) => {
+                let mut n = live.nudge.clone();
+                // An item that is gone can't be checked any more.
+                n.private |= named.as_ref().is_some_and(|a| {
+                    !self.v.cfg.lock.titles || self.subject(a).is_none_or(|(_, on_lock)| !on_lock)
+                });
+                Some(n)
+            }
             _ => None,
         }
     }
@@ -753,6 +784,8 @@ fn lock_filtered(v: &ViewInput<'_>) -> Filtered {
 pub struct Nudger {
     ledger: Ledger,
     live: BTreeMap<Slot, Live>,
+    /// The last [`Nudge::serial`] given out.
+    serial: u64,
 }
 
 impl Nudger {
@@ -767,7 +800,7 @@ impl Nudger {
             .unwrap_or_default();
         Self {
             ledger,
-            live: BTreeMap::new(),
+            ..Self::default()
         }
     }
 
@@ -776,30 +809,35 @@ impl Nudger {
         serde_json::to_string(&self.ledger).unwrap_or_default()
     }
 
-    /// The buttons of the notification in `slot`.
-    pub fn action(&self, slot: &Slot, key: &str) -> Option<&NudgeAction> {
-        let live = self.live.get(slot)?;
+    /// A button of a notification, unless that has been replaced or closed.
+    pub fn action(&self, serial: u64, key: &str) -> Option<&NudgeAction> {
+        let live = self.live.get(&self.slot(serial)?)?;
         live.nudge.actions.iter().find(|a| a.key() == key)
     }
 
     /// The user or the server closed a notification.
-    pub fn closed(&mut self, slot: &Slot) {
-        self.live.remove(slot);
+    pub fn closed(&mut self, serial: u64) {
+        self.take(serial);
     }
 
-    /// The notification server is gone, and every notification with it.
-    pub fn all_closed(&mut self) {
-        self.live.clear();
+    fn slot(&self, serial: u64) -> Option<Slot> {
+        let mut live = self.live.iter();
+        live.find(|(_, l)| l.nudge.serial == serial)
+            .map(|(slot, _)| slot.clone())
+    }
+
+    fn take(&mut self, serial: u64) -> Option<Live> {
+        self.live.remove(&self.slot(serial)?)
     }
 
     /// A [`Op::Show`] certainly never reached a server (none is running yet,
     /// at login): forget it was sent, so a later step can try again while it
     /// is still timely. Persist the ledger afterwards.
-    pub fn undelivered(&mut self, slot: &Slot) {
-        let Some(live) = self.live.remove(slot) else {
+    pub fn undelivered(&mut self, serial: u64) {
+        let Some(live) = self.take(serial) else {
             return;
         };
-        match (&live.about, slot) {
+        match (&live.about, &live.nudge.slot) {
             (About::Briefing(items), _) => {
                 self.ledger.briefing = None;
                 for i in items {
@@ -834,21 +872,18 @@ impl Nudger {
             today: inp.view.now.to_zoned_datetime(inp.view.tz.clone()).date(),
             redact: inp.locked.is_none(),
         };
-        let (summary, line, item) = match action {
-            NudgeAction::Join { event_id, start } => (
+        let (summary, line) = match action {
+            NudgeAction::Join { .. } => (
                 "The meeting link did not open",
                 "Open it from your calendar.",
-                find_event(&ctx.v, event_id, *start)
-                    .map(|e| (&e.title, event_on_lock(ctx.v.cfg, e))),
             ),
-            NudgeAction::Done { task_id, due } | NudgeAction::Snooze { task_id, due } => (
-                if matches!(action, NudgeAction::Done { .. }) {
-                    "Not marked as done"
-                } else {
-                    "Not snoozed"
-                },
+            NudgeAction::Done { .. } => (
+                "Not marked as done",
                 "The change could not be saved. Try again from the panel.",
-                find_task(&ctx.v, task_id, *due).map(|t| (&t.title, task_on_lock(ctx.v.cfg, t))),
+            ),
+            NudgeAction::Snooze { .. } => (
+                "Not snoozed",
+                "The change could not be saved. Try again from the panel.",
             ),
         };
         if inp.locked == Some(true) {
@@ -856,22 +891,27 @@ impl Nudger {
         }
         let mut lines = Vec::new();
         let mut private = false;
-        if let Some((title, on_lock)) = item
+        let mut named = None;
+        if let Some((title, on_lock)) = ctx.subject(action)
             && (!ctx.redact || on_lock)
         {
             private = ctx.private(on_lock);
+            if !ctx.redact || ctx.v.cfg.lock.titles {
+                named = Some(action.clone());
+            }
             lines.push(ctx.title(title, "Untitled"));
         }
         lines.push(line.to_owned());
         let nudge = Nudge {
             slot: Slot::Problem,
+            serial: 0,
             summary: summary.to_owned(),
             lines,
             actions: Vec::new(),
             private,
         };
         let mut ops = Vec::new();
-        self.show(&ctx, nudge, About::Problem, &mut ops);
+        self.show(&ctx, nudge, About::Problem(named), &mut ops);
         ops.pop()
     }
 
@@ -897,7 +937,7 @@ impl Nudger {
         };
         let before = self.ledger.clone();
         self.prune(v.now);
-        self.refresh(&ctx, inp.locked == Some(true), &mut step.ops);
+        self.refresh(&ctx, inp.locked == Some(false), &mut step.ops);
 
         let meeting = ctx.meeting().filter(|_| v.cfg.nudges.dnd);
         let quiet =
@@ -906,7 +946,9 @@ impl Nudger {
         if !quiet {
             self.heads_ups(&ctx, &mut step.ops);
             if meeting.is_none() {
-                briefing_wake = self.day_nudges(&ctx, inp.unlocked_at, &mut step.ops);
+                // With an unknown state that unlock may be over.
+                let unlocked_at = inp.unlocked_at.filter(|_| inp.locked == Some(false));
+                briefing_wake = self.day_nudges(&ctx, unlocked_at, &mut step.ops);
             }
         }
         step.wake = self.wake(&ctx, meeting.as_ref().map(|m| m.1), briefing_wake);
@@ -921,12 +963,15 @@ impl Nudger {
     }
 
     /// Update or close what is on screen.
-    fn refresh(&mut self, ctx: &Ctx<'_>, locked: bool, ops: &mut Vec<Op>) {
+    fn refresh(&mut self, ctx: &Ctx<'_>, unlocked: bool, ops: &mut Vec<Op>) {
         self.live.retain(|slot, live| {
-            let Some(n) = ctx.render(live).filter(|n| !(locked && n.private)) else {
+            let Some(mut n) = ctx.render(live).filter(|n| unlocked || !n.private) else {
                 ops.push(Op::Close(slot.clone()));
                 return false;
             };
+            n.serial = live.nudge.serial;
+            // Not a change on screen.
+            live.nudge.private = n.private;
             if n != live.nudge {
                 live.nudge = n.clone();
                 ops.push(Op::Update(n));
@@ -935,7 +980,9 @@ impl Nudger {
         });
     }
 
-    fn show(&mut self, ctx: &Ctx<'_>, nudge: Nudge, about: About, ops: &mut Vec<Op>) {
+    fn show(&mut self, ctx: &Ctx<'_>, mut nudge: Nudge, about: About, ops: &mut Vec<Op>) {
+        self.serial += 1;
+        nudge.serial = self.serial;
         // One show per slot is enough, whatever `refresh` just did to it.
         ops.retain(|op| match op {
             Op::Update(n) => n.slot != nudge.slot,

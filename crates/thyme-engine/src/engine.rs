@@ -1427,7 +1427,9 @@ impl Engine {
             let wait = st
                 .nudges_from
                 .filter(|t| now < *t && t.duration_since(now) <= LOCK_STATE_WAIT);
-            if wait.is_some() || n.nudger.idle(&st.cfg) {
+            // Do Not Disturb still has to be ended.
+            let idle = n.nudger.idle(&st.cfg) && n.dnd.is_none();
+            if wait.is_some() || idle {
                 st.nudge_wake = wait.filter(|_| st.cfg.nudges.any());
                 return;
             }
@@ -1459,11 +1461,10 @@ impl Engine {
     pub fn nudge_feedback(&self, feedback: &Feedback) -> Option<NudgeAction> {
         let mut n = self.nudges();
         match feedback {
-            Feedback::Action { slot, key } => return n.nudger.action(slot, key).cloned(),
-            Feedback::Closed(slot) => n.nudger.closed(slot),
-            Feedback::ServerGone => n.nudger.all_closed(),
-            Feedback::Undelivered(slot) => {
-                n.nudger.undelivered(slot);
+            Feedback::Action { serial, key } => return n.nudger.action(*serial, key).cloned(),
+            Feedback::Closed(serial) => n.nudger.closed(*serial),
+            Feedback::Undelivered(serial) => {
+                n.nudger.undelivered(*serial);
                 self.save_nudges(&n.nudger);
             }
         }
@@ -1474,23 +1475,33 @@ impl Engine {
     /// is still about the item it was offered for. Returns whether it worked.
     pub async fn nudge_action(&self, action: NudgeAction) -> bool {
         // Some desktops show buttons over the lock screen; ours is
-        // display-only.
+        // display-only, so an unknown state counts as locked.
         let ok = self
-            .with_nudge_input(|inp| inp.locked != Some(true) && still_applies(&inp.view, &action));
+            .with_nudge_input(|inp| inp.locked == Some(false) && still_applies(&inp.view, &action));
         if !ok {
             tracing::info!(action = action.key(), "notification button out of date");
             return false;
         }
         let done = match &action {
             NudgeAction::Join { event_id, .. } => self.join(event_id),
-            NudgeAction::Done { task_id, .. } => self.complete(task_id).await,
-            NudgeAction::Snooze { task_id, .. } => {
-                self.snooze(task_id, SnoozePreset::LaterToday).await
+            // Checked again there: a running sync may move the task on.
+            NudgeAction::Done { task_id, due } => {
+                self.complete_if_due(task_id, Some(&Due::At(*due))).await
+            }
+            NudgeAction::Snooze { task_id, due } => {
+                let due = Due::At(*due);
+                self.snooze_if_due(task_id, SnoozePreset::LaterToday, Some(&due))
+                    .await
             }
         };
         if !done {
             let mut n = self.nudges();
-            let op: Option<Op> = self.with_nudge_input(|inp| n.nudger.problem(inp, &action));
+            let op: Option<Op> = self.with_nudge_input(|inp| {
+                // Nothing to report when the item was done or moved meanwhile.
+                still_applies(&inp.view, &action)
+                    .then(|| n.nudger.problem(inp, &action))
+                    .flatten()
+            });
             if let (Some(op), Some(out)) = (op, &n.out) {
                 let _ = out.send(Batch {
                     ops: vec![op],

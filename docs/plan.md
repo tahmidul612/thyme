@@ -243,6 +243,8 @@ Each milestone is done only when its proof passes.
 | **M4** | Todoist OAuth (after the loopback spike), optional verified Google client, KDE Store listing | OAuth flow e2e against the real service (manual); store page live |
 | **M5+** | Desktop planning app, socket API; then the phone companion and its sync story | Separate plans |
 
+**Progress (2026-12-25).** v0.1.0 has the engine, the CLI, the pure-QML plasmoid and the lock screen. Built since, on `feature/v0-2`: the M2 parts CalDAV (not tested against real servers), LearnedRanker, nudges with DND (not tried on a real session) and the weekly-review card. M2 is not done: the 72 h soak has not run, and idle context switches are over the wakeup budget (`docs/planning/reviews/pass-2.md`). Still open from M1: Google OAuth, the encrypted secrets fallback, the KCM with `Settings1`, the PKGBUILD, i18n.
+
 ## 10. Spikes
 
 | Spike | Before | Question |

@@ -296,22 +296,36 @@ impl Server {
     }
 }
 
+type Inhibiting = Pin<Box<dyn Future<Output = zbus::Result<u32>> + Send>>;
+
 /// Do Not Disturb. There is never more than one cookie: Plasma stops watching
 /// for our death when *any* cookie of ours is released, so a second one would
 /// outlive a crash.
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct Dnd {
     want: Option<String>,
+    /// Asked for and not answered yet. It has no time limit: the server may
+    /// still grant it, and only the cookie in the answer can end it.
+    asked: Option<Inhibiting>,
     cookie: Option<u32>,
     /// The user turned Do Not Disturb off during this meeting.
     declined: Option<String>,
+}
+
+/// A notification of ours on the server.
+#[derive(Debug, Clone, Copy)]
+struct Shown {
+    /// The server's id.
+    id: u32,
+    /// The engine's [`Nudge::serial`].
+    serial: u64,
 }
 
 struct Notifier {
     conn: Connection,
     icon: String,
     server: Option<Server>,
-    ids: HashMap<Slot, u32>,
+    shown: HashMap<Slot, Shown>,
     dnd: Dnd,
     feedback: mpsc::UnboundedSender<Feedback>,
 }
@@ -328,12 +342,15 @@ pub async fn run(
         conn,
         icon,
         server: None,
-        ids: HashMap::new(),
+        shown: HashMap::new(),
         dnd: Dnd::default(),
         feedback,
     };
     loop {
         tokio::select! {
+            // The answer to `Inhibit` goes before signals that came after it.
+            biased;
+            answer = inhibited(&mut n.dnd.asked) => n.inhibited(answer).await,
             batch = batches.recv() => match batch {
                 Some(b) => n.batch(b).await,
                 None => break,
@@ -364,22 +381,30 @@ async fn next_event(server: &mut Option<Server>) -> Event {
     }
 }
 
+async fn inhibited(asked: &mut Option<Inhibiting>) -> zbus::Result<u32> {
+    match asked {
+        Some(call) => call.await,
+        None => std::future::pending().await,
+    }
+}
+
 impl Notifier {
     fn tell(&self, f: Feedback) {
         // Nobody listens during shutdown.
         let _ = self.feedback.send(f);
     }
 
-    fn slot(&self, id: u32) -> Option<Slot> {
-        self.ids
+    fn find(&self, id: u32) -> Option<(Slot, u64)> {
+        self.shown
             .iter()
-            .find(|(_, i)| **i == id)
-            .map(|(s, _)| s.clone())
+            .find(|(_, n)| n.id == id)
+            .map(|(slot, n)| (slot.clone(), n.serial))
     }
 
     /// Stop listening to the server when nothing of ours is there.
     fn rest(&mut self) {
-        if self.ids.is_empty() && self.dnd.cookie.is_none() {
+        let dnd = self.dnd.cookie.is_some() || self.dnd.asked.is_some();
+        if self.shown.is_empty() && !dnd {
             self.server = None;
         }
     }
@@ -415,34 +440,35 @@ impl Notifier {
         };
         match sent {
             Ok(id) => {
-                self.ids.insert(n.slot.clone(), id);
+                let serial = n.serial;
+                self.shown.insert(n.slot.clone(), Shown { id, serial });
             }
             Err(e) => {
                 tracing::warn!(error = %e, "notification not sent");
                 // After any other failure it may have been shown.
                 self.tell(if e.nobody_there() {
-                    Feedback::Undelivered(n.slot.clone())
+                    Feedback::Undelivered(n.serial)
                 } else {
-                    Feedback::Closed(n.slot.clone())
+                    Feedback::Closed(n.serial)
                 });
             }
         }
     }
 
     async fn update(&mut self, n: &Nudge) {
-        let (Some(id), Some(s)) = (self.ids.get(&n.slot).copied(), &self.server) else {
+        let (Some(old), Some(s)) = (self.shown.get(&n.slot).copied(), &self.server) else {
             return;
         };
-        match s.notify(n, id, &self.icon).await {
+        match s.notify(n, old.id, &self.icon).await {
             Ok(id) => {
-                self.ids.insert(n.slot.clone(), id);
+                self.shown.insert(n.slot.clone(), Shown { id, ..old });
             }
             Err(e) => tracing::warn!(error = %e, "notification not updated"),
         }
     }
 
     async fn close(&mut self, slot: &Slot) {
-        let Some(id) = self.ids.remove(slot) else {
+        let Some(Shown { id, .. }) = self.shown.remove(slot) else {
             return;
         };
         if let Some(s) = &self.server
@@ -464,7 +490,8 @@ impl Notifier {
             }
             return;
         }
-        if self.dnd.cookie.is_some() || self.dnd.declined == self.dnd.want {
+        let has = self.dnd.cookie.is_some() || self.dnd.asked.is_some();
+        if has || self.dnd.declined == self.dnd.want {
             return;
         }
         if let Err(e) = self.connect().await {
@@ -474,14 +501,23 @@ impl Notifier {
         let Some(s) = self.server.as_ref().filter(|s| s.caps.inhibitions) else {
             return;
         };
-        let call = s.proxy.inhibit(APP_NAME, "In a meeting", HashMap::new());
-        match timed(CALL_TIMEOUT, call).await {
-            Ok(cookie) => self.dnd.cookie = Some(cookie),
-            Err(CallError::Timeout) => {
-                // It may hold a cookie we'll never learn. Only leaving the
-                // bus would release that, so don't ask again.
-                tracing::warn!("Do Not Disturb timed out");
-                self.dnd.declined.clone_from(&self.dnd.want);
+        let proxy = s.proxy.clone();
+        self.dnd.asked = Some(Box::pin(async move {
+            proxy
+                .inhibit(APP_NAME, "In a meeting", HashMap::new())
+                .await
+        }));
+    }
+
+    async fn inhibited(&mut self, answer: zbus::Result<u32>) {
+        self.dnd.asked = None;
+        match answer {
+            Ok(cookie) => {
+                self.dnd.cookie = Some(cookie);
+                // The meeting may be over by now.
+                if self.dnd.want.is_none() {
+                    self.hold_dnd().await;
+                }
             }
             Err(e) => tracing::warn!(error = %e, "Do Not Disturb not started"),
         }
@@ -490,8 +526,8 @@ impl Notifier {
     async fn event(&mut self, e: Event) {
         match e {
             Event::Action(id, key) => {
-                if let Some(slot) = self.slot(id) {
-                    self.tell(Feedback::Action { slot, key });
+                if let Some((_, serial)) = self.find(id) {
+                    self.tell(Feedback::Action { serial, key });
                 }
             }
             Event::Closed(id, reason) => {
@@ -499,9 +535,9 @@ impl Notifier {
                 // history, where it can still be updated and closed.
                 let kept =
                     reason == EXPIRED && self.server.as_ref().is_some_and(|s| s.caps.persistence);
-                if !kept && let Some(slot) = self.slot(id) {
-                    self.ids.remove(&slot);
-                    self.tell(Feedback::Closed(slot));
+                if !kept && let Some((slot, serial)) = self.find(id) {
+                    self.shown.remove(&slot);
+                    self.tell(Feedback::Closed(serial));
                 }
             }
             Event::PropertiesChanged => {
@@ -518,9 +554,13 @@ impl Notifier {
             }
             Event::Gone => {
                 self.server = None;
-                self.ids.clear();
+                self.dnd.asked = None;
                 self.dnd.cookie = None;
-                self.tell(Feedback::ServerGone);
+                // One by one: the engine may already have queued others for
+                // the next server.
+                for (_, n) in std::mem::take(&mut self.shown) {
+                    self.tell(Feedback::Closed(n.serial));
+                }
                 // A new server doesn't know about the meeting. If none is
                 // running yet, this waits for it (or fails until the next batch).
                 if self.dnd.want.is_some() {
@@ -531,12 +571,19 @@ impl Notifier {
     }
 
     async fn shut_down(&mut self) {
-        let slots: Vec<Slot> = self.ids.keys().cloned().collect();
+        let slots: Vec<Slot> = self.shown.keys().cloned().collect();
         for slot in slots {
             self.close(&slot).await;
         }
         self.dnd.want = None;
         self.hold_dnd().await;
+        if let Some(call) = self.dnd.asked.take() {
+            // Leaving the bus first may be too early for the server to notice.
+            match timed(CALL_TIMEOUT, call).await {
+                Ok(cookie) => self.inhibited(Ok(cookie)).await,
+                Err(e) => tracing::warn!(error = %e, "Do Not Disturb may stay on"),
+            }
+        }
     }
 }
 
