@@ -23,6 +23,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 jiff = { version = "1", features = ["serde"] }
 oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "form"] }
+roxmltree = "0.21.3"
 rpassword = "7"
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

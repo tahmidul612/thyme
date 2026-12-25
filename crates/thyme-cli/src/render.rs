@@ -8,17 +8,19 @@ use serde_json::Value;
 /// Titles come from untrusted senders. A control character could drive the
 /// terminal (escape sequences) or fake extra lines, and bidi overrides
 /// reorder the text around them, so neither is ever printed.
+pub fn printable_text(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .filter(|c| {
+            !matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}'
+                | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+        })
+        .collect()
+}
+
 fn printable(v: &Value) -> Value {
     match v {
-        Value::String(s) => Value::String(
-            s.chars()
-                .map(|c| if c.is_control() { ' ' } else { c })
-                .filter(|c| {
-                    !matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}'
-                        | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
-                })
-                .collect(),
-        ),
+        Value::String(s) => Value::String(printable_text(s)),
         Value::Array(a) => a.iter().map(printable).collect(),
         Value::Object(o) => o.iter().map(|(k, v)| (k.clone(), printable(v))).collect(),
         other => other.clone(),

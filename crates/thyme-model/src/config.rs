@@ -6,7 +6,7 @@
 use jiff::civil::Weekday;
 use serde::{Deserialize, Serialize};
 
-use crate::ClockTime;
+use crate::{CalendarRef, ClockTime};
 
 /// Top-level config. Every section is optional.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -239,6 +239,8 @@ pub enum AccountKind {
     Todoist,
     /// An ICS calendar URL.
     Ics,
+    /// A CalDAV server with any number of calendars, read-only.
+    Caldav,
 }
 
 impl AccountKind {
@@ -247,6 +249,7 @@ impl AccountKind {
         match self {
             Self::Todoist => "todoist",
             Self::Ics => "ics",
+            Self::Caldav => "caldav",
         }
     }
 }
@@ -279,6 +282,60 @@ pub struct AccountConfig {
     /// Account disabled.
     #[serde(default)]
     pub disabled: bool,
+    /// Server address (CalDAV only). `https`, without a user or password.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// User name on the server (CalDAV only).
+    #[serde(default)]
+    pub username: Option<String>,
+    /// Settings for single calendars (CalDAV only). Calendars without an
+    /// entry are synced with the defaults.
+    #[serde(default)]
+    pub calendars: Vec<CalendarConfig>,
+}
+
+/// Settings for one calendar of an account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CalendarConfig {
+    /// Calendar id, as `thyme account calendars` shows it.
+    pub id: String,
+    /// Name to show instead of the server's.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Colour `#rrggbb` instead of the server's.
+    #[serde(default)]
+    pub calendar_color: Option<String>,
+    /// Whether to keep it off the lock screen. By default only the user's
+    /// own calendars show there.
+    #[serde(default)]
+    pub lock_hidden: Option<bool>,
+    /// Don't sync this calendar.
+    #[serde(default)]
+    pub disabled: bool,
+}
+
+impl AccountConfig {
+    /// The settings of one calendar, if it has any.
+    pub fn calendar(&self, id: &str) -> Option<&CalendarConfig> {
+        self.calendars.iter().find(|c| c.id == id)
+    }
+
+    /// Whether events of a calendar stay off the lock screen. The account's
+    /// own `lock_hidden` wins, then the calendar's. Without either, a
+    /// calendar shows only when it is known to be the user's own.
+    pub fn hides_on_lock(&self, calendar: Option<&CalendarRef>) -> bool {
+        if self.lock_hidden {
+            return true;
+        }
+        match calendar {
+            None => self.kind == AccountKind::Caldav,
+            Some(c) => self
+                .calendar(&c.id)
+                .and_then(|s| s.lock_hidden)
+                .unwrap_or(!c.own),
+        }
+    }
 }
 
 /// Day of week in the config (`mon` … `sun`).
@@ -371,6 +428,46 @@ email = "someone@example.com"
         assert_eq!(c.ranking.contexts[0].days.len(), 2);
         assert!(!c.ranking.learn);
         assert!(c.account("ics-family").unwrap().lock_hidden);
+    }
+
+    #[test]
+    fn only_own_calendars_show_on_the_lock_screen_by_default() {
+        let c = Config::from_toml(
+            r#"
+[[accounts]]
+id = "cloud"
+kind = "caldav"
+name = "Cloud"
+url = "https://dav.example.com/"
+username = "someone"
+
+[[accounts.calendars]]
+id = "team"
+lock_hidden = false
+
+[[accounts.calendars]]
+id = "diary"
+lock_hidden = true
+"#,
+        )
+        .unwrap();
+        let mut a = c.accounts[0].clone();
+        let cal = |id: &str, own| {
+            Some(CalendarRef {
+                id: id.to_owned(),
+                own,
+            })
+        };
+        assert!(!a.hides_on_lock(cal("personal", true).as_ref()));
+        assert!(a.hides_on_lock(cal("shared", false).as_ref()));
+        assert!(!a.hides_on_lock(cal("team", false).as_ref()));
+        assert!(a.hides_on_lock(cal("diary", true).as_ref()));
+        assert!(a.hides_on_lock(None), "unknown calendar");
+        a.lock_hidden = true;
+        assert!(a.hides_on_lock(cal("team", false).as_ref()));
+        a.kind = AccountKind::Ics;
+        a.lock_hidden = false;
+        assert!(!a.hides_on_lock(None));
     }
 
     #[test]

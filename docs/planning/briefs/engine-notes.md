@@ -19,6 +19,8 @@ scripts/install-dev.sh --enable   # also enable --now (or restart if running)
 thyme account add todoist
 thyme account add ics "Personal" --calendar-color '#87b188' --email you@example.com
 thyme account add ics "Work" --lock-hidden
+thyme account add caldav "Cloud" --url https://cloud.example.com/remote.php/dav/ --username you
+thyme account calendars caldav-cloud   # ids, names, and which show on the lock screen
 thyme account list | remove <id>
 ```
 
@@ -87,6 +89,7 @@ thyme account list | remove <id>
   - **Night:** off until both `lock.night_start` and `night_end` are set.
 - **Lock exclusions:**
   - `accounts[].lock_hidden` hides an account;
+  - on a CalDAV account only the user's own calendars show; `accounts.calendars[].lock_hidden` changes that per calendar (see **CalDAV**);
   - `lock.hidden_projects` lists project names to hide;
   - `lock.titles = false` replaces each title with its kind.
 
@@ -128,6 +131,17 @@ thyme account list | remove <id>
   - **ICS:** a 200 response must open with `BEGIN:VCALENDAR` and close with `END:VCALENDAR`, or the sync fails and the old events stay. A calendar without events still clears the list.
   - **Todoist sync token:** a 400 on an incremental sync drops the token and retries once with a full sync. Todoist's docs name no error for a stale token, only 400 for a bad request. Auth, rate-limit and server errors keep the token.
   - **Todoist items:** an odd priority, duration or deadline is dropped. Any other unreadable item is skipped and counted in a warning, with ids at debug and never the title. If a full sync has no readable item at all, it fails. `Delta.skipped` lists their global ids, so the engine can tell a skipped task from a deleted one. It doesn't read the field yet, so after a full sync it can still log a skipped routine task as done.
+- **CalDAV (`caldav.rs`, `dav.rs`):** read-only, `PROPFIND` and `REPORT` only. **Not tested against a real server.** The tests use invented answers after the RFC examples and the documented habits of Nextcloud, Fastmail and iCloud.
+  - **Discovery:** the given address, then `/.well-known/caldav`, then `/`; from there the principal, the calendar home and the calendars. It repeats after a failed sync. There is no DNS (`SRV`) lookup, and only the first calendar home is used.
+  - **Every sync** lists the home once. A calendar is fetched again only when its `getctag` or `sync-token`, its settings or the sync window changed. That makes `sync-collection` unnecessary: we need the events in the window, not every change.
+  - **Fetching** is a `calendar-query` for the window plus a day on each side. The ICS parser reads the result, so its rules, limits and zone handling apply. Invitations the user declined (by `email` or `username`) are hidden.
+  - **All or nothing:** if one calendar fails, the sync fails and the old events stay, shown as stale. The log names the calendar's id; `disabled = true` skips it.
+  - **Settings per calendar:** one account holds all calendars. `[[accounts.calendars]]` with an `id` can set `name`, `calendar_color`, `lock_hidden` and `disabled`. The id is the last part of the calendar's address: names can be changed by whoever shares the calendar, and an exclusion must not depend on them.
+  - **Lock screen:** an account's `lock_hidden = true` hides everything. Otherwise the calendar's own setting counts. Without one, only calendars whose owner is the user show (interview, "Trims"); shared calendars and those with no known owner stay hidden. The engine decides this for every lock view, so a changed config also covers cached events.
+  - **Colour:** the calendar's setting, then the server's, then the account's.
+  - **Mirrors of Todoist** are detected per calendar, so one does not hide the rest of the account.
+  - **The password** goes only to the scheme, host and port in the account's `url`, with one exception: from `caldav.icloud.com` also to `pNN-caldav.icloud.com`. The rule is checked before every request, redirects included. A server that names any other host gives an error that says to use that host's address. So a domain whose well-known address leads to another host needs that host's address in the config.
+  - **XML:** `roxmltree` with DTDs refused, so there are no entities. Limits per answer: 4 MiB, 100,000 nodes, 50,000 attributes, 32 levels. Hostile answers add under 18 MB (`tests/caldav_memory.rs`). Errors hold no address, user name or part of an answer.
 - **Lock timeline:** blocks that ended over an hour ago are dropped first, then the oldest past ones, so the next 12 fit (L1).
 - **Busy blocks:** ICS events titled `Busy` (or untitled) become `busy` timeline blocks.
 - **Bin days:** a title with the word bin, bins, recycling, rubbish, trash, garbage or compost shows as `bin` in Ahead, even when it is a routine task.
@@ -142,7 +156,7 @@ thyme account list | remove <id>
   - **Options and why they fail:** a daemon has no UI to ask for a password. A key stored next to the file is plaintext in disguise. A key derived from machine data (machine-id, uid) is readable by anything that can read the file.
   - **What a real fix needs:** an unlock step (`thyme secrets unlock` reading a passphrase, or a KCM prompt) that hands the passphrase to `thymed` over D-Bus for the session. That is a design decision for the owner, so the `AGENTS.md` invariant ("they go to an encrypted file") needs a v0.1 exception note or that step in M1b.
 - **Todoist:** there is no OAuth and no `RotatingTokenStore` (personal tokens don't rotate). `atomic_write` is in place, with a simulated-crash test, for when OAuth lands.
-- **Google:** there is no Google OAuth; the ICS secret address covers v0.1. The rest of M1b (CalDAV, M2) is not built.
+- **Google:** there is no Google OAuth; the ICS secret address covers v0.1. The rest of M1b is not built.
 - **Missing Todoist data:** labels, sections and saved filters aren't fetched beyond what items carry (label names).
 - **Recurrence history:**
   - The "Every 2 days, missed the last 4" reason needs history we don't have, so recurring overdue chores read "Every week, catch up".
