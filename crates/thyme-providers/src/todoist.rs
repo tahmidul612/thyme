@@ -119,7 +119,7 @@ where
 
 /// One entry of `items`.
 enum Item {
-    Active(RawItem),
+    Active(Box<RawItem>),
     /// Completed or deleted; holds the id.
     Gone(String),
     Unreadable,
@@ -140,7 +140,7 @@ impl Item {
                 None => Self::Unreadable,
             };
         }
-        serde_json::from_value(value).map_or(Self::Unreadable, Self::Active)
+        serde_json::from_value(value).map_or(Self::Unreadable, |item| Self::Active(Box::new(item)))
     }
 }
 
