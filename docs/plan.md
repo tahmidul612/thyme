@@ -144,7 +144,7 @@ pub trait SecretStore {
 | Threat | Mitigation |
 | --- | --- |
 | Our code makes the greeter exit 0, print `Unlocked`, or fail to start, which unlocks | No compiled code in the greeter. Pure QML only; no `Qt.quit` (gated anyway); nothing writes to stdout. Reviewed by an invariant check in CI (grep the lock package for `import` allowlist, `console.` and `Qt.quit`). |
-| A broken lock QML crashes the greeter (4 crashes → emergency window) | Trivial root plus `Loader`; `qmllint` in CI; a `kscreenlocker_greet --testing` smoke script before release; the package is versioned with Thyme so the daemon and QML match. |
+| A broken lock QML crashes the greeter (4 crashes → emergency window) | Trivial root plus `Loader`; `qmllint` in `scripts/check`; a `kscreenlocker_greet --testing` smoke script before release; the package is versioned with Thyme so the daemon and QML match. |
 | Malicious event titles (anyone can send an invite) | The sanitiser strips control and bidi characters, caps length and drops markup; QML uses `Text.PlainText` only; exclusions run in the daemon. |
 | Another same-user process owns the `io.github.tahmidul612.Thyme` name and feeds fake data to the lock screen | Same-user processes are inside the trust boundary, and the worst case is wrong *display*, never an unlock. `thymed` claims the name at login via D-Bus activation. Documented. |
 | A same-user process calls `Agenda1` to complete or snooze tasks, or `Control1` to blank the lock view | Same trust boundary as reading the token from the keyring. `Control1` verbs affect display only. Actions are logged (titles hashed). |

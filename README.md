@@ -1,6 +1,6 @@
 # Thyme
 
-[![CI](https://github.com/tahmidul612/thyme/actions/workflows/ci.yml/badge.svg)](https://github.com/tahmidul612/thyme/actions/workflows/ci.yml)
+[![Weekly checks](https://github.com/tahmidul612/thyme/actions/workflows/weekly.yml/badge.svg)](https://github.com/tahmidul612/thyme/actions/workflows/weekly.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![MSRV 1.95](https://img.shields.io/badge/rust-1.95%2B-orange.svg)](Cargo.toml)
 

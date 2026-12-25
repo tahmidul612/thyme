@@ -18,6 +18,9 @@
 | Lint | `cargo clippy --workspace --all-targets -- -D warnings` |
 | Format | `cargo fmt --all` |
 | All hooks | `pre-commit run --all-files` (add `--hook-stage pre-push` for clippy + tests) |
+| Everything before a merge | `scripts/check` |
+
+New checks go in `scripts/check`, not in GitHub Actions (`CONTRIBUTING.md`, "Where checks run"). Run it before merging.
 
 ## External References
 

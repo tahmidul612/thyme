@@ -9,7 +9,7 @@
 ## Checklist
 
 - [ ] The PR title is a Conventional Commit (`type(scope): summary`); it becomes the squash commit.
-- [ ] `cargo fmt`, `clippy -D warnings`, `cargo test --workspace` and `pre-commit run --all-files` pass.
+- [ ] `cargo fmt`, `clippy -D warnings`, `cargo test --workspace` and `pre-commit run --all-files` pass. With Plasma 6 installed, `scripts/check` runs these and the rest.
 - [ ] No real personal data, tokens, calendar URLs or home paths in code, fixtures, logs or screenshots.
 
 <!-- Delete this section if nothing under plasma/lockscreen, plasma/common or crates/thyme-auth changed. -->

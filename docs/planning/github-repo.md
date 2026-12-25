@@ -40,16 +40,13 @@ Status: approved 2026-12-18; public since 2026-12-18; v0.1.0 released (see §8).
 
 All workflows: `permissions: contents: read` by default, actions pinned to full commit SHAs, `concurrency` cancels superseded runs, `Swatinem/rust-cache` for builds.
 
-- **`ci.yml`** on PRs and pushes to `main`:
-  - `fmt`: `cargo fmt --all --check`.
-  - `clippy`: `cargo clippy --workspace --all-targets -- -D warnings`.
-  - `test`: `cargo test --workspace` on stable and on the MSRV (1.95, from `rust-version`; `oo7` sets it), with a session D-Bus (`dbus-run-session`) for the `thymed` contract tests.
-  - `hooks`: `pre-commit run --all-files` (typos, gitleaks, shellcheck, conventional branch, lock-screen invariant checks and their self-test).
-  - `qml`: `qmllint` over `plasma/` in a KDE Plasma 6 container.
-  - `deny`: `cargo deny check`.
+The full set of checks is `scripts/check`, run locally before a merge (CONTRIBUTING § Where checks run). GitHub runs:
+
+- **`ci.yml`** on PRs, one job, `Checks`: the pre-commit hooks (with `cargo fmt` and the lock-screen invariants), clippy and tests on stable, and gitleaks over the PR's commits.
+- **`weekly.yml`**: tests on the MSRV (1.95, from `rust-version`; `oo7` sets it) and `cargo deny check`.
 - **`pr-title.yml`**: the PR title must be a Conventional Commit, since it becomes the squash commit.
-- **`codeql.yml`**: CodeQL for Rust and Actions, weekly and on PRs.
-- **`scorecard.yml`**: OpenSSF Scorecard, results in code scanning and a README badge.
+- **`codeql.yml`**: CodeQL for Rust and Actions, weekly.
+- **`scorecard.yml`**: OpenSSF Scorecard, weekly, results in code scanning and a README badge.
 
 ## 5. Repository settings
 
@@ -62,7 +59,7 @@ All workflows: `permissions: contents: read` by default, actions pinned to full 
 ## 6. Releases
 
 - Changelog from Conventional Commits with git-cliff (`cliff.toml`); manual release PR and signed tag, as in CONTRIBUTING § Releasing. `release-plz` can automate the release PR later and reads the same `cliff.toml`.
-- `release.yml`, on a `vX.Y.Z` tag, builds `thymed` and `thyme` for x86_64 and aarch64 Linux (no build cache), publishes `SHA256SUMS` and build provenance attestations, and attaches the Plasma packages (`.plasmoid`) as assets.
+- `release.yml`, on a `vX.Y.Z` tag, builds `thymed` and `thyme` for x86_64 and aarch64 Linux (no build cache), runs the Rust and QML tests on the tagged commit, publishes `SHA256SUMS` and build provenance attestations, and attaches the Plasma packages (`.plasmoid`) as assets.
 - Later: AUR package, KDE Store listing for the plasmoids, Flatpak if the lock-screen package allows it. No crates.io publishing in v0.x (`publish = false` stays).
 
 ## 7. Order of operations

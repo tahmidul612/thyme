@@ -23,7 +23,20 @@ cargo build
 | Format | `cargo fmt --all` |
 | Dependency policy | `cargo deny check` |
 | All hooks | `pre-commit run --all-files` (add `--hook-stage pre-push` for clippy and tests) |
+| Everything before a merge | `scripts/check` |
 | Install locally | `scripts/install-dev.sh`, `scripts/install-plasma-dev.sh` |
+
+## Where checks run
+
+`scripts/check` runs everything on your machine: the commit hooks, clippy, the Rust tests, the QML and lock-screen tests, and the dependency policy. It needs [`cargo-deny`](https://github.com/EmbarkStudios/cargo-deny), `dbus-run-session` and the Plasma prerequisites above. Maintainers bring the branch up to date with `main` and run it before every merge, Dependabot's pull requests included.
+
+GitHub Actions runs less, so a green tick does not mean everything passed:
+
+- **On a pull request:** the hooks, clippy and the Rust tests on stable, a secret scan of the commits, and the title check. If you don't have Plasma 6, this is enough; a maintainer runs the rest.
+- **Weekly, on `main`:** the Rust tests on the minimum supported version, the dependency policy, CodeQL and OpenSSF Scorecard. `gh workflow run weekly.yml --ref <branch>` runs the first two on a branch.
+- **On a release tag:** the Rust, QML and lock-screen tests. The release is not published if they fail.
+
+Nothing runs on `main` after a merge. Add a new check to `scripts/check`, not to `.github/workflows/`.
 
 ## Conventions
 
@@ -44,10 +57,12 @@ Maintainers only. Versions follow [SemVer](https://semver.org); the changelog is
 
 1. On a `release/vX.Y.Z` branch, set `version` in `Cargo.toml` and `"Version"` in `plasma/plasmoid/metadata.json` and `plasma/lockscreen/metadata.json`.
 2. Regenerate the changelog: `git cliff --tag vX.Y.Z -o CHANGELOG.md`.
-3. Open a PR titled `chore(release): vX.Y.Z` and merge it once CI passes.
+3. Open a PR titled `chore(release): vX.Y.Z` and merge it once CI and `scripts/check` pass.
 4. Tag the merge on `main` with a signed tag and push it: `git tag -s vX.Y.Z -m "Thyme X.Y.Z" && git push origin vX.Y.Z`.
 
 The tag starts `.github/workflows/release.yml`. It builds `thymed` and `thyme` for x86_64 and aarch64, zips both Plasma packages, writes `SHA256SUMS` and build-provenance attestations, and publishes the GitHub release with that version's changelog section.
+
+It also runs the Rust, QML and lock-screen tests on the tagged commit, and publishes nothing if one fails.
 
 ## License
 

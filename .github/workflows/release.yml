@@ -13,6 +13,38 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The tests run here on the tagged commit, because nothing on GitHub tests main.
+  test:
+    name: Rust tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - name: Install D-Bus
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dbus
+      # The daemon's contract tests need a session bus; dbus-run-session gives the run its own.
+      - run: dbus-run-session -- cargo test --workspace --all-features --locked
+
+  qml:
+    name: QML and lock-screen checks
+    runs-on: ubuntu-24.04
+    # Plasma 6 and Qt 6 come from Arch; Ubuntu LTS does not ship them.
+    container: archlinux:latest@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c
+    steps:
+      - name: Install Plasma 6 and Qt 6
+        run: >-
+          pacman -Syu --noconfirm --needed
+          git bash diffutils python python-dbus python-gobject dbus qt6-declarative qt6-5compat qt6-svg
+          kirigami libplasma plasma-workspace kcmutils kpackage
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: plasma/tests/run.sh
+
   binaries:
     name: Binaries (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
@@ -71,7 +103,7 @@ jobs:
 
   publish:
     name: Publish release
-    needs: [binaries, plasma]
+    needs: [test, qml, binaries, plasma]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
