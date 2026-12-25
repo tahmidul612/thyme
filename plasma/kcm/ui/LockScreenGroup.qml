@@ -32,14 +32,13 @@ ColumnLayout {
             Layout.fillWidth: true
             visible: true
             type: Kirigami.MessageType.Information
-            text: i18n("The hidden project “%1” is now called “%2”. It is still hidden, but the list below has the old name.", plain(hiddenAs), plain(name))
+            text: i18n("The hidden project “%1” is now called “%2”. It is still hidden. Add the new name to the list, and keep the old one if another project has it.", plain(hiddenAs), plain(name))
             actions: Kirigami.Action {
-                icon.name: "edit-rename"
-                text: i18nc("@action:button", "Use the New Name")
-                onTriggered: {
-                    const rest = group.hiddenProjects.filter(p => p !== renamed.hiddenAs);
-                    kcm.set("lock.hidden_projects", [...rest, renamed.name]);
-                }
+                icon.name: "list-add"
+                text: i18nc("@action:button", "Add the New Name")
+                // Never in place of the old name: a second project that has it
+                // would appear on the lock screen.
+                onTriggered: kcm.set("lock.hidden_projects", [...group.hiddenProjects, renamed.name])
             }
         }
     }

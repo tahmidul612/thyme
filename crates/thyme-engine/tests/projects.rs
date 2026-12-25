@@ -205,3 +205,27 @@ async fn a_broken_config_forgets_nothing() {
     let s = s.restart().await;
     assert!(!s.on_lock());
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn adding_the_new_name_on_the_settings_page_keeps_a_namesake_hidden() {
+    // Two projects called "Private"; the one without the task is renamed.
+    let both = json!([{"id": "p", "name": "Private"}, {"id": "q", "name": "Private"}]);
+    let s = Setup::new(both).await;
+    s.sync(false, json!([{"id": "q", "name": "Health"}]), json!([]))
+        .await;
+    let renamed = json!([{"hidden_as": "Private", "name": "Health"}]);
+    assert_eq!(s.renamed(), renamed);
+    let list = |names: Value| {
+        let view: Value = serde_json::from_str(&s.engine.settings_json().unwrap()).unwrap();
+        let changes = json!({"settings": {"lock.hidden_projects": names}}).to_string();
+        let revision = view["revision"].as_str().unwrap();
+        s.engine.apply_settings(revision, &changes).unwrap();
+    };
+    // What the page's button sends.
+    list(json!(["Private", "Health"]));
+    assert!(!s.on_lock());
+    assert_eq!(s.renamed(), json!([]));
+    // Why it must keep the old name.
+    list(json!(["Health"]));
+    assert!(s.on_lock());
+}

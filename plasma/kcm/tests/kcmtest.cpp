@@ -152,13 +152,13 @@ private Q_SLOTS:
         click(titles);
         QVERIFY2(!m_kcm->needsSave(), "back to the saved value");
         click(titles);
-        // The renamed project, with one click.
-        click(find(QString(), u"Use the New Name"_s));
+        // The renamed project, with one click. The old name stays for other projects.
+        click(find(QString(), u"Add the New Name"_s));
         QCOMPARE(m_kcm->property("renamedProjects").toJsonArray().size(), 0);
         m_kcm->save();
         QVERIFY(!m_kcm->needsSave());
         const QJsonObject expected{{u"settings"_s,
-                                    QJsonObject{{u"lock.titles"_s, false}, {u"lock.hidden_projects"_s, QJsonArray{u"Money"_s, u"Health"_s}}}}};
+                                    QJsonObject{{u"lock.titles"_s, false}, {u"lock.hidden_projects"_s, QJsonArray{u"Private"_s, u"Money"_s, u"Health"_s}}}}};
         QCOMPARE(lastChanges(), expected);
         QCOMPARE(values()[u"lock.titles"_s].toBool(true), false);
     }

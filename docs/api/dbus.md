@@ -181,7 +181,8 @@ The config file is the only store: `Settings1` edits `config.toml` and the daemo
 - **`settings`** holds every key that `Apply` accepts. The other keys of the config file are not on the page and never change.
 - **`ranking.work_hours`** is the `[[ranking.contexts]]` entry named "work hours", or `null` without one. Other contexts are left alone.
 - **`accounts[].state`** is `null` for a disabled account, and for one the daemon hasn't connected yet.
-- **`projects`** and **`labels`** are the names Thyme has seen on open tasks, to choose from. A name that is not listed is allowed.
+- **`projects`** and **`labels`** are the names Thyme knows, to choose from. A name that is not listed is allowed.
+- **`renamed_hidden_projects`** means the same as in `Control1.Status()`. To settle one, send `lock.hidden_projects` with the new name added, and keep the old one: another project may still have it, and would show on the lock screen without it.
 
 ### `changes`
 
