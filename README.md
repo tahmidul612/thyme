@@ -37,7 +37,7 @@ Notifications (briefing, drift alerts, heads-ups, summary, Do Not Disturb) are o
 
 First pick another wallpaper type under System Settings → Screen Locking → Appearance, if the lock screen uses Thyme, and remove the widget from your panel or desktop.
 
-- **Plasma packages and icon:** `scripts/install-plasma-dev.sh --uninstall`. If you installed the `.plasmoid` files from a release instead:
+- **Plasma packages, icons and notification settings entry:** `scripts/install-plasma-dev.sh --uninstall`. If you installed the `.plasmoid` files from a release instead:
 
   ```sh
   kpackagetool6 -t Plasma/Applet -r io.github.tahmidul612.thyme.clock

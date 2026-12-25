@@ -4,16 +4,17 @@
 #   scripts/install-plasma-dev.sh              install or upgrade both packages
 #   scripts/install-plasma-dev.sh --uninstall  remove both (--remove also works)
 #
-# It places packages under ~/.local/share/plasma and Thyme's icon under
-# ~/.local/share/icons/hicolor, and lists the icon files it wrote in
-# ~/.local/share/thyme/icons.manifest; uninstalling removes only those. It never
-# edits your panel layout or kscreenlockerrc; it prints how to turn each part on.
+# It places packages under ~/.local/share/plasma, Thyme's icons under
+# ~/.local/share/icons/hicolor, and two files that list Thyme in Plasma's
+# notification settings (applications/ and knotifications6/). It notes the files
+# it wrote outside the packages in ~/.local/share/thyme/icons.manifest;
+# uninstalling removes only those. It never edits your panel layout or kscreenlockerrc; it prints how to turn each part on.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 manifest="$data/thyme/icons.manifest"
-icons="$root/docs/design/brand/icons/hicolor"
+brand="$root/docs/design/brand/icons"
 icon=io.github.tahmidul612.thyme
 applet=io.github.tahmidul612.thyme.clock
 lock=io.github.tahmidul612.thyme.lock
@@ -64,13 +65,21 @@ make_dir() { # path relative to $data: create it and its parents, noting new one
     echo "dir $1" >>"$manifest"
 }
 
-put_icons() {
-    local rel src to old kept=0
+put_files() {
+    local rel src to old kept=0 pairs=()
+    for rel in {16x16,22x22,24x24,32x32,scalable}/apps/"$icon".svg symbolic/apps/"$icon"-symbolic.svg; do
+        pairs+=("$brand/hicolor/$rel" "icons/hicolor/$rel")
+    done
+    pairs+=("$brand/plasma/$icon-notification-symbolic.svg" "icons/hicolor/symbolic/apps/$icon-notification-symbolic.svg"
+        "$root/plasma/desktop/$icon.desktop" "applications/$icon.desktop"
+        "$root/plasma/desktop/$icon.notifyrc" "knotifications6/$icon.notifyrc")
     mkdir -p "${manifest%/*}"
     touch "$manifest"
-    for rel in {16x16,22x22,24x24,32x32,scalable}/apps/"$icon".svg symbolic/apps/"$icon"-symbolic.svg; do
-        src="$icons/$rel"
-        to="icons/hicolor/$rel"
+    set -- "${pairs[@]}"
+    while [[ $# -gt 0 ]]; do
+        src="$1"
+        to="$2"
+        shift 2
         old="$(recorded "$to")"
         if [[ -e "$data/$to" ]] && ! cmp -s "$src" "$data/$to" && [[ "$(hash_of "$data/$to")" != "$old" ]]; then
             echo "kept your own $data/$to" >&2
@@ -86,10 +95,10 @@ put_icons() {
         mv "$manifest.new" "$manifest"
     done
     touch -c "$data/icons/hicolor" # tells icon loaders to look again
-    [[ "$kept" == 1 ]] || echo "installed icon $icon"
+    [[ "$kept" == 1 ]] || echo "installed icons and notification settings entry"
 }
 
-remove_icons() {
+remove_files() {
     local kind rest hash path
     [[ -f "$manifest" ]] || return 0
     while read -r kind rest; do
@@ -109,7 +118,7 @@ remove_icons() {
     rm -f -- "$manifest"
     rmdir -- "${manifest%/*}" 2>/dev/null || true
     touch -c "$data/icons/hicolor"
-    echo "icon removed: $icon"
+    echo "icons and notification settings entry removed"
 }
 
 if [[ "$mode" == remove ]]; then
@@ -120,7 +129,7 @@ if [[ "$mode" == remove ]]; then
             echo "removed $id"
         fi
     done
-    remove_icons
+    remove_files
     echo "If the lock screen used \"Thyme lock screen\", pick another wallpaper type in"
     echo "System Settings → Screen Locking → Appearance; the panel drops the widget itself."
     exit 0
@@ -132,7 +141,7 @@ build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
 "$root/plasma/stage.sh" --themed-icon "$build" >/dev/null
 "$root/scripts/check-lockscreen.sh" "$build/$lock" >/dev/null
-put_icons
+put_files
 put Plasma/Applet "$applet"
 put Plasma/Wallpaper "$lock"
 
