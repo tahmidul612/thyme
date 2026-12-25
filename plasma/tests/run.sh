@@ -30,6 +30,8 @@ start() { # name command...
 
 # The checks only read the staged tree, so they run side by side.
 start invariants "$root/scripts/check-lockscreen.sh"
+start invariants-staged "$root/scripts/check-lockscreen.sh" "$build/io.github.tahmidul612.thyme.lock"
+start install "$here/install.sh"
 start invariants-selftest "$here/check-lockscreen-selftest.sh"
 # Any qmllint warning fails, except the named allowlist in lint.py.
 start lint-lockscreen python3 -I "$here/lint.py" "$build/io.github.tahmidul612.thyme.lock/contents/ui"
