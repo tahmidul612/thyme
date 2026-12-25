@@ -34,11 +34,11 @@ thyme account list | remove <id>
 | --- | --- |
 | `thyme-model` | `ids` (every identifier), domain types, contract payload types, config schema. No I/O |
 | `thyme-auth` | `Secret` (redacting `Debug`, zeroised, no `Display`/`Serialize`), `SecretStore` over `oo7`, `MemoryStore`, `atomic_write` (write, fsync, rename, fsync dir; 0600) |
-| `thyme-providers` | Todoist v1 sync, ICS (download cap, bounded RRULE expansion), demo fixtures |
+| `thyme-providers` | Todoist v1 sync, ICS (download cap, bounded RRULE expansion), read-only CalDAV, demo fixtures |
 | `thyme-routine` | Routine detection, done/missed/next/upcoming, catch-up plan |
-| `thyme-rank` | `RuleRanker` with one-line reasons, folding, suggested slots |
-| `thyme-engine` | Scheduler, SQLite cache, dedupe, view builders, sanitiser, lock state, Join |
-| `thymed` | zbus 5 server for `Agenda1`, `LockView1`, `Control1`; logind watcher |
+| `thyme-rank` | `RuleRanker` with one-line reasons, folding, suggested slots; `LearnedRanker` on top (`learner-notes.md`) |
+| `thyme-engine` | Scheduler, SQLite cache, dedupe, view builders, sanitiser, lock state, Join, nudge planner (`nudges-notes.md`) |
+| `thymed` | zbus 6 server for `Agenda1`, `LockView1`, `Control1`; logind watcher; notification sender |
 | `thyme-cli` | The `thyme` binary |
 
 ## Decisions
@@ -52,7 +52,7 @@ thyme account list | remove <id>
   - `morning.top3` as `{title, detail}` objects;
   - suggested slots coloured with the Hearth accent `#ea8b60`.
 
-  Deferred to M2 by the driver: a sign-in method, weekly-review data, and a move-all-overdue method.
+  Weekly-review data (`Ahead().review`) and `MoveOverdue` came after v0.1. A sign-in method is still deferred.
 - **`Status()` has an extra `demo: bool`.** Additive.
 - **`Changed` cadence:** the scheduler wakes only on boundaries: event start/end, 10 min before a start (Join), routine times plus grace, task times, lock one-shots, night edges, midnight and the next sync, with at most 15 min of sleep. A view fingerprint decides whether the generation bumps. It ignores minute-by-minute text (countdowns, lateness, gap sizes), and the ranker runs on a quarter-hour clock, so the order can't churn every minute.
 - **Todoist writes use sync `commands`.** They are idempotent by uuid and are checked per command in `sync_status`.
@@ -130,7 +130,7 @@ thyme account list | remove <id>
 - **Bad provider data:**
   - **ICS:** a 200 response must open with `BEGIN:VCALENDAR` and close with `END:VCALENDAR`, or the sync fails and the old events stay. A calendar without events still clears the list.
   - **Todoist sync token:** a 400 on an incremental sync drops the token and retries once with a full sync. Todoist's docs name no error for a stale token, only 400 for a bad request. Auth, rate-limit and server errors keep the token.
-  - **Todoist items:** an odd priority, duration or deadline is dropped. Any other unreadable item is skipped and counted in a warning, with ids at debug and never the title. If a full sync has no readable item at all, it fails. `Delta.skipped` lists their global ids, so the engine can tell a skipped task from a deleted one. It doesn't read the field yet, so after a full sync it can still log a skipped routine task as done.
+  - **Todoist items:** an odd priority, duration or deadline is dropped. Any other unreadable item is skipped and counted in a warning, with ids at debug and never the title. If a full sync has no readable item at all, it fails. `Delta.skipped` lists their global ids, and the engine keeps the last known version of those tasks and never logs them as done.
 - **CalDAV (`caldav.rs`, `dav.rs`):** read-only, `PROPFIND` and `REPORT` only. **Not tested against a real server.** The tests use invented answers after the RFC examples and the documented habits of Nextcloud, Fastmail and iCloud.
   - **Discovery:** the given address, then `/.well-known/caldav`, then `/`; from there the principal, the calendar home and the calendars. It repeats after a failed sync. There is no DNS (`SRV`) lookup, and only the first calendar home is used.
   - **Every sync** lists the home once. A calendar is fetched again only when its `getctag` or `sync-token`, its settings or the sync window changed. That makes `sync-collection` unnecessary: we need the events in the window, not every change.
