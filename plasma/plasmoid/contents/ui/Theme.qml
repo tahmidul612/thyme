@@ -16,6 +16,7 @@ QtObject {
         track: "#392a21",
         chip: "#3c2c23",
         accent: "#ea8b60",
+        accentText: "#f09a74",      // accent as text: AA on every Hearth surface
         accentInk: "#21110a",
         accentSoft: "#29ea8b60",    // accent at 16 %
         warn: "#f49194",
@@ -41,6 +42,7 @@ QtObject {
         track: "#e9dcc8",
         chip: "#e9dcc8",
         accent: "#b35025",
+        accentText: "#8f3d18",
         accentInk: "#faf5ea",
         accentSoft: "#1fb35025",    // accent at 12 %
         warn: "#ac3037",

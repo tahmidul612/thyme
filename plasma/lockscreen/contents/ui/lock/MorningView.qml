@@ -7,6 +7,7 @@ Item {
 
     property var snapshot: ({})
     property string clock: "00:00"
+    property bool stale: false
     property bool shown: true
     property bool reduceMotion: false
 
@@ -39,10 +40,17 @@ Item {
             lineHeight: 0.85
             elide: Text.ElideNone
         }
+        PlainText {
+            visible: morning.stale
+            topPadding: 14
+            text: qsTr("Not synced recently")
+            font.pixelSize: 16
+            color: Theme.fg3
+        }
         Item { width: 1; height: 30 }
         Repeater {
             // Briefing lines quote titles, so they hide with `titles: false`.
-            model: morning.snapshot.titles === false ? [] : Theme.list(morning.brief.lines, 4)
+            model: !Theme.showTitles(morning.snapshot) ? [] : Theme.list(morning.brief.lines, 4)
             delegate: PlainText {
                 required property var modelData
                 width: parent.width
@@ -70,6 +78,12 @@ Item {
             color: Theme.fg3
         }
         Item { width: 1; height: 12 }
+        PlainText {
+            visible: Theme.list(morning.brief.top3, 3).length === 0
+            text: qsTr("Nothing ranked for today")
+            font.pixelSize: 17
+            color: Theme.fg3
+        }
         Repeater {
             model: Theme.list(morning.brief.top3, 3)
             // Items are {title, detail}; bare strings (older daemons) still work.
@@ -80,7 +94,7 @@ Item {
                 width: parent.width
                 rank: String(index + 1).padStart(2, "0")
                 title: Theme.title(morning.snapshot, rich ? modelData.title : modelData, "task")
-                reason: rich && morning.snapshot.titles !== false ? Theme.str(modelData.detail) : ""
+                reason: rich && Theme.showTitles(morning.snapshot) ? Theme.str(modelData.detail) : ""
                 first: index === 0
                 titleSize: 20
                 reasonSize: 16

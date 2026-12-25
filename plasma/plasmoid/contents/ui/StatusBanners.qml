@@ -16,7 +16,9 @@ Column {
     readonly property bool needsAttention: sync !== null && (sync.state === "needs_signin" || sync.state === "secrets_locked")
     readonly property int overdue: (day && day.ranked ? day.ranked : []).filter(t => t.overdue).length
     readonly property var drift: day && day.drift_alerts ? day.drift_alerts : []
-    readonly property bool hasAny: needsAttention || overdue >= 3 || drift.length > 0
+    // The desktop card shows only the account notice.
+    property bool attentionOnly: false
+    readonly property bool hasAny: needsAttention || !attentionOnly && (overdue >= 3 || drift.length > 0)
 
     spacing: 8
 
@@ -36,7 +38,7 @@ Column {
     }
 
     Banner {
-        visible: banners.overdue >= 3
+        visible: !banners.attentionOnly && banners.overdue >= 3
         tone: "warn"
         iconPath: Icons.clock
         text: i18np("%1 overdue", "%1 overdue", banners.overdue)
@@ -45,7 +47,7 @@ Column {
     }
 
     Repeater {
-        model: banners.drift.slice(0, 2)
+        model: banners.attentionOnly ? [] : banners.drift.slice(0, 2)
 
         Banner {
             required property var modelData
@@ -81,12 +83,12 @@ Column {
             Icon {
                 anchors.verticalCenter: parent.verticalCenter
                 path: banner.iconPath
-                size: 18
+                size: 18 * banners.tokens.s
                 strokeWidth: 2.2
                 color: banner.tone === "warn" ? banners.tokens.warn : banners.tokens.fg2
             }
             Column {
-                width: parent.width - 28
+                width: parent.width - 18 * banners.tokens.s - 10
                 anchors.verticalCenter: parent.verticalCenter
                 PText {
                     width: parent.width

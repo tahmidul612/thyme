@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
+import "Phrases.js" as Phrases
 import "Util.js" as Util
 
 // Hover tooltip: date and week, the next event, task counts.
@@ -14,7 +15,8 @@ Column {
     property bool running: true
 
     readonly property var next: day ? day.next : null
-    readonly property int inMin: Util.nextIn(next, day, now)
+    readonly property real inMin: Util.nextIn(next, day, now)
+    readonly property var sync: day ? day.sync : null
     readonly property var ranked: day && day.ranked ? day.ranked : []
     readonly property int overdue: ranked.filter(t => t.overdue).length
     readonly property int total: ranked.length + (day && day.folded ? day.folded : 0)
@@ -35,19 +37,21 @@ Column {
         tokens: tip.tokens
         size: 13.5
         color: tip.tokens.fg2
+        width: Math.min(implicitWidth, 380 * tip.tokens.s)
+        wrapMode: Text.Wrap
         text: {
             let parts = []
             if (tip.next && tip.next.day_label)
                 parts.push(i18n("%1 %2", tip.next.title, Util.nextWhen(tip.next)))
             else if (tip.next && !isNaN(tip.inMin))
-                parts.push(tip.inMin > 0 ? i18n("%1 in %2 min", tip.next.title, tip.inMin) : i18n("%1 now", tip.next.title))
+                parts.push(tip.next.title + " " + Phrases.until(tip.inMin))
             if (tip.day && tip.day.free_until)
                 parts.push(i18n("free until %1", tip.day.free_until))
             return parts.join(" · ")
         }
     }
     Row {
-        visible: tip.running
+        visible: tip.running && !!tip.day
         spacing: 0
         PText {
             tokens: tip.tokens
@@ -62,6 +66,13 @@ Column {
             color: tip.tokens.warn
             text: " · " + i18np("%1 overdue", "%1 overdue", tip.overdue)
         }
+    }
+    PText {
+        visible: tip.running && text !== ""
+        tokens: tip.tokens
+        size: 12
+        color: tip.tokens.fg2
+        text: tip.sync && tip.sync.state !== "ok" ? Phrases.syncLabel(tip.sync) : ""
     }
     PText {
         visible: !tip.running

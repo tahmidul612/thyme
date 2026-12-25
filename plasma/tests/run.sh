@@ -39,6 +39,17 @@ for suite in lockscreen plasmoid; do
     start "suite-$suite" dbus-run-session --config-file="$root/scripts/test-bus.conf" -- \
         "$qt/qmltestrunner" -input "$here/$suite"
 done
+# The real D-Bus clients against the mock, each on its own private bus. The hang
+# test waits out one 25 s D-Bus timeout, beside everything else.
+start live-mock "$here/live/run.sh" tst_live.qml
+start live-hang "$here/live/run.sh" tst_hang.qml
+# And against the real daemon's demo data, when it has been built.
+thymed="${THYMED:-$root/target/debug/thymed}"
+if [[ -x "$thymed" ]]; then
+    start live-demo "$here/live/run.sh" tst_live.qml "$thymed" --demo --no-logind
+else
+    echo "== live-demo: skipped (build thymed first, or set THYMED)"
+fi
 
 status=0
 for i in "${!pids[@]}"; do

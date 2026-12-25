@@ -28,7 +28,7 @@ Column {
 
     Item {
         width: month.width
-        height: 28
+        height: Math.round(28 * month.tokens.s)
 
         PText {
             anchors.verticalCenter: parent.verticalCenter
@@ -86,31 +86,30 @@ Column {
                 readonly property bool hasDot: !isToday && modelData.inMonth && month.busySet[modelData.iso] === true
 
                 width: month.width / 7
-                height: 33
+                height: Math.round(33 * month.tokens.s)
                 Accessible.role: Accessible.Cell
                 Accessible.name: modelData.day + (isToday ? ", " + i18n("today") : "") + (hasDot ? ", " + i18n("busy") : "")
 
                 Rectangle {
                     anchors.centerIn: parent
-                    width: 32
-                    height: 32
-                    radius: 16
+                    width: Math.min(parent.width, 32 * month.tokens.s)
+                    height: width
+                    radius: width / 2
                     color: cell.isToday ? month.tokens.accent : "transparent"
                 }
                 Num {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    y: cell.hasDot ? 6 : (parent.height - height) / 2
+                    y: cell.hasDot ? Math.max(0, parent.height * 0.56 - height * 0.6) : (parent.height - height) / 2
                     tokens: month.tokens
                     text: cell.modelData.day
                     size: 13
                     weight: cell.isToday ? Font.DemiBold : Font.Normal
                     color: cell.isToday ? month.tokens.accentInk : (cell.modelData.inMonth ? month.tokens.fg : month.tokens.fg3)
-                    opacity: cell.modelData.inMonth ? 1 : 0.6
                 }
                 Rectangle {
                     visible: cell.hasDot
                     anchors.horizontalCenter: parent.horizontalCenter
-                    y: 24
+                    y: parent.height * 0.8
                     width: 4
                     height: 4
                     radius: 2

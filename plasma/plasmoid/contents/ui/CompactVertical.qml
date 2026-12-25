@@ -50,7 +50,9 @@ Item {
     Accessible.role: Accessible.Button
     Accessible.name: {
         let s = i18n("Thyme %1", Util.hhmm(now))
-        if (day && day.routine)
+        if (!running || !day)
+            return s
+        if (day.routine)
             s += ", " + i18n("routine %1 of %2", day.routine.done, day.routine.total)
         if (day && day.routine && day.routine.missed)
             s += ", " + i18np("%1 missed", "%1 missed", day.routine.missed)
@@ -70,7 +72,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             tokens: vcompact.tokens
             text: Util.pad(vcompact.now.getHours())
-            size: Math.min(24, vcompact.width * 0.46)
+            size: Math.min(24, vcompact.width * 0.46 / vcompact.tokens.s)
             opticalSize: 24
             color: vcompact.panelFg
         }
@@ -78,7 +80,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             tokens: vcompact.tokens
             text: Util.pad(vcompact.now.getMinutes())
-            size: Math.min(24, vcompact.width * 0.46)
+            size: Math.min(24, vcompact.width * 0.46 / vcompact.tokens.s)
             opticalSize: 24
             color: vcompact.panelFg
         }
@@ -116,32 +118,34 @@ Item {
         Rectangle {
             readonly property real f: (vcompact.nowMin - vcompact.railStart) / rail.span
             visible: f >= 0 && f <= 1
-            x: -7
+            x: (rail.width - width) / 2
             y: f * rail.height - 1
-            width: 22
+            width: Math.min(22, vcompact.width - 6)
             height: 2
             radius: 1
             color: vcompact.tokens.accent
         }
     }
 
-    Row {
+    // One line when it fits, else the dot sits under the number.
+    Grid {
         id: count
-        visible: vcompact.showCount && vcompact.running
+        columns: vcompact.width >= 44 ? 2 : 1
+        horizontalItemAlignment: Grid.AlignHCenter
+        verticalItemAlignment: Grid.AlignVCenter
+        visible: vcompact.showCount && vcompact.running && vcompact.day !== null
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 8
         spacing: 4
 
         Num {
-            anchors.verticalCenter: parent.verticalCenter
             tokens: vcompact.tokens
-            text: vcompact.taskCount
-            size: 14
+            text: vcompact.taskCount > 99 ? "99+" : vcompact.taskCount
+            size: Math.min(14, vcompact.width * 0.4 / vcompact.tokens.s)
             color: vcompact.panelFg
         }
         Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
             visible: vcompact.anyOverdue
             width: 6
             height: 6

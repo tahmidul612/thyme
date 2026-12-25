@@ -176,3 +176,146 @@ function luminance(hex) {
     })
     return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
 }
+
+// ── Colour ───────────────────────────────────────────────────
+
+function channels(hex) {
+    const s = String(hex)
+    const rgb = s.length === 9 ? s.slice(3) : s.slice(1)
+    return [0, 2, 4].map(i => parseInt(rgb.substr(i, 2), 16))
+}
+
+// `top` at opacity `a` over `under`, as an opaque #rrggbb.
+function mix(top, under, a) {
+    const t = channels(top), u = channels(under)
+    return "#" + t.map((c, i) => {
+        const h = Math.round(c * a + u[i] * (1 - a)).toString(16)
+        return h.length < 2 ? "0" + h : h
+    }).join("")
+}
+
+// `hex` with 60 % of its colour taken out: stale data loses colour, not contrast.
+function faded(hex) {
+    const c = channels(hex)
+    const g = Math.round(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])
+    const grey = "#" + [g, g, g].map(v => (v < 16 ? "0" : "") + v.toString(16)).join("")
+    return mix(grey, hex, 0.6)
+}
+
+// WCAG contrast ratio of two opaque colours.
+function contrast(a, b) {
+    const x = luminance(a), y = luminance(b)
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+
+// Text colour for a filled block: Hearth's inks when they reach AA, else the
+// better of black and white (one of which always does).
+function inkOn(fill) {
+    for (const ink of ["#1d120c", "#faf5ea"])
+        if (contrast(ink, fill) >= 4.5)
+            return ink
+    return contrast("#000000", fill) >= contrast("#ffffff", fill) ? "#000000" : "#ffffff"
+}
+
+// `color`, moved towards `fg` until it reaches `ratio` on `bg`.
+function readable(color, bg, fg, ratio) {
+    for (let a = 0; a < 1; a += 0.1) {
+        const c = mix(fg, color, a)
+        if (contrast(c, bg) >= ratio)
+            return c
+    }
+    return mix(fg, fg, 1)
+}
+
+// ── Payload shape ────────────────────────────────────────────
+// The views trust their input, so every field is checked here once. A payload
+// that isn't the promised view at all is null (the caller keeps the last good
+// one); a bad entry inside a good payload is dropped or replaced by a default.
+
+function _str(v, fallback) {
+    if (typeof v === "string")
+        return v.length > 500 ? v.slice(0, 500) : v
+    return typeof v === "number" && isFinite(v) ? String(v) : fallback
+}
+
+function _num(v, fallback) {
+    return typeof v === "number" && isFinite(v) ? v : fallback
+}
+
+function _obj(v) {
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? v : null
+}
+
+function _list(v, fix) {
+    return Array.isArray(v) ? v.map(e => _obj(e)).filter(e => e !== null).map(fix).filter(e => e !== null) : []
+}
+
+function _color(v) {
+    return typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v) ? v : null
+}
+
+function _count(v) {
+    return Math.max(0, Math.round(_num(v, 0)))
+}
+
+function _sync(v) {
+    const s = _obj(v)
+    if (!s || typeof s.state !== "string")
+        return null
+    return { state: s.state, updated_min_ago: _num(s.updated_min_ago, null), message: _str(s.message, null) }
+}
+
+function _block(t) {
+    if (isNaN(minutes(t.start)))
+        return null
+    return Object.assign({}, t, {
+        id: _str(t.id, ""), kind: _str(t.kind, "event"), title: _str(t.title, ""),
+        end: _str(t.end, t.start), color: _color(t.color), end_day_label: _str(t.end_day_label, null)
+    })
+}
+
+function normalizeDay(v) {
+    if (!_obj(v) || !Array.isArray(v.timeline) || !Array.isArray(v.ranked) || !parseDate(_str(v.date, "")))
+        return null
+    const next = _obj(v.next), routine = _obj(v.routine), month = _obj(v.month)
+    return Object.assign({}, v, {
+        now: _str(v.now, ""),
+        sync: _sync(v.sync),
+        all_day: _list(v.all_day, a => ({ title: _str(a.title, ""), detail: _str(a.detail, ""), calendar_color: _color(a.calendar_color) })),
+        next: next && !isNaN(minutes(next.start)) ? Object.assign({}, next, {
+            event_id: _str(next.event_id, ""), title: _str(next.title, ""), end: _str(next.end, ""), in_min: _num(next.in_min, null),
+            day_label: _str(next.day_label, null), end_day_label: _str(next.end_day_label, null)
+        }) : null,
+        free_until: _str(v.free_until, null),
+        timeline: _list(v.timeline, _block),
+        routine: routine ? {
+            done: _count(routine.done), total: _count(routine.total), missed: _count(routine.missed),
+            items: _list(routine.items, r => Object.assign({}, r, { title: _str(r.title, ""), time: _str(r.time, ""), state: _str(r.state, "upcoming") }))
+        } : null,
+        ranked: _list(v.ranked, t => _str(t.task_id, "") === "" ? null : Object.assign({}, t, {
+            task_id: _str(t.task_id, ""), title: _str(t.title, ""), reason: _str(t.reason, ""), meta: _str(t.meta, ""), overdue: t.overdue === true
+        })),
+        folded: _count(v.folded),
+        drift_alerts: _list(v.drift_alerts, a => ({ title: _str(a.title, ""), late: _str(a.late, "") })),
+        month: month ? { busy: Array.isArray(month.busy) ? month.busy.filter(d => typeof d === "string") : [] } : null
+    })
+}
+
+function normalizeAhead(v) {
+    if (!_obj(v) || !Array.isArray(v.days))
+        return null
+    const pick = _obj(v.someday_pick)
+    return Object.assign({}, v, {
+        days: _list(v.days, d => ({
+            date: parseDate(_str(d.date, "")) ? d.date : "", label: _str(d.label, ""), short: _str(d.short, ""),
+            load_pct: _num(d.load_pct, 0), load_label: _str(d.load_label, ""),
+            items: _list(d.items, i => ({ time: _str(i.time, ""), title: _str(i.title, ""), kind: _str(i.kind, "task") })),
+            routine_summary: _str(d.routine_summary, "")
+        })),
+        week: _list(v.week, w => ({
+            date: _str(w.date, ""), dow: _str(w.dow, ""), day: _num(w.day, 0), load_pct: _num(w.load_pct, 0),
+            done: _count(w.done), missed: _count(w.missed), is_today: w.is_today === true
+        })),
+        someday_pick: pick && _str(pick.title, "") !== "" ? { title: _str(pick.title, "") } : null
+    })
+}

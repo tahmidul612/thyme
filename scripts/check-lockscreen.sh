@@ -27,10 +27,11 @@ err() { printf 'check-lockscreen: %s\n' "$*" >&2; fail=1; }
 # Greeter files: every .qml/.js under contents/ui except config.qml.
 mapfile -t files < <(find "$ui" -type f \( -name '*.qml' -o -name '*.js' \) ! -path "$ui/config.qml" | sort)
 
-# Strip // comments (whole-line and trailing) so prose can't trip or hide a rule.
+# Strip // comments so prose can't trip a rule. A trailing comment is stripped
+# only when no quote precedes it, so code after a string holding ` //` stays visible.
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-strip() { sed -E -e 's#^[[:space:]]*//.*$##' -e 's#[[:space:]]+//[^"]*$##' "$1"; }
+strip() { sed -E -e 's#^[[:space:]]*//.*$##' -e "s#^([^\"'\`]*)[[:space:]]//.*\$#\1#" "$1"; }
 for f in "${files[@]}"; do
     rel="${f#"$ui"/}"
     mkdir -p "$tmp/$(dirname "$rel")"
@@ -74,7 +75,8 @@ if grep -qE '^[[:space:]]*import' "$ids"; then err "$ids: must import nothing"; 
 
 # 4. Banned constructs.
 banned=(
-    'console\.' 'Qt\.quit' 'Qt\.exit' 'Qt\.openUrlExternally' 'Qt\.createQmlObject' 'Qt\.createComponent' 'Qt\.include'
+    '\bconsole\b' '\bprint[[:space:]]*\(' '\bquit\b' '\beval\b' '\bFunction\b' '\bWorkerScript\b' '\bLoggingCategory\b'
+    'Accessible\.on[A-Z]' '`' '\bQt([^.A-Za-z0-9_]|$)' 'Qt\.quit' 'Qt\.exit' 'Qt\.openUrlExternally' 'Qt\.createQmlObject' 'Qt\.createComponent' 'Qt\.include'
     '\bMouseArea\b' '\bTapHandler\b' '\bDragHandler\b' '\bHoverHandler\b' '\bPointHandler\b' '\bWheelHandler\b'
     '\bPinchHandler\b' '\bFlickable\b' '\bKeys\.' '\bShortcut\b' '\bfocus[[:space:]]*:' 'forceActiveFocus'
     'activeFocusOnTab' '\bFocusScope\b'
