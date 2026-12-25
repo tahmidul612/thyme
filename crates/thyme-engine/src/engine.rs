@@ -258,6 +258,9 @@ struct State {
     // Accounts whose cached tasks or events differ from memory.
     unsaved_tasks: HashSet<String>,
     unsaved_events: HashSet<String>,
+    // Accounts whose cached tasks don't say which zone they were read in
+    // (v0.1), so a later time in the next sync proves nothing.
+    zone_unknown: HashSet<String>,
     // Why the config file is not in effect.
     config_error: Option<String>,
     learning: Learning,
@@ -492,6 +495,7 @@ impl State {
             // Saved before the zone changed while we were not running.
             let saved = self.store.tasks_zone(&account).ok().flatten();
             let Some(from) = saved.and_then(|z| TimeZone::get(&z).ok()) else {
+                self.zone_unknown.insert(account);
                 continue;
             };
             if from != self.tz {
@@ -616,6 +620,9 @@ impl State {
         if !old.recurring || !thyme_routine::is_routine_task(old, &self.cfg.routine) {
             return;
         }
+        if self.zone_unknown.contains(&old.account) {
+            return;
+        }
         let Some(Due::At(old_ts)) = old.due else {
             return;
         };
@@ -658,6 +665,7 @@ impl State {
                 if let Some(td) = delta.tasks {
                     self.note_coverage(local_date(now, &self.tz));
                     self.apply_tasks(account, td, &delta.skipped, now);
+                    self.zone_unknown.remove(account);
                 }
                 if let Some(mut events) = delta.events {
                     for e in &mut events {
@@ -844,6 +852,7 @@ impl Engine {
             last_sync: None,
             unsaved_tasks: HashSet::new(),
             unsaved_events: HashSet::new(),
+            zone_unknown: HashSet::new(),
             config_error: opts.config_error.clone(),
             learning: Learning::load(opts.learned_path.clone().filter(|_| !opts.demo)),
             unlocked_at: None,
@@ -1612,7 +1621,7 @@ impl Engine {
         &self,
         task_id: &str,
         expected: Option<Seen>,
-        plan: impl FnOnce(&Task) -> Option<(Action, T)>,
+        plan: impl FnOnce(&Task, &TimeZone) -> Option<(Action, T)>,
         apply: impl FnOnce(&mut State, &Task, T),
     ) -> Acted {
         let find = |seen: Option<&Seen>| {
@@ -1639,13 +1648,16 @@ impl Engine {
                 return Acted::Unreachable;
             }
         }
+        // One zone for working out a time and for writing it: it may have
+        // changed while we waited.
+        let tz = self.st().tz.clone();
         let planned =
-            find(Some(&Seen(seen.due.clone()))).and_then(|t| plan(&t).map(|(a, x)| (t, a, x)));
+            find(Some(&Seen(seen.due.clone()))).and_then(|t| plan(&t, &tz).map(|(a, x)| (t, a, x)));
         let Some((task, action, extra)) = planned else {
             tracing::info!(task = task_id, "action out of date");
             return Acted::Outdated;
         };
-        if let Err(e) = conn.provider.act(&action, &ctx.tz).await {
+        if let Err(e) = conn.provider.act(&action, &tz).await {
             tracing::warn!(task = task_id, error = %e, "action failed");
             if !e.is_refusal() {
                 // It may have worked. The sync before the next action tells;
@@ -1703,7 +1715,7 @@ impl Engine {
         let (id, shown) = views::split_occurrence(task_id);
         let expected = expected.map(|d| Seen(Some(d.clone()))).or(shown);
         let unnamed = expected.is_none();
-        let plan = |task: &Task| {
+        let plan = |task: &Task, _: &TimeZone| {
             // A plain id doesn't say which occurrence was meant. No view
             // offers a repeating task before its day, so then it was an
             // earlier one, which is done.
@@ -1773,15 +1785,14 @@ impl Engine {
     ) -> bool {
         let (id, shown) = views::split_occurrence(task_id);
         let expected = expected.map(|d| Seen(Some(d.clone()))).or(shown);
-        let plan = |task: &Task| {
+        let plan = |task: &Task, tz: &TimeZone| {
             // Contract: recurring tasks are never rescheduled (their
             // recurrence could be lost).
             if task.recurring {
                 tracing::info!(task = id, "snooze refused: recurring task");
                 return None;
             }
-            let tz = self.st().tz.clone();
-            let due = snooze_due(task, preset, self.now(), &tz)?;
+            let due = snooze_due(task, preset, self.now(), tz)?;
             let lesson = self.lesson(task, thyme_rank::Action::Snoozed);
             Some((reschedule(task, &due), (due, lesson)))
         };
@@ -1805,7 +1816,7 @@ impl Engine {
             || self.with_input(|inp, _| thyme_routine::catch_up_plan(&views::routine(inp)));
         let mut moved = 0u32;
         for (id, seen) in self.as_seen_now(missed()) {
-            let plan = |task: &Task| {
+            let plan = |task: &Task, _: &TimeZone| {
                 // Closing a one-off task would complete it for good.
                 (task.recurring && missed().contains(&task.id)).then(|| {
                     let close = Action::Close {
@@ -1851,15 +1862,15 @@ impl Engine {
     /// Returns how many the provider accepted.
     pub async fn move_overdue(&self) -> u32 {
         // Today's due date for a task that may move.
-        let target = |t: &Task, st: &State| {
+        let target = |t: &Task, st: &State, tz: &TimeZone| {
             let now = self.now();
-            let today = local_date(now, &st.tz);
+            let today = local_date(now, tz);
             let due = t.due.as_ref()?;
-            is_movable(t, &st.cfg, now, today).then(|| moved_to_today(due, now, today, &st.tz))
+            is_movable(t, &st.cfg, now, today).then(|| moved_to_today(due, now, today, tz))
         };
         let overdue: Vec<(String, String, Seen)> = {
             let st = self.st();
-            let tasks = st.tasks.iter().filter(|t| target(t, &st).is_some());
+            let tasks = st.tasks.iter().filter(|t| target(t, &st, &st.tz).is_some());
             tasks
                 .map(|t| (t.account.clone(), t.id.clone(), Seen(t.due.clone())))
                 .collect()
@@ -1872,8 +1883,8 @@ impl Engine {
             if unreachable.get(&account).is_some_and(|n| *n >= 2) {
                 continue;
             }
-            let plan = |t: &Task| {
-                let due = target(t, &self.st())?;
+            let plan = |t: &Task, tz: &TimeZone| {
+                let due = target(t, &self.st(), tz)?;
                 Some((reschedule(t, &due), due))
             };
             let apply = |st: &mut State, t: &Task, due| st.set_due(&t.id, due);

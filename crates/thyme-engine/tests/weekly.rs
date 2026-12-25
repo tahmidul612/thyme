@@ -485,3 +485,52 @@ async fn a_fixed_zone_task_keeps_its_zone_when_it_moves() {
         ]
     );
 }
+
+/// A cache from v0.1 doesn't say which zone its times were read in.
+#[tokio::test(flavor = "current_thread")]
+async fn the_first_sync_on_an_old_cache_logs_nothing_as_done() {
+    // 09:30 in London; in Tokyo it is 18:30, in New York 04:30.
+    let mut call = item("call", Some("2026-11-29T09:00:00Z"), true);
+    call["due"]["timezone"] = json!("Europe/London");
+    let items = [
+        item("pills", Some("2026-11-29T09:00:00"), true),
+        item("walk", Some("2026-11-29T10:00:00"), true),
+        call,
+    ];
+    for (zone, change_later) in [
+        ("America/New_York", false),
+        ("Asia/Tokyo", false),
+        // Started without a network, then the zone changes, then online.
+        ("Asia/Tokyo", true),
+        ("America/New_York", true),
+    ] {
+        let s = Setup::new("2026-11-29T09:30:00Z", &items).await;
+        drop(s.engine("").await);
+        let cache = rusqlite::Connection::open(s.dir.path().join("cache.sqlite")).unwrap();
+        cache
+            .execute_batch(
+                "DELETE FROM kv WHERE key LIKE 'tasks_zone:%';
+                 UPDATE tasks SET data = json_remove(data, '$.due_zone', '$.project_id')",
+            )
+            .unwrap();
+        drop(cache);
+        let e = if change_later {
+            let e = s.start().await;
+            s.write_config(zone, "");
+            e.reload().await;
+            e
+        } else {
+            s.write_config(zone, "");
+            s.start().await
+        };
+        e.sync_now().await;
+        assert_eq!(review(&e)["done"], 0, "{zone}, later: {change_later}");
+
+        // Only the first sync is special.
+        let mut after = items.clone();
+        after[2]["due"]["date"] = json!("2026-11-30T09:00:00Z");
+        s.serve(&after).await;
+        e.sync_now().await;
+        assert_eq!(review(&e)["done"], 1, "{zone}, later: {change_later}");
+    }
+}
