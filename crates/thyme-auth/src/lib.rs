@@ -6,14 +6,15 @@
 //!   production backend is the Secret Service via `oo7` ([`KeyringStore`]);
 //!   [`MemoryStore`] is for tests and demo mode.
 //! - [`atomic_write`]: write, fsync and rename, for any state that must
-//!   survive a crash intact.
+//!   survive a crash intact. [`replace_if_unchanged`] does the same for a
+//!   file that other programs edit.
 #![deny(missing_docs)]
 
 mod atomic;
 mod keyring;
 mod secret;
 
-pub use atomic::atomic_write;
+pub use atomic::{atomic_write, replace_if_unchanged};
 pub use keyring::KeyringStore;
 pub use secret::{Secret, SecretKey};
 
