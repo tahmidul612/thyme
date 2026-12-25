@@ -44,23 +44,40 @@ async fn todoist(server: &MockServer) {
 }
 
 async fn engine(server: &MockServer, now: &Now, cache: &Path) -> Arc<Engine> {
+    let cfg = format!("{HEAD}[nudges]\ndrift = true\n{TODOIST}");
+    engine_with(server, now, cache, &cfg, Some(false)).await
+}
+
+/// With `cfg` in a file next to the cache, for a later `reload`.
+async fn engine_with(
+    server: &MockServer,
+    now: &Now,
+    cache: &Path,
+    cfg: &str,
+    locked: Option<bool>,
+) -> Arc<Engine> {
     let store = MemoryStore::new();
-    store
-        .put(&SecretKey::new("todoist"), &Secret::new("not-real"))
-        .await
-        .unwrap();
+    let feed = format!("{}/cal.ics", server.uri());
+    for (id, secret) in [("todoist", "not-real"), ("cal", feed.as_str())] {
+        store
+            .put(&SecretKey::new(id), &Secret::new(secret))
+            .await
+            .unwrap();
+    }
+    let config_path = cache.with_file_name("config.toml");
+    std::fs::write(&config_path, cfg).unwrap();
     let opts = EngineOptions {
         clock: Clock::Manual(now.clone()),
         cache_path: Some(cache.to_owned()),
+        config_path: Some(config_path),
         todoist_base: Some(format!("{}/api/v1", server.uri())),
         allow_http: true,
         ..EngineOptions::default()
     };
-    let cfg = format!("{HEAD}[nudges]\ndrift = true\n{TODOIST}");
-    let cfg = Config::from_toml(&cfg).unwrap();
+    let cfg = Config::from_toml(cfg).unwrap();
     let e = Engine::new(cfg, opts, Some(AnyStore::Memory(store))).unwrap();
     e.configure().await.unwrap();
-    e.set_locked(Some(false));
+    e.set_locked(locked);
     e.sync_now().await;
     e
 }
@@ -156,6 +173,40 @@ async fn a_button_that_fails_says_so() {
             && n.summary == "Not snoozed" && n.lines[0] == "Pay rent"),
         "{b:?}"
     );
+}
+
+/// It used to hold until the daemon stopped, because with nothing turned on
+/// the planner isn't stepped.
+#[tokio::test(flavor = "current_thread")]
+async fn turning_everything_off_during_a_meeting_ends_do_not_disturb() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:m\r\nSUMMARY:Standup\r\n\
+             DTSTART:20261127T093000Z\r\nDTEND:20261127T103000Z\r\n\
+             URL:https://meet.google.com/abc\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+        ))
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let now = at("2026-11-27T09:40:00Z");
+    let cfg = |dnd: bool| {
+        format!(
+            "{HEAD}[nudges]\ndnd = {dnd}\n\
+             [[accounts]]\nid = \"cal\"\nkind = \"ics\"\nname = \"Cal\"\n"
+        )
+    };
+    let cache = dir.path().join("c.sqlite");
+    let e = engine_with(&server, &now, &cache, &cfg(true), Some(false)).await;
+    let mut rx = e.connect_nudges();
+    e.recompute();
+    assert!(next(&mut rx).unwrap().dnd.is_some());
+    std::fs::write(dir.path().join("config.toml"), cfg(false)).unwrap();
+    e.reload().await;
+    e.recompute();
+    assert_eq!(next(&mut rx), Some(Batch::default()), "the release");
+    e.recompute();
+    assert_eq!(next(&mut rx), None, "once");
 }
 
 fn demo(now: &Now, nudges: &str) -> Arc<Engine> {

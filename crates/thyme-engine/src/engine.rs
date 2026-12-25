@@ -1331,7 +1331,9 @@ impl Engine {
             let wait = st
                 .nudges_from
                 .filter(|t| now < *t && t.duration_since(now) <= LOCK_STATE_WAIT);
-            if wait.is_some() || n.nudger.idle(&st.cfg) {
+            // Do Not Disturb still has to be ended.
+            let idle = n.nudger.idle(&st.cfg) && n.dnd.is_none();
+            if wait.is_some() || idle {
                 st.nudge_wake = wait.filter(|_| st.cfg.nudges.any());
                 return;
             }
