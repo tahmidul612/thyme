@@ -45,8 +45,10 @@ struct SyncResponse {
     sync_token: String,
     #[serde(default)]
     full_sync: bool,
+    // Read one by one, so an odd item doesn't fail the sync. Projects stay
+    // strict: the lock-screen exclusions match on their names.
     #[serde(default)]
-    items: Vec<RawItem>,
+    items: Vec<serde_json::Value>,
     #[serde(default)]
     projects: Vec<RawProject>,
     #[serde(default)]
@@ -83,6 +85,10 @@ struct RawDeadline {
     date: String,
 }
 
+/// An active item. A missing or null field has its default. An odd
+/// priority, duration or deadline is dropped, because the task is still right
+/// without it. Anything else odd refuses the item: a wrong due date misleads,
+/// and labels and projects decide what the lock screen hides.
 #[derive(Debug, Deserialize)]
 struct RawItem {
     id: String,
@@ -90,23 +96,52 @@ struct RawItem {
     #[serde(default)]
     project_id: Option<String>,
     #[serde(default)]
-    labels: Vec<String>,
-    #[serde(default = "one")]
-    priority: u8,
+    labels: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "or_none")]
+    priority: Option<i64>,
     #[serde(default)]
     due: Option<RawDue>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_none")]
     deadline: Option<RawDeadline>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "or_none")]
     duration: Option<RawDuration>,
-    #[serde(default)]
-    checked: bool,
-    #[serde(default)]
-    is_deleted: bool,
 }
 
-fn one() -> u8 {
-    1
+/// `None` for a value of the wrong shape.
+fn or_none<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
+/// One entry of `items`.
+enum Item {
+    Active(RawItem),
+    /// Completed or deleted; holds the id.
+    Gone(String),
+    Unreadable,
+}
+
+impl Item {
+    fn read(value: serde_json::Value) -> Self {
+        let flag = |name| match value.get(name) {
+            None | Some(serde_json::Value::Null) => Some(false),
+            Some(v) => v.as_bool(),
+        };
+        let (Some(checked), Some(deleted)) = (flag("checked"), flag("is_deleted")) else {
+            return Self::Unreadable;
+        };
+        if checked || deleted {
+            return match value.get("id").and_then(|id| id.as_str()) {
+                Some(id) => Self::Gone(id.to_owned()),
+                None => Self::Unreadable,
+            };
+        }
+        serde_json::from_value(value).map_or(Self::Unreadable, Self::Active)
+    }
 }
 
 /// Parse a Todoist due date: `YYYY-MM-DD` (all day), a floating
@@ -147,9 +182,14 @@ impl RawItem {
             native_id: self.id,
             title: self.content,
             project: self.project_id.and_then(|p| projects.get(&p).cloned()),
-            labels: self.labels,
+            labels: self.labels.unwrap_or_default(),
             // API priority 4 is the most urgent (p1 in the apps).
-            priority: 5u8.saturating_sub(self.priority.clamp(1, 4)),
+            priority: match self.priority {
+                Some(4..) => 1,
+                Some(3) => 2,
+                Some(2) => 3,
+                _ => 4,
+            },
             due,
             deadline: self.deadline.and_then(|d| d.date.get(..10)?.parse().ok()),
             duration_min,
@@ -241,6 +281,35 @@ impl TodoistProvider {
                 other => other?,
             },
         };
+        let mut active = Vec::new();
+        let mut gone = Vec::new();
+        let mut skipped = 0usize;
+        for value in resp.items {
+            // The id is safe to log; the error text could quote the title.
+            let id = value.get("id").and_then(|id| id.as_str());
+            let id = id.map(|id| id.chars().take(40).collect::<String>());
+            match Item::read(value) {
+                Item::Active(item) => active.push(item),
+                Item::Gone(id) => gone.push(id),
+                Item::Unreadable => {
+                    skipped += 1;
+                    tracing::debug!(account = %self.account, ?id, "skipped an unreadable item");
+                }
+            }
+        }
+        if skipped > 0 {
+            // After a full sync the skipped tasks are missing from the views.
+            tracing::warn!(
+                account = %self.account,
+                skipped,
+                read = active.len(),
+                full_sync = resp.full_sync,
+                "skipped unreadable Todoist items"
+            );
+            if resp.full_sync && active.is_empty() {
+                return Err(ProviderError::Parse("no readable items".to_owned()));
+            }
+        }
         if resp.full_sync {
             self.projects.clear();
             self.recurring.clear();
@@ -252,18 +321,17 @@ impl TodoistProvider {
                 self.projects.insert(p.id, p.name);
             }
         }
-        let mut upsert = Vec::new();
         let mut remove = Vec::new();
-        for item in resp.items {
-            if item.checked || item.is_deleted {
-                self.recurring.remove(&item.id);
-                remove.push(global_id(&self.account, &item.id));
-            } else {
-                let task = item.into_task(&self.account, &self.projects, &ctx.tz);
-                self.recurring
-                    .insert(task.native_id.clone(), task.recurring);
-                upsert.push(task);
-            }
+        for id in gone {
+            self.recurring.remove(&id);
+            remove.push(global_id(&self.account, &id));
+        }
+        let mut upsert = Vec::new();
+        for item in active {
+            let task = item.into_task(&self.account, &self.projects, &ctx.tz);
+            self.recurring
+                .insert(task.native_id.clone(), task.recurring);
+            upsert.push(task);
         }
         self.sync_token = Some(resp.sync_token);
         let tasks = if resp.full_sync {
