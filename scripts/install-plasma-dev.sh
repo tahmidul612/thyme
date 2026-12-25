@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Install or upgrade the Thyme Plasma packages for the current user (development).
+# Install or upgrade the Thyme Plasma packages for the current user, from a source
+# checkout or an unpacked release archive.
 #
 #   scripts/install-plasma-dev.sh              install or upgrade both packages
 #   scripts/install-plasma-dev.sh --uninstall  remove both (--remove also works)
@@ -14,8 +15,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 manifest="$data/thyme/icons.manifest"
-brand="$root/docs/design/brand/icons"
-icon=io.github.tahmidul612.thyme
+# The release archive has the packages already staged here.
+prebuilt="$root/plasma/packages"
 applet=io.github.tahmidul612.thyme.clock
 lock=io.github.tahmidul612.thyme.lock
 
@@ -66,20 +67,11 @@ make_dir() { # path relative to $data: create it and its parents, noting new one
 }
 
 put_files() {
-    local rel src to old kept=0 pairs=()
-    for rel in {16x16,22x22,24x24,32x32,scalable}/apps/"$icon".svg symbolic/apps/"$icon"-symbolic.svg; do
-        pairs+=("$brand/hicolor/$rel" "icons/hicolor/$rel")
-    done
-    pairs+=("$brand/plasma/$icon-notification-symbolic.svg" "icons/hicolor/symbolic/apps/$icon-notification-symbolic.svg"
-        "$root/plasma/desktop/$icon.desktop" "applications/$icon.desktop"
-        "$root/plasma/desktop/$icon.notifyrc" "knotifications6/$icon.notifyrc")
+    local src to old kept=0
     mkdir -p "${manifest%/*}"
     touch "$manifest"
-    set -- "${pairs[@]}"
-    while [[ $# -gt 0 ]]; do
-        src="$1"
-        to="$2"
-        shift 2
+    while IFS= read -r to; do
+        src="$build/share/$to"
         old="$(recorded "$to")"
         if [[ -e "$data/$to" ]] && ! cmp -s "$src" "$data/$to" && [[ "$(hash_of "$data/$to")" != "$old" ]]; then
             echo "kept your own $data/$to" >&2
@@ -93,7 +85,7 @@ put_files() {
         grep -vF -- " $to" "$manifest" >"$manifest.new" || true
         echo "file $(hash_of "$src") $to" >>"$manifest.new"
         mv "$manifest.new" "$manifest"
-    done
+    done < <(cd "$build/share" && find . -type f -printf '%P\n' | LC_ALL=C sort)
     touch -c "$data/icons/hicolor" # tells icon loaders to look again
     [[ "$kept" == 1 ]] || echo "installed icons and notification settings entry"
 }
@@ -135,12 +127,16 @@ if [[ "$mode" == remove ]]; then
     exit 0
 fi
 
-"$root/scripts/check-lockscreen.sh"
-# A folder of its own, so a test run using plasma/build is never disturbed.
-build="$(mktemp -d)"
-trap 'rm -rf "$build"' EXIT
-"$root/plasma/stage.sh" --themed-icon "$build" >/dev/null
-"$root/scripts/check-lockscreen.sh" "$build/$lock" >/dev/null
+if [[ -d "$prebuilt" ]]; then
+    build="$prebuilt"
+else
+    "$root/scripts/check-lockscreen.sh"
+    # A folder of its own, so a test run using plasma/build is never disturbed.
+    build="$(mktemp -d)"
+    trap 'rm -rf "$build"' EXIT
+    "$root/plasma/stage.sh" --themed-icon "$build" >/dev/null
+    "$root/scripts/check-lockscreen.sh" "$build/$lock" >/dev/null
+fi
 put_files
 put Plasma/Applet "$applet"
 put Plasma/Wallpaper "$lock"
@@ -161,5 +157,5 @@ Next steps (nothing below was changed for you):
              Or set it in ~/.config/kscreenlockerrc yourself:
                  [Greeter]
                  WallpaperPlugin=$lock
-             Try it without locking:  plasma/dev/greeter-smoke.sh
 EOF
+[[ -d "$prebuilt" ]] || echo "             Try it without locking:  plasma/dev/greeter-smoke.sh"
