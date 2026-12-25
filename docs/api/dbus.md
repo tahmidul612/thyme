@@ -49,6 +49,7 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
 ```
 
 - **Clock and zone:** every `HH:MM` is in the daemon's zone `tz` (IANA). Clients compute "now" from `now_epoch` and `utc_offset_min`, not from their own clock or zone.
+- **Which event `next` is:** one that starts within 30 min (the soonest), else the running event that started last, else the first one to start within 24 h. So a meeting inside a long event takes over 30 min before it starts and stays until it ends.
 - **Days other than today:**
   - `next` may start on a later day (or, while running, an earlier one); then `day_label` is `"Tomorrow"`, `"Yesterday"` or a weekday such as `"Sat"`, and `in_min` is the true minutes until it starts, across midnight. It is `null` today.
   - An end at or after the start day's midnight is sent as `"24:00"`. When the block really ends on a later day, `end_day_label` names that day (`"Tomorrow"`, `"Sat"`); an end at exactly midnight has `"24:00"` and `null`. This applies to `next` and to `timeline[]`.

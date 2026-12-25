@@ -330,7 +330,7 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
         .filter_map(|e| e.timed_range().map(|r| (e, r)))
         .filter(|(_, (s, e))| *e > now && *s < plus(now, SignedDuration::from_hours(24)))
         .filter(|(e, _)| !thyme_routine::is_routine_event(e, &inp.cfg.routine))
-        .min_by_key(|(_, (s, _))| *s);
+        .min_by_key(|(_, (s, _))| next_order(*s, now));
     let next = next_ev.map(|(e, (s, en))| {
         let in_min = if s <= now {
             0
@@ -1076,6 +1076,24 @@ pub fn lock_snapshot(
     }
 }
 
+/// How long before its start an event takes over `next` from a running one:
+/// when the panel starts to show it.
+const NEXT_LEAD: SignedDuration = SignedDuration::from_mins(30);
+
+/// Sort key for `next`, lowest first: an event about to start, then the
+/// running one that started last (so a meeting inside a conference stays
+/// until it ends), then the first of the later ones.
+fn next_order(start: Timestamp, now: Timestamp) -> (u8, SignedDuration) {
+    let wait = start.duration_since(now);
+    if wait <= SignedDuration::ZERO {
+        (1, wait.abs())
+    } else if wait <= NEXT_LEAD {
+        (0, wait)
+    } else {
+        (2, wait)
+    }
+}
+
 /// Instants today at which the views may roll over.
 pub fn boundaries(inp: &ViewInput<'_>) -> Vec<Timestamp> {
     let today = inp.now.to_zoned_datetime(inp.tz.clone()).date();
@@ -1085,7 +1103,7 @@ pub fn boundaries(inp: &ViewInput<'_>) -> Vec<Timestamp> {
     let mut out = vec![midnight];
     for e in inp.events {
         if let Some((s, en)) = e.timed_range() {
-            out.extend([minus(s, join), s, en]);
+            out.extend([minus(s, NEXT_LEAD), minus(s, join), s, en]);
         }
     }
     for t in inp.tasks {
@@ -1190,6 +1208,73 @@ mod tests {
         )];
         let (day, _) = build("2026-11-27T10:00:00Z", "Europe/London", &events);
         assert_eq!(day.next.unwrap().day_label, None);
+    }
+
+    #[test]
+    fn an_event_about_to_start_takes_over_next_from_a_running_one() {
+        let events = [
+            ev(
+                "conference",
+                "2026-11-26T09:00:00Z",
+                "2026-11-28T17:00:00Z",
+                false,
+            ),
+            ev(
+                "dentist",
+                "2026-11-27T15:00:00Z",
+                "2026-11-27T15:30:00Z",
+                false,
+            ),
+            ev(
+                "call",
+                "2026-11-27T15:20:00Z",
+                "2026-11-27T15:50:00Z",
+                false,
+            ),
+        ];
+        for (now, want, in_min) in [
+            ("14:29:59", "conference", 0),
+            ("14:30:00", "dentist", 30),
+            ("14:59:00", "dentist", 1),
+            ("15:20:00", "call", 0),
+            ("15:49:59", "call", 0),
+            ("15:50:00", "conference", 0),
+        ] {
+            let (day, lock) = build(&format!("2026-11-27T{now}Z"), "Europe/London", &events);
+            let n = day.next.unwrap();
+            assert_eq!((n.title.as_str(), n.in_min), (want, in_min), "at {now}");
+            assert_eq!(lock.next.unwrap().title, want, "lock screen at {now}");
+        }
+        // Once it has started, the event stays until it ends.
+        let (day, _) = build("2026-11-27T15:10:00Z", "Europe/London", &events[..2]);
+        assert_eq!(day.next.unwrap().title, "dentist");
+    }
+
+    #[test]
+    fn the_views_roll_over_when_next_changes_hands() {
+        let events = [ev(
+            "dentist",
+            "2026-11-27T15:00:00Z",
+            "2026-11-27T15:30:00Z",
+            false,
+        )];
+        let tz = TimeZone::UTC;
+        let inp = ViewInput {
+            now: "2026-11-27T14:00:00Z".parse().unwrap(),
+            tz: &tz,
+            cfg: &Config::default(),
+            tasks: &[],
+            events: &events,
+            done: &[],
+            log: &[],
+            coverage: &Coverage::default(),
+            hidden: &HiddenProjects::default(),
+            sync: &SyncInfo::default(),
+            model: None,
+            generation: 1,
+        };
+        let first = boundaries(&inp).into_iter().min().unwrap();
+        assert_eq!(first, "2026-11-27T14:30:00Z".parse().unwrap());
     }
 
     #[test]

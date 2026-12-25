@@ -50,7 +50,7 @@ Everything ran on private buses (`scripts/test-bus.conf`) with a temporary home 
 | L9 | `install-plasma-dev.sh` could take an installed package for a missing one (`grep -q` with `pipefail`), and any mistyped option installed | `install_plasma_is_idempotent_and_refuses_unknown_options` |
 | L10 | **Fixed in 91a3321, `thyme-providers`:** one odd Todoist item (`"labels": null`, a negative duration) fails the whole sync | Skip the item |
 
-**Product question, not changed:** `next` is the running event that started first, so a three-day timed event hides every meeting inside it. Reproduced: ten minutes before a 15:00 appointment, `next` was still the conference that began the day before. The contract allows it, so it is a question for the owner.
+**Product question, not changed:** `next` is the running event that started first, so a three-day timed event hides every meeting inside it. Reproduced: ten minutes before a 15:00 appointment, `next` was still the conference that began the day before. The contract allows it, so it is a question for the owner. *Decided 2026-12-25:* a coming event takes over 30 min before it starts, see `docs/api/dbus.md`.
 
 ## Checked, no finding
 
