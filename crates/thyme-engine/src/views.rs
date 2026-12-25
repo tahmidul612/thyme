@@ -14,7 +14,9 @@ use thyme_model::views::{
     TimelineItem, TimelineKind, WeekDay,
 };
 use thyme_model::{Due, Event, EventWhen, Task};
-use thyme_rank::{DayContext, Ranker, RuleRanker, human_mins};
+use thyme_rank::{
+    DayContext, LearnedModel, LearnedRanker, Ranker, RuleRanker, TaskFeatures, human_mins,
+};
 use thyme_routine::{DoneOccurrence, Occurrence, RoutineInput, late_label};
 
 use crate::store::LogEntry;
@@ -38,8 +40,45 @@ pub struct ViewInput<'a> {
     pub log: &'a [LogEntry],
     /// Sync health.
     pub sync: &'a SyncInfo,
+    /// The learned ranking, or `None` to rank by the plain rules.
+    pub model: Option<&'a LearnedModel>,
     /// Current generation.
     pub generation: u64,
+}
+
+fn busy_today(inp: &ViewInput<'_>, today: Date) -> Vec<(Timestamp, Timestamp)> {
+    timed_today(inp, today)
+        .iter()
+        .filter_map(|e| e.timed_range())
+        .collect()
+}
+
+/// What the learner needs to know about `task` as it is ranked now; `None`
+/// for routine tasks, which are never ranked.
+pub(crate) fn features(inp: &ViewInput<'_>, task: &Task) -> Option<TaskFeatures> {
+    if is_routine(task, inp.cfg) {
+        return None;
+    }
+    let today = inp.now.to_zoned_datetime(inp.tz.clone()).date();
+    Some(TaskFeatures::capture(
+        task,
+        &DayContext {
+            tasks: &[],
+            now: inp.now,
+            tz: inp.tz,
+            busy: &busy_today(inp, today),
+            cfg: &inp.cfg.ranking,
+        },
+    ))
+}
+
+/// The same test as `ranked[].overdue`.
+fn is_overdue(t: &Task, now: Timestamp, today: Date) -> bool {
+    match t.due {
+        Some(Due::At(ts)) => ts < now,
+        Some(Due::Date(d)) => d < today,
+        None => false,
+    }
 }
 
 /// Colour of suggested slots: the Hearth `accent` (walnut), `docs/design/tokens.md`.
@@ -229,7 +268,7 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
         .collect();
 
     let timed = timed_today(inp, today);
-    let busy: Vec<(Timestamp, Timestamp)> = timed.iter().filter_map(|e| e.timed_range()).collect();
+    let busy = busy_today(inp, today);
     let next_ev = inp
         .events
         .iter()
@@ -330,13 +369,17 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
 
     // The ranker orders on a quarter-hour clock itself (stable order) and
     // writes reasons against the real time.
-    let ranking = RuleRanker.rank(&DayContext {
+    let day = DayContext {
         tasks: &candidates,
         now,
         tz,
         busy: &busy,
         cfg: &inp.cfg.ranking,
-    });
+    };
+    let ranking = match inp.model {
+        Some(m) => LearnedRanker::new(m).rank(&day),
+        None => RuleRanker.rank(&day),
+    };
     for s in &ranking.suggestions {
         if let Some(t) = candidates.iter().find(|t| t.id == s.task_id) {
             let item = TimelineItem {
@@ -371,9 +414,15 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                 overdue: r.overdue,
                 priority: t.priority,
                 duration_min: t.duration_min,
+                recurring: t.recurring,
             })
         })
         .collect();
+
+    let overdue = candidates
+        .iter()
+        .filter(|t| is_overdue(t, now, today))
+        .count();
 
     let occ = routine(inp);
     let mut drift_alerts: Vec<DriftAlert> = occ
@@ -418,6 +467,7 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
         routine,
         ranked,
         folded: ranking.folded,
+        overdue: u32::try_from(overdue).unwrap_or(u32::MAX),
         drift_alerts,
         month,
     }
@@ -1024,6 +1074,7 @@ mod tests {
             done: &[],
             log: &[],
             sync: &sync,
+            model: None,
             generation: 1,
         };
         let day = day_view(&inp);
@@ -1216,6 +1267,7 @@ mod tests {
             done: &[],
             log: &[],
             sync: &sync,
+            model: None,
             generation: 1,
         };
         let day = day_view(&inp);

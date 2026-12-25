@@ -20,6 +20,7 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
 | `Snooze(s task_id, s preset)` | `→ b` | `preset` ∈ `later_today`, `tomorrow`, `next_week`; another preset is an `InvalidArgs` error. Returns `false` for a recurring Todoist task (v0.1 does not reschedule those, to keep their recurrence) |
 | `CatchUp()` | `→ u` | Moves missed routine occurrences to their next occurrence; returns how many moved |
 | `Join(s event_id)` | `→ b` | Opens the meeting link of any event (the `next` one or any timeline event) with the account-aware handler; clients never see the URL. `false` when the event has no `https` link |
+| `ResetLearning()` | `→ b` | Forgets the learned ranking, so the plain rules order tasks again. `false` when the saved file could not be removed: the reset then lasts only until the daemon restarts |
 | `Refresh()` | `→ ()` | Requests an immediate sync |
 | `Changed(u generation)` | signal | Emitted after any change to the views: new data, an action, or a rollover (the next event or a routine item changes, the lock state changes, the day changes). **Not** emitted per minute; clients compute countdowns locally from `now` |
 
@@ -39,8 +40,8 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
   "routine": {"done": 3, "total": 9, "missed": 1,
               "items": [{"id": "r1", "title": "Breakfast", "time": "08:00", "state": "done|missed|next|upcoming", "day_label": null}]},
   "ranked": [{"task_id": "t1", "rank": 1, "title": "Call a friend", "reason": "Quick 15 min, do it before lunch",
-              "meta": "due Wed", "overdue": true, "priority": 4, "duration_min": 15}],
-  "folded": 4,
+              "meta": "due Wed", "overdue": true, "priority": 4, "duration_min": 15, "recurring": false}],
+  "folded": 4, "overdue": 7,
   "drift_alerts": [{"title": "Morning stretch", "late": "5 h 42"}],
   "month": {"year": 2026, "month": 11, "busy": ["2026-11-27", "2026-11-28"]}
 }
@@ -54,6 +55,8 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
 - **`sync.message`** is a short line for the user, or `null`. It can be set while `state` is `ok`: a config file with a mistake is ignored (the previous settings stay in effect) and the message says where it is, e.g. ``Config file ignored, line 4: unknown field `headings` ``. If the file is unusable when the daemon starts, there are no accounts, so `state` is `needs_signin` with that message.
 - **`sync.state`** `needs_signin` also covers a calendar address the server no longer knows (404 or 410): it needs a new address.
 - `folded` counts every candidate task that is not in `ranked`: overflow beyond the top N, recurring chores not yet due, tasks beyond the look-ahead window, and undated someday tasks. Routine items are never ranked or folded.
+- `overdue` counts every overdue task, ranked or folded, by the same test as `ranked[].overdue`. Routine items are not counted; they have `routine.missed`.
+- `ranked[].recurring` is `true` for a repeating task. `Snooze` always refuses those, so clients can hide the control.
 - `ranked[].reason` may be `"Fits your free slot 10:45–10:55"` only for the task actually placed in the next free gap (the same slot as its `suggested` timeline block).
 - `priority` is the user-facing Todoist number: 1 is most urgent, 4 is none (the API's 4 maps to 1).
 - `timeline[].joinable` is `true` for an event with a meeting link that starts within 10 min or is running; it is `false` for every other item.
@@ -121,4 +124,4 @@ When `titles` is false, every title is replaced by its kind ("Event", "Task", "R
 | --- | --- | --- |
 | `SetLockscreen(s state)` | `→ ()` | `state` ∈ `on`, `off`; anything else is an `InvalidArgs` error |
 | `SetLockscreenAt(s state, s at)` | `→ ()` | One-shot; `at` is `"HH:MM"` (next occurrence). It replaces any pending one-shot for that state. A bad state or time is an `InvalidArgs` error |
-| `Status()` | `→ s` | `{"v":1,"lock_state":"day","pending":[{"state":"on","at":"06:45"}],"sync":{…},"accounts":[{"id":"todoist","kind":"todoist","name":"Todoist","state":"ok","updated_min_ago":1}],"demo":false}` |
+| `Status()` | `→ s` | `{"v":1,"lock_state":"day","pending":[{"state":"on","at":"06:45"}],"sync":{…},"accounts":[{"id":"todoist","kind":"todoist","name":"Todoist","state":"ok","updated_min_ago":1}],"demo":false,"learning":{"enabled":true,"active":false,"events":12}}`. `learning.active` says whether the learned ranking affects the order now: it needs `learn` on in `[ranking]` and more than 50 completed or snoozed tasks (`events`) |

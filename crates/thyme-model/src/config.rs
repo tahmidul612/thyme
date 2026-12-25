@@ -168,6 +168,9 @@ pub struct RankingConfig {
     pub horizon_days: u32,
     /// Default duration for tasks without one.
     pub default_duration_min: u32,
+    /// Learn from completed and snoozed tasks. When off, the plain rules
+    /// rank, and what was learned is kept but not used or added to.
+    pub learn: bool,
     /// Time-of-day contexts.
     pub contexts: Vec<ContextConfig>,
 }
@@ -178,6 +181,7 @@ impl Default for RankingConfig {
             top_n: 5,
             horizon_days: 3,
             default_duration_min: 30,
+            learn: true,
             contexts: Vec::new(),
         }
     }
@@ -303,6 +307,7 @@ mod tests {
         let c = Config::from_toml("").unwrap();
         assert_eq!(c.sync.active_min, 2);
         assert!(c.lock.titles);
+        assert!(c.ranking.learn);
         assert_eq!(c.accounts, []);
     }
 
@@ -319,6 +324,9 @@ hidden_projects = ["Health"]
 [routine]
 labels = ["routine"]
 calendars = ["Habits"]
+
+[ranking]
+learn = false
 
 [[ranking.contexts]]
 name = "work hours"
@@ -344,6 +352,7 @@ email = "someone@example.com"
         .unwrap();
         assert_eq!(c.accounts.len(), 2);
         assert_eq!(c.ranking.contexts[0].days.len(), 2);
+        assert!(!c.ranking.learn);
         assert!(c.account("ics-family").unwrap().lock_hidden);
     }
 

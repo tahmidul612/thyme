@@ -1,6 +1,6 @@
 # Learned ranker: design, API and wiring
 
-`LearnedRanker` lives in `crates/thyme-rank/src/learned.rs`. It is built and tested on its own; the engine still uses `RuleRanker` until the wiring below is done.
+`LearnedRanker` lives in `crates/thyme-rank/src/learned.rs`. The engine side is `crates/thyme-engine/src/learning.rs`, which holds the model and its file.
 
 ## Design
 
@@ -35,15 +35,17 @@ The constants at the top of `learned.rs` are tuned on simulated users, not on re
 
 `thyme_rank::{Action, Event}` share their names with engine types, so import them qualified.
 
-## Wiring the engine needs
+## In the engine
 
-1. **State:** keep a `LearnedModel` in the engine state. Load it at start from the `kv` table (for example key `learned_model`) and log the `LoadError` if there is one.
-2. **Rank:** add `model: &LearnedModel` to `ViewInput` and use `LearnedRanker::new(inp.model)` in `views.rs`. Fill it for both the normal and the lock input, so the two surfaces agree on the order.
-3. **Capture before, learn after:** in `complete` and `snooze`, capture the features *before* the provider call, with the same `busy` list and config the views use. Call `update` and save only once the call has succeeded. `snooze` changes the due date, so a late capture would describe the wrong task.
-4. **What counts:** skip routine tasks (they are never ranked) and `catch_up`, which closes missed occurrences in bulk and isn't a choice about a task. Completions made in another app are not seen.
-5. **Demo mode:** don't save the model.
-
-**Decide where the state is stored.** The `kv` table is in the cache database under `$XDG_CACHE_HOME`. Unlike the rest of that file, a learned model can't be synced again, so clearing the cache resets it to the rules. That is safe, but `$XDG_STATE_HOME` would suit it better.
+- **State:** `$XDG_STATE_HOME/thyme/learned-ranking.json` (default `~/.local/state/thyme/`), mode 0600, written atomically after each lesson. It is not in the cache, because a learned model can't be synced again.
+- **File trouble never reaches the user.** A missing, unreadable or corrupt file means the plain rules. A failed write is logged, and the model carries on in memory.
+- **Lessons:** `complete` and `snooze` capture the task's features before the provider call, because a snooze changes the due date. They learn only once the call has succeeded.
+- **What doesn't count:** routine tasks (never ranked), `catch_up` (it moves missed occurrences in bulk) and completions made in another app.
+- **One order everywhere:** the lock-screen views use the same model as `Today()`.
+- **Off switch:** `learn = false` under `[ranking]` ranks by the plain rules and records nothing. What was learned stays in the file, for when it is turned on again.
+- **Reset:** `thyme learning reset` (`Agenda1.ResetLearning`) deletes the file. If that fails it returns `false`, because the old model would be back after a restart.
+- **Status:** `thyme status` shows whether the learned ranking is active and how many events it has seen.
+- **Demo mode** learns in memory only, and neither reads nor writes the file.
 
 ## Also changed
 

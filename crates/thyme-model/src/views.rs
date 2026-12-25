@@ -171,6 +171,9 @@ pub struct RankedTask {
     pub priority: u8,
     /// Duration estimate.
     pub duration_min: Option<u32>,
+    /// Whether it repeats; `Snooze` always refuses such a task.
+    #[serde(default)]
+    pub recurring: bool,
 }
 
 /// Drift alert.
@@ -220,6 +223,9 @@ pub struct DayView {
     pub ranked: Vec<RankedTask>,
     /// Folded count.
     pub folded: u32,
+    /// All overdue tasks, ranked or folded; routine items are not counted.
+    #[serde(default)]
+    pub overdue: u32,
     /// Drift alerts.
     pub drift_alerts: Vec<DriftAlert>,
     /// Current month, for the popup's mini-month dots.
@@ -564,6 +570,17 @@ pub struct AccountStatus {
     pub updated_min_ago: Option<u64>,
 }
 
+/// The learned ranker, in `Control1.Status()`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LearningStatus {
+    /// Whether the config allows learning.
+    pub enabled: bool,
+    /// Whether it affects the order now. It needs enough events first.
+    pub active: bool,
+    /// Completed and snoozed tasks it has learned from.
+    pub events: u32,
+}
+
 /// `Control1.Status()` payload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
@@ -579,6 +596,9 @@ pub struct Status {
     pub accounts: Vec<AccountStatus>,
     /// Whether the daemon serves demo data.
     pub demo: bool,
+    /// The learned ranker.
+    #[serde(default)]
+    pub learning: LearningStatus,
 }
 
 #[cfg(test)]

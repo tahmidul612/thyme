@@ -138,7 +138,17 @@ fn demo_daemon_serves_the_done_criteria_commands() {
     let bad = run(&thyme, &addr, home.path(), &["lockscreen", "sideways"]);
     assert!(!bad.status.success());
 
-    // Demo mode never writes a cache or config.
+    let reset = run(&thyme, &addr, home.path(), &["learning", "reset"]);
+    assert!(reset.status.success());
+    let status = run(&thyme, &addr, home.path(), &["status"]);
+    let text = String::from_utf8(status.stdout).unwrap();
+    assert!(
+        text.contains("Learned ranking: not active yet, 0 events"),
+        "{text}"
+    );
+
+    // Demo mode never writes a cache, config or learned ranking.
+    assert!(!home.path().join(".local/state").exists());
     assert!(!home.path().join("cache").exists());
     assert!(!home.path().join("config").exists());
 }

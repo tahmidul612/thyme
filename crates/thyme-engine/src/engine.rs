@@ -16,16 +16,18 @@ use thyme_model::clock::plus;
 use thyme_model::config::{AccountConfig, AccountKind, Config, DEFAULT_OPEN_WITH};
 use thyme_model::ids::PAYLOAD_VERSION;
 use thyme_model::views::RoutineState;
-use thyme_model::views::{AccountStatus, LockState, Status, SyncInfo, SyncState};
+use thyme_model::views::{AccountStatus, LearningStatus, LockState, Status, SyncInfo, SyncState};
 use thyme_model::{ClockTime, Due, Event, Task};
 use thyme_providers::demo::{DEMO_ACCOUNT, DemoProvider};
 use thyme_providers::ics::IcsProvider;
 use thyme_providers::todoist::TodoistProvider;
 use thyme_providers::{Action, AnyProvider, Delta, ProviderError, SyncContext, TaskDelta};
+use thyme_rank::LearnedModel;
 use thyme_routine::DoneOccurrence;
 use tokio::sync::{Notify, watch};
 
 use crate::dedupe::{dedupe, detect_mirrors};
+use crate::learning::Learning;
 use crate::lockctl::{LockControl, Switch, next_occurrence};
 use crate::sanitize::{sanitize, to_bounded_json};
 use crate::store::{HealthRow, LogEntry, Store, StoreError};
@@ -140,6 +142,8 @@ pub struct EngineOptions {
     pub config_path: Option<PathBuf>,
     /// Cache database; in memory when `None`.
     pub cache_path: Option<PathBuf>,
+    /// Learned ranking file; in memory when `None`.
+    pub learned_path: Option<PathBuf>,
     /// Clock.
     pub clock: Clock,
     /// Todoist API base override (tests).
@@ -165,6 +169,7 @@ impl Default for EngineOptions {
             demo: false,
             config_path: None,
             cache_path: None,
+            learned_path: None,
             clock: Clock::System,
             todoist_base: None,
             allow_http: false,
@@ -218,6 +223,7 @@ struct State {
     unsaved_events: HashSet<String>,
     // Why the config file is not in effect.
     config_error: Option<String>,
+    learning: Learning,
 }
 
 /// What a config reload asks of the providers.
@@ -297,6 +303,11 @@ fn error_state(e: &ProviderError) -> (SyncState, String) {
 }
 
 impl State {
+    /// The learned ranking, unless the config turns it off.
+    fn model(&self) -> Option<&LearnedModel> {
+        self.cfg.ranking.learn.then(|| self.learning.model())
+    }
+
     fn account_order(&self) -> Vec<&str> {
         self.cfg
             .accounts
@@ -709,6 +720,7 @@ impl Engine {
             unsaved_tasks: HashSet::new(),
             unsaved_events: HashSet::new(),
             config_error: opts.config_error.clone(),
+            learning: Learning::load(opts.learned_path.clone().filter(|_| !opts.demo)),
         };
         let engine = Arc::new(Self {
             state: Mutex::new(state),
@@ -1029,6 +1041,7 @@ impl Engine {
             done: &done,
             log: &st.log,
             sync: &sync,
+            model: st.model(),
             generation: st.generation,
         };
         f(&inp, &st)
@@ -1063,6 +1076,7 @@ impl Engine {
             done: &done,
             log: &st.log,
             sync: &sync,
+            model: st.model(),
             generation: st.generation,
         };
         f(&inp, &st)
@@ -1124,6 +1138,11 @@ impl Engine {
             sync: st.sync_info(now, self.opts.demo),
             accounts,
             demo: self.opts.demo,
+            learning: LearningStatus {
+                enabled: st.cfg.ranking.learn,
+                active: st.model().is_some_and(LearnedModel::is_active),
+                events: st.learning.model().events(),
+            },
         };
         serde_json::to_string(&status).unwrap_or_default()
     }
@@ -1251,11 +1270,35 @@ impl Engine {
         Ok(())
     }
 
+    /// What to learn if `action` on `task` succeeds. Call it before the
+    /// action, which changes the task. `None` with learning off and for
+    /// routine tasks.
+    fn lesson(&self, task: &Task, action: thyme_rank::Action) -> Option<thyme_rank::Event> {
+        self.with_input(|inp, _| {
+            inp.model?;
+            Some(thyme_rank::Event {
+                features: views::features(inp, task)?,
+                action,
+                at: inp.now,
+            })
+        })
+    }
+
+    /// `Agenda1.ResetLearning`: rank by the plain rules again. Returns
+    /// `false` if the saved state could not be removed.
+    pub fn reset_learning(&self) -> bool {
+        let removed = self.st().learning.reset();
+        tracing::info!("learned ranking reset");
+        self.recompute();
+        removed
+    }
+
     /// `Agenda1.Complete`.
     pub async fn complete(&self, task_id: &str) -> bool {
         let Some(task) = self.find_task(task_id) else {
             return false;
         };
+        let lesson = self.lesson(&task, thyme_rank::Action::Completed);
         let result = self
             .act(
                 &task,
@@ -1272,6 +1315,9 @@ impl Engine {
         let now = self.now();
         {
             let mut st = self.st();
+            if let Some(l) = &lesson {
+                st.learning.record(l);
+            }
             if task.recurring && thyme_routine::is_routine_task(&task, &st.cfg.routine) {
                 let time = match task.due {
                     Some(Due::At(ts)) if local_date(ts, &st.tz) == local_date(now, &st.tz) => {
@@ -1313,6 +1359,7 @@ impl Engine {
             snooze_due(&task, preset, self.now(), &st.tz)
         };
         let Some(due) = due else { return false };
+        let lesson = self.lesson(&task, thyme_rank::Action::Snoozed);
         let action = Action::Reschedule {
             native_id: task.native_id.clone(),
             due: due.clone(),
@@ -1322,8 +1369,14 @@ impl Engine {
             return false;
         }
         tracing::info!(task = task_id, "snoozed");
-        if let Some(t) = self.st().tasks.iter_mut().find(|t| t.id == task.id) {
-            t.due = Some(due);
+        {
+            let mut st = self.st();
+            if let Some(l) = &lesson {
+                st.learning.record(l);
+            }
+            if let Some(t) = st.tasks.iter_mut().find(|t| t.id == task.id) {
+                t.due = Some(due);
+            }
         }
         self.after_action();
         true
