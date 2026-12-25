@@ -1,0 +1,120 @@
+# Thyme brand sheet
+
+How the Thyme identity looks, what it means and which file to use where. Open `review.html` in a browser to see every asset in context. Open decisions are in `QUESTIONS.md`; UI tokens live in `docs/design/tokens.md`.
+
+## The mark: Day leaf
+
+A round **day** half and a pointed **leaf** half, split by a straight 45° gap. The gap is *now*: what is behind you on one side, what is still growing on the other. Thyme the herb and time the day share one shape, with no clock face and no sprig. It is not built on a letter, so it survives a rename.
+
+- **Clear space:** 3 × the gap width on every side (`mark/thyme-mark-spec.svg`).
+- **Two cuts:** the master from 48 px up; the small cut, with a wider gap, from 16 to 32 px. Never go below 16 px.
+- **Lockup:** no narrower than 96 px. Below that, use the mark alone.
+
+| Need | File |
+| --- | --- |
+| Full colour, light background | `mark/thyme-mark.svg` |
+| On walnut | `mark/thyme-mark-reversed.svg` |
+| One flat colour per half (print, stickers) | `mark/thyme-mark-flat.svg` |
+| One colour | `mark/thyme-mark-mono-dark.svg`, `-mono-light.svg`, `-currentcolor.svg` |
+| 16–32 px | `mark/thyme-mark-small.svg`, `-small-mono.svg` |
+| Wordmark and lockups | `wordmark/` (`-light` and `-reversed` are for dark backgrounds) |
+
+## Colour
+
+OKLCH is the source of truth. The SVGs use hex, because Qt's SVG renderer has no `oklch()`.
+
+| Token | OKLCH | Hex | Use |
+| --- | --- | --- | --- |
+| Terracotta | `oklch(0.55 0.14 42)` | `#b35025` | Day half on light, accent |
+| Terracotta, dark face | `oklch(0.73 0.13 45)` | `#ea8b60` | Day half on walnut, accent |
+| Deep sage | `oklch(0.52 0.08 145)` | `#4a754c` | Leaf half on light |
+| Sage | `oklch(0.72 0.075 145)` | `#87b188` | Leaf half on walnut |
+| Bottle teal | `oklch(0.66 0.06 215)` | `#669ca9` | Third colour, in the UI only |
+| Walnut | `oklch(0.24 0.028 50)` | `#2a1b13` | Dark background |
+| Paper | `oklch(0.95 0.025 86)` | `#f6eedc` | Light background |
+| Ink | `oklch(0.16 0.02 45)` | `#150a06` | Outline, mono mark |
+
+Brand-only gradient stops, first to last:
+
+| Part | On paper | On walnut |
+| --- | --- | --- |
+| Day | `oklch(0.62 0.14 48)` `#c86830` → `oklch(0.50 0.14 38)` `#a33f1e` | `oklch(0.80 0.11 58)` `#f3ac75` → `oklch(0.66 0.14 40)` `#d8714c` |
+| Leaf | `oklch(0.62 0.085 140)` `#6a9362` → `oklch(0.46 0.08 150)` `#346440` | `oklch(0.82 0.07 140)` `#add0a5` → `oklch(0.66 0.08 150)` `#6ea078` |
+| Tile | `oklch(0.97 0.018 86)` `#faf5e8` → `oklch(0.915 0.032 80)` `#eee1cc` | `oklch(0.29 0.032 52)` `#38271c` → `oklch(0.18 0.024 45)` `#1a0e09` |
+
+## Type
+
+- **Bricolage Grotesque** (SIL Open Font License 1.1) for the wordmark, headlines, the clock and numerals. The wordmark is weight 500, optical size 96, tracking −1.5 %. Text in the SVGs is outlined, so no font is needed to view them.
+- **The system font** (Noto Sans on a stock Plasma) for UI text.
+- The font file and its licence are in `plasma/common/fonts/`.
+
+## Voice
+
+Plain and brief. The tagline is **"Tend your time."**, and the line under it is "Your tasks, calendars and routines, in view on KDE Plasma 6." Claim only what the current release does.
+
+## Do and don't
+
+| Do | Don't |
+| --- | --- |
+| Keep the day terracotta and the leaf sage | Swap or recolour the halves |
+| Use the reversed mark on walnut or dark photos | Put the light-background mark on a dark surface |
+| Keep the gap clear, so the background shows through | Fill, outline or straighten the gap |
+| Use the small cut at 32 px and below | Shrink the master |
+| Let a banner crop the mark at its edge | Rotate, mirror or stretch it, or add a clock face |
+
+## What goes where
+
+Nothing is wired into the packages yet. This is the list for that change. `ID` stands for `io.github.tahmidul612.thyme`.
+
+| Asset | Destination |
+| --- | --- |
+| `icons/hicolor/{16x16,22x22,24x24,32x32,scalable}/apps/ID.svg` | `<datadir>/icons/hicolor/<same path>` |
+| `export/icons/hicolor/<size>x<size>/apps/ID.png`, 48 px and up | `<datadir>/icons/hicolor/<same path>`, only for systems without an SVG icon loader |
+| `icons/hicolor/symbolic/apps/ID-symbolic.svg` | `<datadir>/icons/hicolor/symbolic/apps/` |
+| `icons/breeze/{16,22,24}/ID-symbolic.svg` | Only for an upstream Breeze submission; hicolor's `symbolic/` covers our own install |
+| `ID` as the icon name | `"Icon"` in both `metadata.json` files (now `view-calendar-day`), once the hicolor icons are installed |
+| `icons/plasma/ID.plasmoid.svg`, `ID.kcm.svg` | Copies of the app icon under their own names, if the widget or settings page needs a separate one |
+| `icons/plasma/ID-notification-symbolic.svg` | Notification icon, when the daemon sends notifications |
+| `glyphs/{16,22}/thyme-*-symbolic.svg` | `plasma/plasmoid/contents/icons/`, drawn with `Kirigami.Icon`, `isMask: true`. They would replace the stroke paths in `Icons.js` |
+| `illustrations/*-{paper,walnut}.svg` | `plasma/plasmoid/contents/images/`, for the popup's empty states |
+| `previews/plasmoid-512.png` | Screenshot for the widget explorer, which shows it as a 128 px square |
+| `previews/lock-preview-1920x1080.png`, `lock-thumbnail-400x250.png` | `plasma/lockscreen/contents/images/` |
+| `banners/readme-header-{paper,walnut}.png` | Top of `README.md`, in a `<picture>` that follows the colour scheme |
+| `banners/github-social-1280x640.png` | GitHub → Settings → Social preview |
+| `export/icons/hicolor/512x512/apps/ID.png` | KDE Store product logo |
+| `banners/store-banner-1920x1080.png`, `previews/*` | KDE Store gallery |
+| `banners/store-cover-800x400.png` | Announcements and link cards |
+| `favicon/*` | Root of a future site |
+| `icons/ios`, `icons/android`, `icons/desktop` | Future apps, not shipped |
+
+Check these while wiring:
+
+- **Lock screen:** the preview images are passive files. The greeter's QML must not load them or any other brand file (`AGENTS.md` § Security Invariants).
+- **Widget screenshot path:** Plasma's widget explorer reads a `screenshot` value from its model. The package path that fills it was not confirmed, so test it before relying on it.
+- **KDE Store sizes:** no official page was found. A 2021 post on the store's forum gives a square logo (up to 2000 × 2000, 2 MB) and up to five 16:9 gallery pictures (5 MB). The 800 × 400 cover is the brief's own size.
+
+To install the icons for one user:
+
+```sh
+cp -r docs/design/brand/icons/hicolor/. ~/.local/share/icons/hicolor/
+```
+
+## Platform notes
+
+- **iOS:** 1024 px, opaque and square. The system rounds the corners. The dark version is the same drawing on walnut.
+- **Android:** 432 px layers (108 dp). The mark stays inside the 264 px (66 dp) safe circle, and the monochrome layer is for themed icons.
+- **macOS and Windows:** an 824 px tile centred on a 1024 px canvas.
+- **Symbolic icons and glyphs** use `currentColor` and the Breeze `ColorScheme-Text` class, so Plasma recolours them.
+
+## Previews
+
+The UI in `previews/` and in the banners is the shipped QML, rendered offscreen from the fixtures in `plasma/dev/fixtures/`. Every name, task and event in them is invented.
+
+## Build and check
+
+```sh
+python3 docs/design/brand/src/build.py --font plasma/common/fonts/BricolageGrotesque.ttf
+python3 docs/design/brand/src/check.py
+```
+
+The build needs Python with fontTools and PyQt6, `rsvg-convert`, ImageMagick, `optipng`, `pngquant`, and Qt 6's `qml` in `/usr/lib/qt6/bin`. Add `--only mark wordmark icons glyphs art exports` with the stages you want. `check.py` fails if an asset is missing, over 512 KB, the wrong size, unreadable by Qt, or uses text, filters, masks, embedded images or `oklch()`. Edit the generators in `src/`, not the generated files.
