@@ -171,6 +171,9 @@ pub struct RankedTask {
     pub priority: u8,
     /// Duration estimate.
     pub duration_min: Option<u32>,
+    /// Whether it repeats; `Snooze` always refuses such a task.
+    #[serde(default)]
+    pub recurring: bool,
 }
 
 /// Drift alert.
@@ -220,6 +223,9 @@ pub struct DayView {
     pub ranked: Vec<RankedTask>,
     /// Folded count.
     pub folded: u32,
+    /// All overdue tasks, ranked or folded; routine items are not counted.
+    #[serde(default)]
+    pub overdue: u32,
     /// Drift alerts.
     pub drift_alerts: Vec<DriftAlert>,
     /// Current month, for the popup's mini-month dots.

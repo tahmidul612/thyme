@@ -272,3 +272,30 @@ async fn demo_mode_neither_reads_nor_writes_the_file() {
     assert!(e.reset_learning());
     assert_eq!(std::fs::read(s.file()).unwrap(), QUICK_FIRST.as_bytes());
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_overdue_count_covers_folded_tasks_and_repeats_are_marked() {
+    let mut items: Vec<Value> = (0..7)
+        .map(|i| item(&format!("o{i}"), "2026-11-24", 30, false))
+        .collect();
+    items.push(item("bins", "2026-11-20", 30, true));
+    items.push(item("timed", "2026-11-27T09:00:00", 30, false));
+    items.push(item("today", "2026-11-27", 30, false));
+    items.push(item("later", "2026-11-27T15:00:00", 30, false));
+    // Routine: it has its own missed count.
+    items.push(item("tea", "2026-11-27T08:00:00", 5, true));
+    let s = Setup::new(&items, true).await;
+
+    let v = today(&*s.engine("").await);
+    assert_eq!(v["ranked"].as_array().unwrap().len(), 5);
+    assert_eq!(v["overdue"], 9);
+
+    // With everything ranked, the count and the flags agree.
+    let v = today(&*s.engine("[ranking]\ntop_n = 50\n").await);
+    let ranked = v["ranked"].as_array().unwrap();
+    let flagged = ranked.iter().filter(|r| r["overdue"] == true).count();
+    assert_eq!(v["overdue"], flagged);
+    for r in ranked {
+        assert_eq!(r["recurring"], r["title"] == "Title bins", "{r}");
+    }
+}

@@ -40,8 +40,8 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
   "routine": {"done": 3, "total": 9, "missed": 1,
               "items": [{"id": "r1", "title": "Breakfast", "time": "08:00", "state": "done|missed|next|upcoming", "day_label": null}]},
   "ranked": [{"task_id": "t1", "rank": 1, "title": "Call a friend", "reason": "Quick 15 min, do it before lunch",
-              "meta": "due Wed", "overdue": true, "priority": 4, "duration_min": 15}],
-  "folded": 4,
+              "meta": "due Wed", "overdue": true, "priority": 4, "duration_min": 15, "recurring": false}],
+  "folded": 4, "overdue": 7,
   "drift_alerts": [{"title": "Morning stretch", "late": "5 h 42"}],
   "month": {"year": 2026, "month": 11, "busy": ["2026-11-27", "2026-11-28"]}
 }
@@ -55,6 +55,8 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
 - **`sync.message`** is a short line for the user, or `null`. It can be set while `state` is `ok`: a config file with a mistake is ignored (the previous settings stay in effect) and the message says where it is, e.g. ``Config file ignored, line 4: unknown field `headings` ``. If the file is unusable when the daemon starts, there are no accounts, so `state` is `needs_signin` with that message.
 - **`sync.state`** `needs_signin` also covers a calendar address the server no longer knows (404 or 410): it needs a new address.
 - `folded` counts every candidate task that is not in `ranked`: overflow beyond the top N, recurring chores not yet due, tasks beyond the look-ahead window, and undated someday tasks. Routine items are never ranked or folded.
+- `overdue` counts every overdue task, ranked or folded, by the same test as `ranked[].overdue`. Routine items are not counted; they have `routine.missed`.
+- `ranked[].recurring` is `true` for a repeating task. `Snooze` always refuses those, so clients can hide the control.
 - `ranked[].reason` may be `"Fits your free slot 10:45–10:55"` only for the task actually placed in the next free gap (the same slot as its `suggested` timeline block).
 - `priority` is the user-facing Todoist number: 1 is most urgent, 4 is none (the API's 4 maps to 1).
 - `timeline[].joinable` is `true` for an event with a meeting link that starts within 10 min or is running; it is `false` for every other item.

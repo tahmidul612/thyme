@@ -72,6 +72,15 @@ pub(crate) fn features(inp: &ViewInput<'_>, task: &Task) -> Option<TaskFeatures>
     ))
 }
 
+/// The same test as `ranked[].overdue`.
+fn is_overdue(t: &Task, now: Timestamp, today: Date) -> bool {
+    match t.due {
+        Some(Due::At(ts)) => ts < now,
+        Some(Due::Date(d)) => d < today,
+        None => false,
+    }
+}
+
 /// Colour of suggested slots: the Hearth `accent` (walnut), `docs/design/tokens.md`.
 pub const SUGGESTED_COLOR: &str = "#ea8b60";
 
@@ -405,9 +414,15 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
                 overdue: r.overdue,
                 priority: t.priority,
                 duration_min: t.duration_min,
+                recurring: t.recurring,
             })
         })
         .collect();
+
+    let overdue = candidates
+        .iter()
+        .filter(|t| is_overdue(t, now, today))
+        .count();
 
     let occ = routine(inp);
     let mut drift_alerts: Vec<DriftAlert> = occ
@@ -452,6 +467,7 @@ pub fn day_view(inp: &ViewInput<'_>) -> DayView {
         routine,
         ranked,
         folded: ranking.folded,
+        overdue: u32::try_from(overdue).unwrap_or(u32::MAX),
         drift_alerts,
         month,
     }
