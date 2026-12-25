@@ -7,6 +7,7 @@
 
 pub mod dedupe;
 mod engine;
+mod hidden;
 pub mod join;
 mod learning;
 pub mod lockctl;
@@ -18,4 +19,5 @@ pub mod store;
 pub mod views;
 
 pub use engine::{Clock, Engine, EngineError, EngineOptions, SecretConnector, SnoozePreset};
+pub use hidden::HiddenProjects;
 pub use review::Coverage;

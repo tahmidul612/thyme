@@ -69,6 +69,7 @@ impl World {
                 sync: &self.sync,
                 model: None,
                 coverage: &thyme_engine::Coverage::default(),
+                hidden: &thyme_engine::HiddenProjects::default(),
                 generation: 1,
             },
             lock: self.lock,

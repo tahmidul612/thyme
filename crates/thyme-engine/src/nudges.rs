@@ -25,6 +25,7 @@ use thyme_model::views::{LockState, RoutineState, SyncState};
 use thyme_model::{ClockTime, Due, Event, Task};
 use thyme_routine::{DoneOccurrence, Occurrence, Source};
 
+use crate::hidden::{HiddenProjects, is_listed};
 use crate::lockctl::next_occurrence;
 use crate::sanitize::clean;
 use crate::views::{self, ViewInput};
@@ -247,10 +248,10 @@ struct Live {
 }
 
 /// Whether a task may show on the lock screen.
-pub(crate) fn task_on_lock(cfg: &Config, t: &Task) -> bool {
+pub(crate) fn task_on_lock(cfg: &Config, remembered: &HiddenProjects, t: &Task) -> bool {
     let hidden = &cfg.lock.hidden_projects;
     let project_ok = match &t.project {
-        Some(p) => !hidden.iter().any(|h| h.to_lowercase() == p.to_lowercase()),
+        Some(p) => !is_listed(hidden, p) && !remembered.contains(t),
         // In a project whose name we don't know, it could be a hidden one.
         None => hidden.is_empty() || t.project_id.is_none(),
     };
@@ -357,7 +358,7 @@ impl<'a> Ctx<'a> {
     }
 
     fn private_task(&self, t: &Task) -> bool {
-        self.private(task_on_lock(self.v.cfg, t))
+        self.private(task_on_lock(self.v.cfg, self.v.hidden, t))
     }
 
     fn grace(&self) -> SignedDuration {
@@ -694,7 +695,8 @@ impl<'a> Ctx<'a> {
             NudgeAction::Join { event_id, start } => find_event(&self.v, event_id, *start)
                 .map(|e| (e.title.as_str(), event_on_lock(cfg, e))),
             NudgeAction::Done { task_id, due } | NudgeAction::Snooze { task_id, due } => {
-                find_task(&self.v, task_id, *due).map(|t| (t.title.as_str(), task_on_lock(cfg, t)))
+                find_task(&self.v, task_id, *due)
+                    .map(|t| (t.title.as_str(), task_on_lock(cfg, self.v.hidden, t)))
             }
         }
     }
@@ -751,7 +753,7 @@ fn lock_filtered(v: &ViewInput<'_>) -> Filtered {
     let tasks: Vec<Task> = v
         .tasks
         .iter()
-        .filter(|t| task_on_lock(cfg, t))
+        .filter(|t| task_on_lock(cfg, v.hidden, t))
         .cloned()
         .collect();
     let done = v
@@ -759,7 +761,7 @@ fn lock_filtered(v: &ViewInput<'_>) -> Filtered {
         .iter()
         // A done record doesn't say which project it was in.
         .filter(|d| match v.tasks.iter().find(|t| t.id == d.task_id) {
-            Some(t) => task_on_lock(cfg, t),
+            Some(t) => task_on_lock(cfg, v.hidden, t),
             None => {
                 cfg.lock.hidden_projects.is_empty() && !cfg.accounts.iter().any(|a| a.lock_hidden)
             }

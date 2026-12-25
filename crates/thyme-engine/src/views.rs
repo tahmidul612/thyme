@@ -19,6 +19,7 @@ use thyme_rank::{
 };
 use thyme_routine::{DoneOccurrence, Occurrence, RoutineInput, late_label};
 
+use crate::hidden::HiddenProjects;
 use crate::review::{Coverage, is_movable, weekly_review};
 use crate::store::LogEntry;
 
@@ -41,6 +42,8 @@ pub struct ViewInput<'a> {
     pub log: &'a [LogEntry],
     /// The days the routine log covers.
     pub coverage: &'a Coverage,
+    /// Projects the lock screen hides, whatever they are called now.
+    pub hidden: &'a HiddenProjects,
     /// Sync health.
     pub sync: &'a SyncInfo,
     /// The learned ranking, or `None` to rank by the plain rules.
@@ -1133,6 +1136,7 @@ mod tests {
             done: &[],
             log: &[],
             coverage: &Coverage::default(),
+            hidden: &HiddenProjects::default(),
             sync: &sync,
             model: None,
             generation: 1,
@@ -1331,6 +1335,7 @@ mod tests {
             done: &[],
             log: &[],
             coverage: &Coverage::default(),
+            hidden: &HiddenProjects::default(),
             sync: &sync,
             model: None,
             generation: 1,
