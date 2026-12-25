@@ -17,6 +17,7 @@ ALLOW = [
     ("import", r"(^|/)Theme\.qml$", r"not declared as singleton", "qmldir does declare it; qmllint misses implicit dir imports"),
     ("missing-property", r"^\./main\.qml$", r"\"(ready|wallpaperRoot)\"", "lock root reads the Loader item dynamically"),
     ("missing-property", r".*", r"\"screens\" not found on type \"QQmlApplication\"", "Qt.application.screens exists; qmllint lacks the type"),
+    ("unqualified", r".*", r"^kcm$", "KCMUtils gives the module's object to its QML as `kcm`"),
     ("unqualified", r"^\./config\.qml$", r"^parentLayout$", "the Plasma config dialog injects parentLayout"),
 ]
 
