@@ -96,8 +96,21 @@ impl Setup {
         .collect()
     }
 
+    fn write_config(&self, zone: &str, extra: &str) {
+        let text = CONFIG.replace("UTC", zone) + extra;
+        std::fs::write(self.dir.path().join("config.toml"), text).unwrap();
+    }
+
     /// A daemon start: the cache is kept from the previous one.
     async fn engine(&self, extra: &str) -> Arc<Engine> {
+        self.write_config("UTC", extra);
+        let e = self.start().await;
+        e.sync_now().await;
+        e
+    }
+
+    /// The same without the first sync, with the config as it is.
+    async fn start(&self) -> Arc<Engine> {
         let store = MemoryStore::new();
         store
             .put(&SecretKey::new("todoist"), &Secret::new("not-a-token"))
@@ -106,13 +119,14 @@ impl Setup {
         let opts = EngineOptions {
             clock: Clock::Manual(self.now.clone()),
             cache_path: Some(self.dir.path().join("cache.sqlite")),
+            config_path: Some(self.dir.path().join("config.toml")),
             todoist_base: Some(format!("{}/api/v1", self.server.uri())),
             ..EngineOptions::default()
         };
-        let cfg = Config::from_toml(&format!("{CONFIG}{extra}")).unwrap();
+        let text = std::fs::read_to_string(self.dir.path().join("config.toml")).unwrap();
+        let cfg = Config::from_toml(&text).unwrap();
         let e = Engine::new(cfg, opts, Some(AnyStore::Memory(store))).unwrap();
         e.configure().await.unwrap();
-        e.sync_now().await;
         e
     }
 }
@@ -289,4 +303,57 @@ async fn moving_gives_up_on_an_account_that_cannot_be_reached() {
     let requests = s.server.received_requests().await.unwrap().len();
     assert_eq!(requests, 2, "two attempts, not ten");
     assert_eq!(today(&e)["overdue"], 10, "nothing is shown as moved");
+}
+
+/// 14:30 in UTC is 09:30 in New York: every floating time gets later.
+#[tokio::test(flavor = "current_thread")]
+async fn a_new_time_zone_does_not_make_undone_routines_done() {
+    let mut call = item("call", Some("2026-11-29T14:00:00Z"), true);
+    call["due"]["timezone"] = json!("Europe/London");
+    let items = [
+        item("pills", Some("2026-11-29T14:00:00"), true),
+        item("walk", Some("2026-11-29T15:00:00"), true),
+        call,
+    ];
+    let routine = |e: &Engine| {
+        let r = &today(e)["routine"];
+        let rows = r["items"].as_array().unwrap().iter();
+        let rows: Vec<String> = rows
+            .map(|i| format!("{} {} {}", i["title"], i["time"], i["state"]).replace('"', ""))
+            .collect();
+        (r["done"].as_u64().unwrap(), rows)
+    };
+    // The fixed-zone one keeps its instant, the others their clock time.
+    let there = (
+        0,
+        vec![
+            "call 09:00 missed".to_owned(),
+            "pills 14:00 next".to_owned(),
+            "walk 15:00 upcoming".to_owned(),
+        ],
+    );
+    for restart in [false, true] {
+        let s = Setup::new("2026-11-29T14:30:00Z", &items).await;
+        let mut e = s.engine("").await;
+        assert_eq!(routine(&e).0, 0);
+        s.write_config("America/New_York", "");
+        if restart {
+            drop(e);
+            e = s.start().await;
+        } else {
+            e.reload().await;
+        }
+        assert_eq!(routine(&e), there, "before the sync, restart {restart}");
+        e.sync_now().await;
+        assert_eq!(routine(&e), there, "after it, restart {restart}");
+        assert_eq!(review(&e)["done"], 0);
+
+        // Doing it still counts.
+        let mut after = items.clone();
+        after[0]["due"]["date"] = json!("2026-11-30T14:00:00");
+        s.set_now("2026-11-29T18:30:00Z");
+        s.serve(&after).await;
+        e.sync_now().await;
+        assert_eq!(routine(&e).0, 1, "restart {restart}");
+    }
 }

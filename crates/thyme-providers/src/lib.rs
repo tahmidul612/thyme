@@ -14,6 +14,8 @@ mod recur;
 pub mod todoist;
 mod windows_zones;
 
+use std::collections::HashMap;
+
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use thyme_model::{Due, Event, Task};
@@ -58,6 +60,9 @@ pub struct Delta {
     /// neither list of `tasks`, and they are not done or deleted. An item
     /// without a readable id is only counted in the log.
     pub skipped: Vec<String>,
+    /// The name of every project by id, if any may have changed. The source
+    /// doesn't send the tasks of a renamed project again.
+    pub projects: Option<HashMap<String, String>>,
 }
 
 /// A completed occurrence of a recurring task.
@@ -80,8 +85,6 @@ pub enum Action {
     Close {
         /// Provider id.
         native_id: String,
-        /// The occurrence it is for.
-        occurrence: Option<Due>,
     },
     /// Move the due date.
     Reschedule {
@@ -90,15 +93,6 @@ pub enum Action {
         /// New due.
         due: Due,
     },
-}
-
-impl Action {
-    /// The provider id of the task it changes.
-    pub fn native_id(&self) -> &str {
-        match self {
-            Self::Close { native_id, .. } | Self::Reschedule { native_id, .. } => native_id,
-        }
-    }
 }
 
 /// Provider errors. Messages never contain secrets or URLs.

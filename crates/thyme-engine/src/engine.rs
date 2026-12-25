@@ -483,11 +483,48 @@ impl State {
             .inspect_err(read)
             .unwrap_or_default();
         let ok = |a: &str| self.enabled(a) && want(a);
-        let tasks: Vec<Task> = tasks.into_iter().filter(|t| ok(&t.account)).collect();
+        let mut tasks: Vec<Task> = tasks.into_iter().filter(|t| ok(&t.account)).collect();
         let events: Vec<Event> = events.into_iter().filter(|e| ok(&e.account)).collect();
+        let accounts: HashSet<String> = tasks.iter().map(|t| t.account.clone()).collect();
+        for account in accounts {
+            // Saved before the zone changed while we were not running.
+            let saved = self.store.tasks_zone(&account).ok().flatten();
+            let Some(from) = saved.and_then(|z| TimeZone::get(&z).ok()) else {
+                continue;
+            };
+            if from != self.tz {
+                for t in tasks.iter_mut().filter(|t| t.account == account) {
+                    t.move_zone(&from, &self.tz);
+                }
+                self.unsaved_tasks.insert(account);
+            }
+        }
         self.tasks.extend(tasks);
         self.events.extend(events);
         self.find_mirrors();
+    }
+
+    /// Change the user's zone. Floating times keep their clock time, so they
+    /// don't look rescheduled when they are next read in the new zone.
+    fn set_zone(&mut self, tz: TimeZone) {
+        for t in &mut self.tasks {
+            t.move_zone(&self.tz, &tz);
+            self.unsaved_tasks.insert(t.account.clone());
+        }
+        self.tz = tz;
+    }
+
+    /// Give the tasks we hold the current names of their projects; the lock
+    /// screen hides by name.
+    fn rename_projects(&mut self, account: &str, names: &HashMap<String, String>) {
+        for t in self.tasks.iter_mut().filter(|t| t.account == account) {
+            if let Some(id) = &t.project_id
+                && t.project.as_ref() != names.get(id)
+            {
+                t.project = names.get(id).cloned();
+                self.unsaved_tasks.insert(account.to_owned());
+            }
+        }
     }
 
     fn set_due(&mut self, task_id: &str, due: Due) {
@@ -609,6 +646,9 @@ impl State {
                 self.closed.retain(|t| t.account != account);
                 h.last_ok = Some(now);
                 h.message = None;
+                if let Some(names) = &delta.projects {
+                    self.rename_projects(account, names);
+                }
                 if let Some(td) = delta.tasks {
                     self.note_coverage(local_date(now, &self.tz));
                     self.apply_tasks(account, td, &delta.skipped, now);
@@ -716,7 +756,10 @@ impl State {
         if !self.unsaved_tasks.contains(account) && mine.iter().copied().eq(before.iter()) {
             return;
         }
-        match self.store.replace_tasks(account, &mine) {
+        match self
+            .store
+            .replace_tasks(account, &mine, self.tz.iana_name())
+        {
             Ok(()) => {
                 self.unsaved_tasks.remove(account);
             }
@@ -1042,10 +1085,22 @@ impl Engine {
 
     /// Sync one account and apply the result. Returns whether it worked.
     async fn sync_account(&self, account: &str, conn: &mut Connection, ctx: &SyncContext) -> bool {
-        let result = conn.provider.sync(ctx).await;
+        let mut result = conn.provider.sync(ctx).await;
         let ok = result.is_ok();
         conn.synced = ok.then_some(ctx.now);
-        self.st().apply(account, result, ctx.now);
+        let mut st = self.st();
+        // The zone changed while we were waiting for the answer.
+        if st.tz != ctx.tz
+            && let Ok(Delta {
+                tasks: Some(TaskDelta::Full(tasks) | TaskDelta::Partial { upsert: tasks, .. }),
+                ..
+            }) = &mut result
+        {
+            for t in tasks {
+                t.move_zone(&ctx.tz, &st.tz);
+            }
+        }
+        st.apply(account, result, ctx.now);
         ok
     }
 
@@ -1551,7 +1606,9 @@ impl Engine {
         if let Err(e) = conn.provider.act(&action, &ctx.tz).await {
             tracing::warn!(task = task_id, error = %e, "action failed");
             if !e.is_refusal() {
-                // It may have worked: find out before anything else is sent.
+                // It may have worked. The sync before the next action tells;
+                // sending the same command id again would not: if the user
+                // has undone it since, Todoist answers "ok" and does nothing.
                 conn.synced = None;
                 self.refresh.notify_one();
             }
@@ -1612,7 +1669,6 @@ impl Engine {
             }
             let close = Action::Close {
                 native_id: task.native_id.clone(),
-                occurrence: task.due.clone(),
             };
             Some((close, self.lesson(task, thyme_rank::Action::Completed)))
         };
@@ -1711,7 +1767,6 @@ impl Engine {
                 (task.recurring && missed().contains(&task.id)).then(|| {
                     let close = Action::Close {
                         native_id: task.native_id.clone(),
-                        occurrence: task.due.clone(),
                     };
                     (close, ())
                 })
@@ -1942,7 +1997,9 @@ impl Engine {
                 } else {
                     Rebuild::No
                 };
-                st.tz = tz;
+                if tz != st.tz {
+                    st.set_zone(tz);
+                }
                 st.cfg = cfg;
                 st.config_error = None;
                 rebuild
@@ -1964,7 +2021,7 @@ impl Engine {
             return false;
         }
         tracing::info!(zone = views::zone_name(&tz), "time zone changed");
-        st.tz = tz;
+        st.set_zone(tz);
         true
     }
 
@@ -2165,6 +2222,8 @@ mod tests {
             duration_min: None,
             recurring: false,
             recurrence: None,
+            due_zone: None,
+            project_id: None,
         }
     }
 

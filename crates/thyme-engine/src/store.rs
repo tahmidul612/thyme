@@ -108,6 +108,10 @@ fn parse_state(s: &str) -> SyncState {
     }
 }
 
+fn zone_key(account: &str) -> String {
+    format!("tasks_zone:{account}")
+}
+
 impl Store {
     /// Open (or create) the cache at `path` with mode 0600.
     ///
@@ -189,10 +193,16 @@ impl Store {
     }
 
     /// Replace all tasks of an account.
+    /// `zone` is the one floating due times are in.
     ///
     /// # Errors
     /// SQLite or JSON failures.
-    pub fn replace_tasks(&mut self, account: &str, tasks: &[&Task]) -> Result<(), StoreError> {
+    pub fn replace_tasks(
+        &mut self,
+        account: &str,
+        tasks: &[&Task],
+        zone: Option<&str>,
+    ) -> Result<(), StoreError> {
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM tasks WHERE account = ?1", params![account])?;
         {
@@ -202,8 +212,22 @@ impl Store {
                 stmt.execute(params![account, t.id, serde_json::to_string(t)?])?;
             }
         }
+        tx.execute(
+            "INSERT OR REPLACE INTO kv (key, value) VALUES (?1, ?2)",
+            params![zone_key(account), zone.unwrap_or_default()],
+        )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// The zone the cached tasks of `account` were saved in, if known.
+    ///
+    /// # Errors
+    /// SQLite failures.
+    pub fn tasks_zone(&self, account: &str) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .kv_get(&zone_key(account))?
+            .filter(|zone| !zone.is_empty()))
     }
 
     /// Replace all events of an account.

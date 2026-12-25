@@ -38,9 +38,6 @@ pub struct TodoistProvider {
     projects: HashMap<String, String>,
     // Recurring flag per native id, to refuse destructive reschedules.
     recurring: HashMap<String, bool>,
-    // Actions whose outcome is unknown, by native id, with the uuid they were
-    // sent with. Todoist runs a uuid only once, so a retry reuses it.
-    unanswered: HashMap<String, (Action, String)>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -164,16 +161,20 @@ pub fn parse_due(date: &str, tz: &TimeZone) -> Option<Due> {
 
 impl RawItem {
     fn into_task(self, account: &str, projects: &HashMap<String, String>, tz: &TimeZone) -> Task {
-        let (due, recurring, recurrence) = match self.due {
+        let (due, recurring, recurrence, due_zone) = match self.due {
             Some(d) => {
+                // Only a fixed date ends in "Z"; Todoist sends its zone too.
+                let fixed = d.date.ends_with('Z') || d.timezone.is_some();
+                let due_zone =
+                    fixed.then(|| d.timezone.clone().unwrap_or_else(|| "UTC".to_owned()));
                 let tz = d
                     .timezone
                     .as_deref()
                     .and_then(|n| TimeZone::get(n).ok())
                     .unwrap_or_else(|| tz.clone());
-                (parse_due(&d.date, &tz), d.is_recurring, d.string)
+                (parse_due(&d.date, &tz), d.is_recurring, d.string, due_zone)
             }
-            None => (None, false, None),
+            None => (None, false, None, None),
         };
         let duration_min = self.duration.and_then(|d| match d.unit.as_str() {
             "minute" => Some(d.amount),
@@ -184,7 +185,11 @@ impl RawItem {
             account: account.to_owned(),
             native_id: self.id,
             title: self.content,
-            project: self.project_id.and_then(|p| projects.get(&p).cloned()),
+            project: self
+                .project_id
+                .as_ref()
+                .and_then(|p| projects.get(p).cloned()),
+            project_id: self.project_id,
             labels: self.labels.unwrap_or_default(),
             // API priority 4 is the most urgent (p1 in the apps).
             priority: match self.priority {
@@ -198,6 +203,7 @@ impl RawItem {
             duration_min,
             recurring,
             recurrence: if recurring { recurrence } else { None },
+            due_zone,
         }
     }
 }
@@ -231,7 +237,6 @@ impl TodoistProvider {
             sync_token: None,
             projects: HashMap::new(),
             recurring: HashMap::new(),
-            unanswered: HashMap::new(),
         })
     }
 
@@ -323,6 +328,7 @@ impl TodoistProvider {
             self.projects.clear();
             self.recurring.clear();
         }
+        let renamed = resp.full_sync || !resp.projects.is_empty();
         for p in resp.projects {
             if p.is_deleted {
                 self.projects.remove(&p.id);
@@ -333,7 +339,6 @@ impl TodoistProvider {
         let mut remove = Vec::new();
         for id in gone {
             self.recurring.remove(&id);
-            self.unanswered.remove(&id);
             remove.push(global_id(&self.account, &id));
         }
         let mut upsert = Vec::new();
@@ -341,13 +346,6 @@ impl TodoistProvider {
             let task = item.into_task(&self.account, &self.projects, &ctx.tz);
             self.recurring
                 .insert(task.native_id.clone(), task.recurring);
-            // It has moved on, so the same action again would be a new one.
-            if let Some((Action::Close { occurrence, .. }, _)) =
-                self.unanswered.get(&task.native_id)
-                && *occurrence != task.due
-            {
-                self.unanswered.remove(&task.native_id);
-            }
             upsert.push(task);
         }
         self.sync_token = Some(resp.sync_token);
@@ -361,6 +359,7 @@ impl TodoistProvider {
             events: None,
             done: Vec::new(),
             skipped,
+            projects: renamed.then(|| self.projects.clone()),
         })
     }
 
@@ -370,12 +369,9 @@ impl TodoistProvider {
     /// [`ProviderError::Unsupported`] for rescheduling a recurring task;
     /// [`ProviderError::Rejected`] when the command fails.
     pub async fn act(&mut self, action: &Action, tz: &TimeZone) -> Result<(), ProviderError> {
-        let uuid = match self.unanswered.get(action.native_id()) {
-            Some((same, uuid)) if same == action => uuid.clone(),
-            _ => uuid::Uuid::new_v4().to_string(),
-        };
+        let uuid = uuid::Uuid::new_v4().to_string();
         let command = match action {
-            Action::Close { native_id, .. } => {
+            Action::Close { native_id } => {
                 json!({"type": "item_close", "uuid": uuid, "args": {"id": native_id}})
             }
             Action::Reschedule { native_id, due } => {
@@ -395,19 +391,10 @@ impl TodoistProvider {
                 json!({"type": "item_update", "uuid": uuid, "args": {"id": native_id, "due": {"date": date}}})
             }
         };
-        self.unanswered.insert(
-            action.native_id().to_owned(),
-            (action.clone(), uuid.clone()),
-        );
         let resp = self
             .post_sync(&[("commands", json!([command]).to_string())])
             .await?;
-        let status = resp.sync_status.get(&uuid);
-        if status.is_some() {
-            // Todoist doesn't record a failed command either.
-            self.unanswered.remove(action.native_id());
-        }
-        match status {
+        match resp.sync_status.get(&uuid) {
             Some(serde_json::Value::String(s)) if s == "ok" => Ok(()),
             Some(other) => Err(ProviderError::Rejected(
                 other

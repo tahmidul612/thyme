@@ -2,6 +2,7 @@
 
 use jiff::Timestamp;
 use jiff::civil::Date;
+use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 
 /// When a task is due.
@@ -42,6 +43,29 @@ pub struct Task {
     pub recurring: bool,
     /// Human-readable recurrence (Todoist's due string), e.g. "every day".
     pub recurrence: Option<String>,
+    /// The IANA zone a timed due is fixed to. `None` for a floating one,
+    /// which keeps its clock time wherever the user is.
+    #[serde(default)]
+    pub due_zone: Option<String>,
+    /// The provider's id of the project. Names can change; this doesn't.
+    #[serde(default)]
+    pub project_id: Option<String>,
+}
+
+impl Task {
+    /// Give a floating due that was read in the zone `from` the same clock
+    /// time in the zone `to`.
+    pub fn move_zone(&mut self, from: &TimeZone, to: &TimeZone) {
+        if let Some(Due::At(ts)) = &mut self.due
+            && self.due_zone.is_none()
+            && let Ok(moved) = ts
+                .to_zoned_datetime(from.clone())
+                .datetime()
+                .to_zoned_datetime(to.clone())
+        {
+            *ts = moved.timestamp();
+        }
+    }
 }
 
 /// When an event happens.
