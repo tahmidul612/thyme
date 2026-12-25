@@ -123,6 +123,7 @@ impl DemoProvider {
                     recurring: t.recurring,
                     recurrence: t.recurrence,
                     due_zone: None,
+                    project_id: None,
                 }
             })
             .collect();
@@ -177,6 +178,7 @@ impl DemoProvider {
             events: Some(self.events.clone()),
             done: std::mem::take(&mut self.done),
             skipped: Vec::new(),
+            projects: None,
         }
     }
 

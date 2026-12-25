@@ -147,6 +147,7 @@ impl IcsProvider {
             events: Some(feed.events),
             done: Vec::new(),
             skipped: Vec::new(),
+            projects: None,
         })
     }
 

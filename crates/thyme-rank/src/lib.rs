@@ -597,6 +597,7 @@ mod tests {
             recurring: false,
             recurrence: None,
             due_zone: None,
+            project_id: None,
         }
     }
 

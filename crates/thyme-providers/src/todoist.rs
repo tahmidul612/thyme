@@ -188,7 +188,11 @@ impl RawItem {
             account: account.to_owned(),
             native_id: self.id,
             title: self.content,
-            project: self.project_id.and_then(|p| projects.get(&p).cloned()),
+            project: self
+                .project_id
+                .as_ref()
+                .and_then(|p| projects.get(p).cloned()),
+            project_id: self.project_id,
             labels: self.labels.unwrap_or_default(),
             // API priority 4 is the most urgent (p1 in the apps).
             priority: match self.priority {
@@ -328,6 +332,7 @@ impl TodoistProvider {
             self.projects.clear();
             self.recurring.clear();
         }
+        let renamed = resp.full_sync || !resp.projects.is_empty();
         for p in resp.projects {
             if p.is_deleted {
                 self.projects.remove(&p.id);
@@ -366,6 +371,7 @@ impl TodoistProvider {
             events: None,
             done: Vec::new(),
             skipped,
+            projects: renamed.then(|| self.projects.clone()),
         })
     }
 

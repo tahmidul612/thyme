@@ -286,6 +286,7 @@ mod tests {
             recurring,
             recurrence: None,
             due_zone: None,
+            project_id: None,
         }
     }
 

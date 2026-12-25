@@ -514,6 +514,19 @@ impl State {
         self.tz = tz;
     }
 
+    /// Give the tasks we hold the current names of their projects; the lock
+    /// screen hides by name.
+    fn rename_projects(&mut self, account: &str, names: &HashMap<String, String>) {
+        for t in self.tasks.iter_mut().filter(|t| t.account == account) {
+            if let Some(id) = &t.project_id
+                && t.project.as_ref() != names.get(id)
+            {
+                t.project = names.get(id).cloned();
+                self.unsaved_tasks.insert(account.to_owned());
+            }
+        }
+    }
+
     fn set_due(&mut self, task_id: &str, due: Due) {
         if let Some(t) = self.tasks.iter_mut().find(|t| t.id == task_id) {
             t.due = Some(due);
@@ -633,6 +646,9 @@ impl State {
                 self.closed.retain(|t| t.account != account);
                 h.last_ok = Some(now);
                 h.message = None;
+                if let Some(names) = &delta.projects {
+                    self.rename_projects(account, names);
+                }
                 if let Some(td) = delta.tasks {
                     self.note_coverage(local_date(now, &self.tz));
                     self.apply_tasks(account, td, &delta.skipped, now);
@@ -2196,6 +2212,7 @@ mod tests {
             recurring: false,
             recurrence: None,
             due_zone: None,
+            project_id: None,
         }
     }
 

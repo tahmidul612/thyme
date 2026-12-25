@@ -47,6 +47,9 @@ pub struct Task {
     /// which keeps its clock time wherever the user is.
     #[serde(default)]
     pub due_zone: Option<String>,
+    /// The provider's id of the project. Names can change; this doesn't.
+    #[serde(default)]
+    pub project_id: Option<String>,
 }
 
 impl Task {

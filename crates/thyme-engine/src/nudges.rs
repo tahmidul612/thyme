@@ -245,13 +245,13 @@ struct Live {
 
 /// Whether a task may show on the lock screen.
 pub(crate) fn task_on_lock(cfg: &Config, t: &Task) -> bool {
-    !cfg.account(&t.account).is_some_and(|a| a.lock_hidden)
-        && !t.project.as_ref().is_some_and(|p| {
-            cfg.lock
-                .hidden_projects
-                .iter()
-                .any(|h| h.to_lowercase() == p.to_lowercase())
-        })
+    let hidden = &cfg.lock.hidden_projects;
+    let project_ok = match &t.project {
+        Some(p) => !hidden.iter().any(|h| h.to_lowercase() == p.to_lowercase()),
+        // In a project whose name we don't know, it could be a hidden one.
+        None => hidden.is_empty() || t.project_id.is_none(),
+    };
+    project_ok && !cfg.account(&t.account).is_some_and(|a| a.lock_hidden)
 }
 
 /// Whether an event may show on the lock screen.
