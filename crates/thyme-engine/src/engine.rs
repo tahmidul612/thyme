@@ -29,6 +29,7 @@ use tokio::sync::{Notify, watch};
 use crate::dedupe::{dedupe, detect_mirrors};
 use crate::learning::Learning;
 use crate::lockctl::{LockControl, Switch, next_occurrence};
+use crate::review::Coverage;
 use crate::sanitize::{sanitize, to_bounded_json};
 use crate::store::{HealthRow, LogEntry, Store, StoreError};
 use crate::views::{self, LockInput, ViewInput};
@@ -47,6 +48,8 @@ const SYNC_GRACE: Duration = Duration::from_secs(2);
 const MAX_SLEEP: Duration = Duration::from_mins(15);
 /// Kv key of the lock control state.
 const LOCK_KEY: &str = "lock_control";
+/// Kv key of the days the routine log covers.
+const COVERAGE_KEY: &str = "log_coverage";
 
 /// Engine errors surfaced to callers.
 #[derive(Debug, thiserror::Error)]
@@ -205,6 +208,7 @@ struct State {
     events: Vec<Event>,
     health: HashMap<String, Health>,
     log: Vec<LogEntry>,
+    coverage: Coverage,
     lock: LockControl,
     generation: u64,
     fingerprint: u64,
@@ -439,6 +443,17 @@ impl State {
         self.mirrors = detect_mirrors(&self.events, &tasks);
     }
 
+    /// Remember that the routine log covers `today`.
+    fn note_coverage(&mut self, today: Date) {
+        let keep_from = views::add_days(today, -LOG_DAYS);
+        if self.coverage.note(today, keep_from)
+            && let Ok(json) = serde_json::to_string(&self.coverage)
+            && let Err(e) = self.store.kv_set(COVERAGE_KEY, &json)
+        {
+            tracing::warn!(error = %e, "could not save which days are logged");
+        }
+    }
+
     /// Forget routine log entries older than [`LOG_DAYS`].
     fn prune_log(&mut self, today: Date) {
         let Ok(since) = today.checked_sub(jiff::Span::new().days(LOG_DAYS)) else {
@@ -554,6 +569,7 @@ impl State {
                 h.last_ok = Some(now);
                 h.message = None;
                 if let Some(td) = delta.tasks {
+                    self.note_coverage(local_date(now, &self.tz));
                     self.apply_tasks(account, td, &delta.skipped, now);
                 }
                 if let Some(mut events) = delta.events {
@@ -698,6 +714,12 @@ impl Engine {
             .flatten()
             .and_then(|j| serde_json::from_str(&j).ok())
             .unwrap_or_default();
+        let coverage = store
+            .kv_get(COVERAGE_KEY)
+            .ok()
+            .flatten()
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_else(|| Coverage::from_log(log.iter().map(|e| e.date)));
         let health_rows: HashMap<String, HealthRow> = store
             .load_health()
             .unwrap_or_default()
@@ -711,6 +733,7 @@ impl Engine {
             events: Vec::new(),
             health: HashMap::new(),
             log,
+            coverage,
             lock,
             generation: 1,
             fingerprint: 0,
@@ -1043,6 +1066,7 @@ impl Engine {
             events: &events,
             done: &done,
             log: &st.log,
+            coverage: &st.coverage,
             sync: &sync,
             model: st.model(),
             generation: st.generation,
@@ -1078,6 +1102,7 @@ impl Engine {
             events: &events,
             done: &done,
             log: &st.log,
+            coverage: &st.coverage,
             sync: &sync,
             model: st.model(),
             generation: st.generation,

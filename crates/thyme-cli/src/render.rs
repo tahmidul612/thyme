@@ -230,7 +230,44 @@ pub fn ahead(v: &Value) -> String {
             p.get("title").and_then(Value::as_str).unwrap_or("")
         );
     }
+    if v["review"].is_object() {
+        review(&mut o, &v["review"]);
+    }
     o
+}
+
+fn review(o: &mut String, r: &Value) {
+    let n = |k: &str| r[k].as_u64().unwrap_or(0);
+    let _ = writeln!(o, "\nWeekly review · {}", s(r, "range_label"));
+    let partial = match n("logged_days") {
+        7 => String::new(),
+        d => format!(" (incomplete: {d} of 7 days logged)"),
+    };
+    let _ = writeln!(
+        o,
+        "  Routine: {} done, {} missed{partial}",
+        n("done"),
+        n("missed")
+    );
+    let _ = writeln!(o, "  To triage: {} overdue", n("triage"));
+    let _ = writeln!(o, "  Unscheduled: {}", n("unscheduled"));
+    let w = &r["next_week"];
+    let heaviest = &w["heaviest"];
+    let heaviest = if heaviest.is_object() {
+        format!(
+            ", heaviest on {} ({})",
+            s(heaviest, "label"),
+            s(heaviest, "load_label")
+        )
+    } else {
+        String::new()
+    };
+    let _ = writeln!(
+        o,
+        "  Next week: {}, load {}%{heaviest}",
+        s(w, "range_label"),
+        w["load_pct"]
+    );
 }
 
 /// `None` when the daemon is older and does not say.
@@ -302,6 +339,37 @@ mod tests {
         assert!(line(true, false, 1).contains("not active yet, 1 event seen"));
         assert!(line(false, false, 80).contains("off, 80 events seen"));
         assert!(!status(&serde_json::json!({})).contains("Learned"));
+    }
+
+    #[test]
+    fn ahead_shows_the_review_and_says_when_it_is_incomplete() {
+        let mut v = serde_json::json!({"range_label": "Mon 30 – Wed 2", "summary": "", "days": [],
+            "review": {"range_label": "Mon 23 – Sun 29", "done": 24, "missed": 5,
+                "logged_days": 4, "triage": 4, "unscheduled": 31,
+                "next_week": {"range_label": "Mon 30 – Sun 6", "load_pct": 45, "heaviest":
+                    {"date": "2026-12-01", "label": "Tuesday", "load_pct": 80, "load_label": "2 events · 6 h"}}}});
+        let out = ahead(&v);
+        for line in [
+            "Weekly review · Mon 23 – Sun 29",
+            "Routine: 24 done, 5 missed (incomplete: 4 of 7 days logged)",
+            "To triage: 4 overdue",
+            "Unscheduled: 31",
+            "Next week: Mon 30 – Sun 6, load 45%, heaviest on Tuesday (2 events · 6 h)",
+        ] {
+            assert!(
+                out.contains(&format!("  {line}\n")) || out.contains(&format!("\n{line}\n")),
+                "{line}: {out}"
+            );
+        }
+        v["review"]["logged_days"] = 7.into();
+        v["review"]["next_week"]["heaviest"] = Value::Null;
+        let out = ahead(&v);
+        assert!(
+            out.contains("5 missed\n") && out.contains("4 overdue\n") && out.contains("45%\n"),
+            "{out}"
+        );
+        v["review"] = Value::Null;
+        assert!(!ahead(&v).contains("review"));
     }
 
     #[test]

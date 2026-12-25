@@ -74,9 +74,20 @@ Payloads are **JSON strings** (`s`), so pure-QML clients can `JSON.parse` them. 
             "items": [{"time": "10:00", "title": "Fridge clean-out", "kind": "task|event|bin|allday"}],
             "routine_summary": "Routine as usual"}],
   "week": [{"date": "2026-11-23", "dow": "Mon", "day": 23, "load_pct": 70, "done": 5, "missed": 0, "is_today": false}],
-  "someday_pick": {"task_id": "t9", "title": "Build a shelf"}
+  "someday_pick": {"task_id": "t9", "title": "Build a shelf"},
+  "review": {"range_label": "Mon 23 – Sun 29", "done": 24, "missed": 5, "logged_days": 7, "incomplete": false,
+             "note": "Next week is heaviest on Tuesday (2 events · 6 h 24).",
+             "triage": 4, "unscheduled": 31,
+             "next_week": {"range_label": "Mon 30 – Sun 6", "load_pct": 45,
+                           "heaviest": {"date": "2026-12-01", "label": "Tuesday", "load_pct": 80, "load_label": "2 events · 6 h 24"}}}
 }
 ```
+
+- **`review`** is the weekly review on the review day (`[review] day` in the config, `"sun"` by default) and `null` on every other day. It covers the seven days up to today and the seven after it, whatever `days` was asked for.
+  - `logged_days` (0–7) is on how many of the past seven days Thyme synced tasks. Below 7 `incomplete` is `true`: say so next to the routine counts. The day of the first sync doesn't count, because Thyme saw only part of it.
+  - `done` and `missed` count routine tasks, not calendar routines, which can't be checked off. A task left undone for several days counts as one miss.
+  - `triage` is `DayView.overdue`. `unscheduled` counts tasks with neither a due date nor a deadline.
+  - `next_week.load_pct` is the average of the seven days. `heaviest` is the first of the heaviest days, or `null` when nothing takes time. `note` says it in one short sentence, for display.
 
 ## `io.github.tahmidul612.Thyme.LockView1` (lock screen: read-only, no write methods, ever)
 

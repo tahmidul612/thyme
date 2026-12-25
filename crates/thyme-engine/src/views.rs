@@ -19,6 +19,7 @@ use thyme_rank::{
 };
 use thyme_routine::{DoneOccurrence, Occurrence, RoutineInput, late_label};
 
+use crate::review::{Coverage, weekly_review};
 use crate::store::LogEntry;
 
 /// Everything a view is built from.
@@ -38,6 +39,8 @@ pub struct ViewInput<'a> {
     pub done: &'a [DoneOccurrence],
     /// Routine log for the week strip.
     pub log: &'a [LogEntry],
+    /// The days the routine log covers.
+    pub coverage: &'a Coverage,
     /// Sync health.
     pub sync: &'a SyncInfo,
     /// The learned ranking, or `None` to rank by the plain rules.
@@ -73,7 +76,7 @@ pub(crate) fn features(inp: &ViewInput<'_>, task: &Task) -> Option<TaskFeatures>
 }
 
 /// The same test as `ranked[].overdue`.
-fn is_overdue(t: &Task, now: Timestamp, today: Date) -> bool {
+pub(crate) fn is_overdue(t: &Task, now: Timestamp, today: Date) -> bool {
     match t.due {
         Some(Due::At(ts)) => ts < now,
         Some(Due::Date(d)) => d < today,
@@ -87,7 +90,7 @@ pub const SUGGESTED_COLOR: &str = "#ea8b60";
 /// Minutes in a "full" day for load bars.
 const FULL_DAY_MIN: i64 = 8 * 60;
 
-fn weekday_name(w: Weekday) -> &'static str {
+pub(crate) fn weekday_name(w: Weekday) -> &'static str {
     match w {
         Weekday::Monday => "Monday",
         Weekday::Tuesday => "Tuesday",
@@ -152,6 +155,11 @@ fn short(d: Date) -> String {
     format!("{} {}", &weekday_name(d.weekday())[..3], d.day())
 }
 
+/// e.g. "Sat 28 – Mon 30".
+pub(crate) fn range_label(first: Date, last: Date) -> String {
+    format!("{} – {}", short(first), short(last))
+}
+
 fn hhmm(ts: Timestamp, tz: &TimeZone) -> String {
     let t = ts.to_zoned_datetime(tz.clone()).time();
     format!("{:02}:{:02}", t.hour(), t.minute())
@@ -171,7 +179,7 @@ fn day_bounds(d: Date, tz: &TimeZone) -> (Timestamp, Timestamp) {
     (start, end)
 }
 
-fn add_days(d: Date, n: i64) -> Date {
+pub(crate) fn add_days(d: Date, n: i64) -> Date {
     d.checked_add(jiff::Span::new().days(n)).unwrap_or(d)
 }
 
@@ -220,7 +228,7 @@ pub fn routine(inp: &ViewInput<'_>) -> Vec<Occurrence> {
     })
 }
 
-fn is_routine(t: &Task, cfg: &Config) -> bool {
+pub(crate) fn is_routine(t: &Task, cfg: &Config) -> bool {
     thyme_routine::is_routine_task(t, &cfg.routine)
 }
 
@@ -522,15 +530,15 @@ fn month_view(inp: &ViewInput<'_>, today: Date) -> MonthView {
     }
 }
 
-struct DayLoad {
+pub(crate) struct DayLoad {
     items: Vec<AheadItem>,
-    minutes: i64,
+    pub(crate) minutes: i64,
     chores: usize,
     events: usize,
     routine: usize,
 }
 
-fn load_for(inp: &ViewInput<'_>, d: Date) -> DayLoad {
+pub(crate) fn load_for(inp: &ViewInput<'_>, d: Date) -> DayLoad {
     let tz = inp.tz;
     let (ds, de) = day_bounds(d, tz);
     let mut timed: Vec<(Timestamp, AheadItem)> = Vec::new();
@@ -603,11 +611,11 @@ fn load_for(inp: &ViewInput<'_>, d: Date) -> DayLoad {
     }
 }
 
-fn pct(minutes: i64) -> u8 {
+pub(crate) fn pct(minutes: i64) -> u8 {
     u8::try_from((minutes * 100 / FULL_DAY_MIN).clamp(0, 100)).unwrap_or(100)
 }
 
-fn load_label(l: &DayLoad) -> String {
+pub(crate) fn load_label(l: &DayLoad) -> String {
     let mut parts = Vec::new();
     if l.chores > 0 {
         parts.push(format!(
@@ -719,6 +727,7 @@ pub fn ahead_view(inp: &ViewInput<'_>, days: u32) -> AheadView {
         days: out_days,
         week,
         someday_pick,
+        review: weekly_review(inp, today),
     }
 }
 
@@ -1073,6 +1082,7 @@ mod tests {
             events,
             done: &[],
             log: &[],
+            coverage: &Coverage::default(),
             sync: &sync,
             model: None,
             generation: 1,
@@ -1266,6 +1276,7 @@ mod tests {
             events: &events,
             done: &[],
             log: &[],
+            coverage: &Coverage::default(),
             sync: &sync,
             model: None,
             generation: 1,
