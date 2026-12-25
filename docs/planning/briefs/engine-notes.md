@@ -71,7 +71,7 @@ thyme account list | remove <id>
   - recurring timed events from `routine.calendars` (account name or id).
 - **Routine states:**
   - **Missed:** an item is missed `grace_min` (15) after its time. A task due on an earlier day is one `missed` item with no "N days" count.
-  - **Done:** recorded when we complete a task, when the demo says so, or when a routine task's due moves past today between syncs (completed elsewhere). The sync data can't tell a completion from a postpone, so a forward move counts as done only from an hour before the item's time; an earlier move (a morning postpone of an evening item) just removes it from today (review L9).
+  - **Done:** recorded when we complete a task, when the demo says so, or when a routine task's due moves past today between syncs (completed elsewhere). The sync data can't tell a completion from a postpone, so a forward move counts as done only from an hour before the item's time; an earlier move (a morning postpone of an evening item) just removes it from today (review L9). A task that is gone after a sync is not counted, because it can't be told from a deleted one; so the last occurrence of a series, completed elsewhere, isn't counted either.
   - **Carried-over misses** keep their original `HH:MM`, get a `day_label` ("Wed") and sort first (review H1).
   - **Calendar routines can't be checked off.** A past one counts as done, never missed, and CatchUp skips them.
 - **Ranking:**
