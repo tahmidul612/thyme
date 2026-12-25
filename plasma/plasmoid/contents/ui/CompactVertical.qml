@@ -5,7 +5,7 @@ import QtQuick
 import "Util.js" as Util
 
 // Vertical panel: HH over MM, a day rail filling the spare height (routine in
-// sage, tasks in terracotta, past dimmed, an accent now tick), then the task
+// green, tasks in amber, past dimmed, an accent now tick), then the task
 // count with an overdue dot.
 Item {
     id: vcompact

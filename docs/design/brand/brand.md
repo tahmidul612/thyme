@@ -41,7 +41,7 @@ Everything comes from the mark: a day that runs from amber through rose to plum,
 | Tile | `#faf5e8` → `#eee1cc` | `#432242` → `#1e0b21` |
 | Leaf field, morning to night | `#f0a050`, `#e07a55`, `#c9546a`, `#86395f`, `#3f1d3d` | `#f7b468`, `#ee8d70`, `#dd6b7c`, `#b05c90`, `#7d4a7a` |
 
-The widget and lock screen have their own theme, Hearth, with its own tokens (`docs/design/tokens.md`). In file names, `paper` and `walnut` are Hearth's light and dark faces.
+The widget and lock screen use Hearth, a theme in these same colours, tuned for text and small marks (`docs/design/tokens.md`). In file names, `paper` and `walnut` are Hearth's light and dark faces.
 
 The mark's gradients run from the middle to the tip:
 

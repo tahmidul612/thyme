@@ -31,7 +31,7 @@ Each concept joins a thyme sprig with one way of telling time. Each was drawn on
 
 ## Round 3: the owner chose the mark
 
-The owner turned down Day leaf and picked **Turning leaves**, in its dusk colours, from a new set of 50 sketches. It replaces Day leaf everywhere, and the rest of the kit was rebuilt from it: the palette, the leaf field, the banners and the illustrations. The owner also confirmed the cream tile for the app icon. The tagline is still the driver's choice.
+The owner turned down Day leaf and picked **Turning leaves**, in its dusk colours, from a new set of 50 sketches. It replaces Day leaf everywhere, and the rest of the kit was rebuilt from it: the palette, the leaf field, the banners and the illustrations. The owner also confirmed the cream tile for the app icon. They also confirmed the tagline, and a widget and lock screen in the same colours.
 
 ## Round 2 status: finished; its mark was replaced in round 3
 

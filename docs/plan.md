@@ -174,7 +174,7 @@ The engine uses timer coalescing: one scheduler wheel, minute-aligned clock upda
 The source of truth is `docs/design/tokens.md` and `docs/design/mockups/Hearth*.dc.html`.
 
 - **Horizontal panel compact:** date, time, and a pill that alternates every 8 s between the next event (shown 30 min ahead, with a progress underline during it) and the #1 ranked task. Hover gives a tooltip (date, week, next, counts). Click or **Meta+A** opens the popup.
-- **Vertical panel compact:** HH over MM; a day rail sized to the spare height (routine segments in sage, tasks in terracotta, past dimmed, an accent now-tick); task count plus an overdue dot. Each part can be toggled per instance.
+- **Vertical panel compact:** HH over MM; a day rail sized to the spare height (routine segments in green, tasks in amber, past dimmed, an accent now-tick); task count plus an overdue dot. Each part can be toggled per instance.
 - **Popup (Today with actions):**
   - Today timeline with event blocks and Join (shown only within 10 min of an event with a link);
   - a mini month with dots;
