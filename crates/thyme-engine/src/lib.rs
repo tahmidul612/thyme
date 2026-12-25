@@ -9,6 +9,7 @@ pub mod dedupe;
 mod engine;
 pub mod join;
 pub mod lockctl;
+pub mod nudges;
 pub mod paths;
 pub mod sanitize;
 pub mod store;
