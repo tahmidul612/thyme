@@ -137,6 +137,9 @@ impl NudgeAction {
 pub struct Nudge {
     /// Its slot.
     pub slot: Slot,
+    /// Tells it from others that had the slot before or get it later. An
+    /// update keeps it.
+    pub serial: u64,
     /// Plain-text heading.
     pub summary: String,
     /// Plain-text body, one item per line.
@@ -168,20 +171,21 @@ pub struct Batch {
     pub dnd: Option<String>,
 }
 
-/// What the sender reports back.
+/// What the sender reports back. It names notifications by [`Nudge::serial`]:
+/// the sender may be behind, and the slot may already hold another one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Feedback {
     /// The user pressed a button.
     Action {
         /// On this notification.
-        slot: Slot,
+        serial: u64,
         /// The action's key.
         key: String,
     },
     /// A notification is gone.
-    Closed(Slot),
+    Closed(u64),
     /// A notification was certainly not shown: there is no server.
-    Undelivered(Slot),
+    Undelivered(u64),
     /// The server went away, and every notification with it.
     ServerGone,
 }
@@ -423,6 +427,7 @@ impl<'a> Ctx<'a> {
                 event_id: e.id.clone(),
                 start,
             },
+            serial: 0,
             summary: self.title(&e.title, "Event"),
             lines: vec![when],
             actions: actions.into_iter().collect(),
@@ -474,6 +479,7 @@ impl<'a> Ctx<'a> {
         };
         Nudge {
             slot: Slot::Drift,
+            serial: 0,
             summary,
             lines,
             actions,
@@ -579,6 +585,7 @@ impl<'a> Ctx<'a> {
         }
         Some(Nudge {
             slot: Slot::Briefing,
+            serial: 0,
             summary: "Your day".to_owned(),
             lines,
             actions: Vec::new(),
@@ -649,6 +656,7 @@ impl<'a> Ctx<'a> {
         }
         (!lines.is_empty()).then(|| Nudge {
             slot: Slot::Summary,
+            serial: 0,
             summary: "End of day".to_owned(),
             lines,
             actions: Vec::new(),
@@ -757,6 +765,8 @@ fn lock_filtered(v: &ViewInput<'_>) -> Filtered {
 pub struct Nudger {
     ledger: Ledger,
     live: BTreeMap<Slot, Live>,
+    /// The last [`Nudge::serial`] given out.
+    serial: u64,
 }
 
 impl Nudger {
@@ -771,7 +781,7 @@ impl Nudger {
             .unwrap_or_default();
         Self {
             ledger,
-            live: BTreeMap::new(),
+            ..Self::default()
         }
     }
 
@@ -780,15 +790,25 @@ impl Nudger {
         serde_json::to_string(&self.ledger).unwrap_or_default()
     }
 
-    /// The buttons of the notification in `slot`.
-    pub fn action(&self, slot: &Slot, key: &str) -> Option<&NudgeAction> {
-        let live = self.live.get(slot)?;
+    /// A button of a notification, unless that has been replaced or closed.
+    pub fn action(&self, serial: u64, key: &str) -> Option<&NudgeAction> {
+        let live = self.live.get(&self.slot(serial)?)?;
         live.nudge.actions.iter().find(|a| a.key() == key)
     }
 
     /// The user or the server closed a notification.
-    pub fn closed(&mut self, slot: &Slot) {
-        self.live.remove(slot);
+    pub fn closed(&mut self, serial: u64) {
+        self.take(serial);
+    }
+
+    fn slot(&self, serial: u64) -> Option<Slot> {
+        let mut live = self.live.iter();
+        live.find(|(_, l)| l.nudge.serial == serial)
+            .map(|(slot, _)| slot.clone())
+    }
+
+    fn take(&mut self, serial: u64) -> Option<Live> {
+        self.live.remove(&self.slot(serial)?)
     }
 
     /// The notification server is gone, and every notification with it.
@@ -799,11 +819,11 @@ impl Nudger {
     /// A [`Op::Show`] certainly never reached a server (none is running yet,
     /// at login): forget it was sent, so a later step can try again while it
     /// is still timely. Persist the ledger afterwards.
-    pub fn undelivered(&mut self, slot: &Slot) {
-        let Some(live) = self.live.remove(slot) else {
+    pub fn undelivered(&mut self, serial: u64) {
+        let Some(live) = self.take(serial) else {
             return;
         };
-        match (&live.about, slot) {
+        match (&live.about, &live.nudge.slot) {
             (About::Briefing(items), _) => {
                 self.ledger.briefing = None;
                 for i in items {
@@ -869,6 +889,7 @@ impl Nudger {
         lines.push(line.to_owned());
         let nudge = Nudge {
             slot: Slot::Problem,
+            serial: 0,
             summary: summary.to_owned(),
             lines,
             actions: Vec::new(),
@@ -927,10 +948,11 @@ impl Nudger {
     /// Update or close what is on screen.
     fn refresh(&mut self, ctx: &Ctx<'_>, unlocked: bool, ops: &mut Vec<Op>) {
         self.live.retain(|slot, live| {
-            let Some(n) = ctx.render(live).filter(|n| unlocked || !n.private) else {
+            let Some(mut n) = ctx.render(live).filter(|n| unlocked || !n.private) else {
                 ops.push(Op::Close(slot.clone()));
                 return false;
             };
+            n.serial = live.nudge.serial;
             if n != live.nudge {
                 live.nudge = n.clone();
                 ops.push(Op::Update(n));
@@ -939,7 +961,9 @@ impl Nudger {
         });
     }
 
-    fn show(&mut self, ctx: &Ctx<'_>, nudge: Nudge, about: About, ops: &mut Vec<Op>) {
+    fn show(&mut self, ctx: &Ctx<'_>, mut nudge: Nudge, about: About, ops: &mut Vec<Op>) {
+        self.serial += 1;
+        nudge.serial = self.serial;
         // One show per slot is enough, whatever `refresh` just did to it.
         ops.retain(|op| match op {
             Op::Update(n) => n.slot != nudge.slot,

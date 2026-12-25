@@ -301,8 +301,8 @@ fn a_new_late_item_joins_the_alert_on_screen() {
     let mut w = World::new("[nudges]\ndrift = true\n");
     w.tasks.push(task("a", "09:00:00", 4, true));
     w.tasks.push(task("b", "09:05:00", 4, true));
-    w.at("09:16:00");
-    w.nudger.closed(&Slot::Drift);
+    let first = shown(&w.at("09:16:00"))[0].serial;
+    w.nudger.closed(first);
     let s = w.at("09:21:00");
     assert_eq!(shown(&s)[0].summary, "Task b");
 }
@@ -595,14 +595,13 @@ fn a_button_applies_only_to_the_occurrence_it_was_offered_for() {
     let mut w = World::new("[nudges]\ndrift = true\nheads_up = true\n");
     w.tasks.push(task("r", "08:40:00", 4, true));
     w.events.push(event("e", "09:05:00", "09:30:00", true));
-    w.at("09:00:00");
-    let slot = Slot::HeadsUp {
-        event_id: "e".into(),
-        start: ts("09:05:00"),
+    let s = w.at("09:00:00");
+    let [heads_up, drift] = shown(&s)[..] else {
+        panic!("{s:?}");
     };
-    let join = w.nudger.action(&slot, "join").unwrap().clone();
-    let done = w.nudger.action(&Slot::Drift, "done").unwrap().clone();
-    assert_eq!(w.nudger.action(&Slot::Drift, "snooze"), None);
+    let join = w.nudger.action(heads_up.serial, "join").unwrap().clone();
+    let done = w.nudger.action(drift.serial, "done").unwrap().clone();
+    assert_eq!(w.nudger.action(drift.serial, "snooze"), None);
     assert!(w.input(|i| still_applies(&i.view, &join) && still_applies(&i.view, &done)));
     // Checked off on the phone: the same id is now tomorrow's occurrence.
     w.tasks[0].due = Some(Due::At(ts("2026-11-28T08:40:00Z")));
@@ -620,9 +619,8 @@ fn an_undelivered_nudge_is_tried_again_while_timely() {
     for (time, count) in [("09:00:00", 2), ("09:02:00", 2), ("09:06:00", 1)] {
         let s = w.at(time);
         assert_eq!(shown(&s).len(), count, "{time}");
-        let slots: Vec<Slot> = shown(&s).iter().map(|n| n.slot.clone()).collect();
-        for slot in slots {
-            w.nudger.undelivered(&slot);
+        for n in shown(&s) {
+            w.nudger.undelivered(n.serial);
         }
     }
 }

@@ -8,7 +8,7 @@ use std::time::Duration;
 use jiff::Timestamp;
 use serde_json::json;
 use thyme_auth::{AnyStore, MemoryStore, Secret, SecretKey, SecretStore};
-use thyme_engine::nudges::{Batch, Feedback, NudgeAction, Op, Slot};
+use thyme_engine::nudges::{Batch, Feedback, Nudge, NudgeAction, Op, Slot};
 use thyme_engine::{Clock, Engine, EngineOptions};
 use thyme_model::config::Config;
 use thyme_model::views::LockState;
@@ -86,9 +86,18 @@ fn next(rx: &mut mpsc::UnboundedReceiver<Batch>) -> Option<Batch> {
     rx.try_recv().ok()
 }
 
-fn press(e: &Engine, slot: Slot, key: &str) -> Option<NudgeAction> {
-    let key = key.to_owned();
-    e.nudge_feedback(&Feedback::Action { slot, key })
+/// The next batch, which must show one notification.
+fn next_shown(rx: &mut mpsc::UnboundedReceiver<Batch>) -> Nudge {
+    let b = next(rx).unwrap();
+    let [Op::Show(n)] = &b.ops[..] else {
+        panic!("{b:?}");
+    };
+    n.clone()
+}
+
+fn press(e: &Engine, on: &Nudge, key: &str) -> Option<NudgeAction> {
+    let (serial, key) = (on.serial, key.to_owned());
+    e.nudge_feedback(&Feedback::Action { serial, key })
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -139,8 +148,8 @@ async fn done_completes_the_task_and_closes_the_alert() {
     let e = engine(&server, &now, &dir.path().join("c.sqlite")).await;
     let mut rx = e.connect_nudges();
     e.recompute();
-    next(&mut rx).unwrap();
-    let done = press(&e, Slot::Drift, "done").unwrap();
+    let alert = next_shown(&mut rx);
+    let done = press(&e, &alert, "done").unwrap();
 
     // Not over a lock screen.
     e.set_locked(Some(true));
@@ -163,8 +172,8 @@ async fn a_button_that_fails_says_so() {
     let e = engine(&server, &now, &dir.path().join("c.sqlite")).await;
     let mut rx = e.connect_nudges();
     e.recompute();
-    next(&mut rx).unwrap();
-    let snooze = press(&e, Slot::Drift, "snooze").unwrap();
+    let alert = next_shown(&mut rx);
+    let snooze = press(&e, &alert, "snooze").unwrap();
     // No mock answers the write, so it gets a 404.
     assert!(!e.nudge_action(snooze).await);
     let b = next(&mut rx).unwrap();
@@ -220,8 +229,8 @@ async fn no_buttons_while_the_lock_state_is_unknown() {
     let e = engine(&server, &now, &dir.path().join("c.sqlite")).await;
     let mut rx = e.connect_nudges();
     e.recompute();
-    next(&mut rx).unwrap();
-    let done = press(&e, Slot::Drift, "done").unwrap();
+    let alert = next_shown(&mut rx);
+    let done = press(&e, &alert, "done").unwrap();
     e.set_locked(None);
     let b = next(&mut rx).unwrap();
     assert!(
@@ -249,8 +258,8 @@ async fn a_failure_notice_does_not_keep_a_hidden_title() {
         let e = engine_with(&server, &now, &cache, &cfg, Some(false)).await;
         let mut rx = e.connect_nudges();
         e.recompute();
-        next(&mut rx).unwrap();
-        let done = press(&e, Slot::Drift, "done").unwrap();
+        let alert = next_shown(&mut rx);
+        let done = press(&e, &alert, "done").unwrap();
         assert!(!e.nudge_action(done).await);
         let b = next(&mut rx).unwrap();
         assert!(matches!(&b.ops[..], [Op::Show(n)] if n.lines[0] == "Pay rent"));
@@ -262,6 +271,81 @@ async fn a_failure_notice_does_not_keep_a_hidden_title() {
             "{locked:?}"
         );
     }
+}
+
+/// "rent" is late at 09:16 and "clinic", which the lock screen hides, from
+/// 09:21. Both alerts have the same slot.
+async fn two_alerts(server: &MockServer, dir: &Path, now: &Now) -> Arc<Engine> {
+    let item = |id: &str, project: &str, due: &str| {
+        json!({"id": id, "content": id, "project_id": project, "priority": 4,
+            "due": {"date": due, "string": "", "is_recurring": false},
+            "checked": false, "is_deleted": false})
+    };
+    let sync = json!({"sync_token": "tok", "full_sync": true,
+        "projects": [{"id": "p", "name": "Home"}, {"id": "h", "name": "Health"}],
+        "items": [item("rent", "p", "2026-11-27T09:00:00"),
+            item("clinic", "h", "2026-11-27T09:05:00")]});
+    Mock::given(method("POST"))
+        .and(body_string_contains("sync_token=*"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(sync))
+        .mount(server)
+        .await;
+    let cfg =
+        format!("{HEAD}[lock]\nhidden_projects = [\"Health\"]\n[nudges]\ndrift = true\n{TODOIST}");
+    engine_with(server, now, &dir.join("c.sqlite"), &cfg, Some(false)).await
+}
+
+/// The sender can be behind: it reports on the first alert while the second
+/// is waiting to be shown.
+#[tokio::test(flavor = "current_thread")]
+async fn a_late_report_does_not_lose_the_newer_alert() {
+    let server = MockServer::start().await;
+    for report in [Feedback::Closed, Feedback::Undelivered] {
+        let dir = tempfile::tempdir().unwrap();
+        let now = at("2026-11-27T09:16:00Z");
+        let e = two_alerts(&server, dir.path(), &now).await;
+        let mut rx = e.connect_nudges();
+        e.recompute();
+        let first = next_shown(&mut rx);
+        set(&now, "2026-11-27T09:21:00Z");
+        e.recompute();
+        let second = next_shown(&mut rx);
+        assert!(second.private && second.slot == first.slot);
+        e.nudge_feedback(&report(first.serial));
+        e.set_locked(Some(true));
+        let b = next(&mut rx).expect("a private alert goes when the screen locks");
+        assert_eq!(b.ops, [Op::Close(Slot::Drift)]);
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_press_on_the_old_alert_does_not_act_on_the_new_one() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let now = at("2026-11-27T09:16:00Z");
+    let e = two_alerts(&server, dir.path(), &now).await;
+    let mut rx = e.connect_nudges();
+    e.recompute();
+    let rent = next_shown(&mut rx);
+    assert_eq!(rent.summary, "rent");
+    // It is done elsewhere just as the other becomes late.
+    server.reset().await;
+    let sync = json!({"sync_token": "tok2", "full_sync": false, "projects": [],
+        "items": [{"id": "rent", "content": "rent", "project_id": "p", "priority": 4,
+            "due": null, "checked": true, "is_deleted": false}]});
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(sync))
+        .mount(&server)
+        .await;
+    set(&now, "2026-11-27T09:21:00Z");
+    e.sync_now().await;
+    let b = next(&mut rx).unwrap();
+    let Some(Op::Show(clinic)) = b.ops.last() else {
+        panic!("{b:?}");
+    };
+    assert_eq!(clinic.summary, "clinic");
+    assert_eq!(press(&e, &rent, "done"), None);
+    assert!(press(&e, clinic, "done").is_some());
 }
 
 fn demo(now: &Now, nudges: &str) -> Arc<Engine> {

@@ -1365,11 +1365,11 @@ impl Engine {
     pub fn nudge_feedback(&self, feedback: &Feedback) -> Option<NudgeAction> {
         let mut n = self.nudges();
         match feedback {
-            Feedback::Action { slot, key } => return n.nudger.action(slot, key).cloned(),
-            Feedback::Closed(slot) => n.nudger.closed(slot),
+            Feedback::Action { serial, key } => return n.nudger.action(*serial, key).cloned(),
+            Feedback::Closed(serial) => n.nudger.closed(*serial),
             Feedback::ServerGone => n.nudger.all_closed(),
-            Feedback::Undelivered(slot) => {
-                n.nudger.undelivered(slot);
+            Feedback::Undelivered(serial) => {
+                n.nudger.undelivered(*serial);
                 self.save_nudges(&n.nudger);
             }
         }
