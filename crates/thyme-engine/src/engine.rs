@@ -1372,7 +1372,9 @@ impl Engine {
             let wait = st
                 .nudges_from
                 .filter(|t| now < *t && t.duration_since(now) <= LOCK_STATE_WAIT);
-            if wait.is_some() || n.nudger.idle(&st.cfg) {
+            // Do Not Disturb still has to be ended.
+            let idle = n.nudger.idle(&st.cfg) && n.dnd.is_none();
+            if wait.is_some() || idle {
                 st.nudge_wake = wait.filter(|_| st.cfg.nudges.any());
                 return;
             }
@@ -1404,11 +1406,10 @@ impl Engine {
     pub fn nudge_feedback(&self, feedback: &Feedback) -> Option<NudgeAction> {
         let mut n = self.nudges();
         match feedback {
-            Feedback::Action { slot, key } => return n.nudger.action(slot, key).cloned(),
-            Feedback::Closed(slot) => n.nudger.closed(slot),
-            Feedback::ServerGone => n.nudger.all_closed(),
-            Feedback::Undelivered(slot) => {
-                n.nudger.undelivered(slot);
+            Feedback::Action { serial, key } => return n.nudger.action(*serial, key).cloned(),
+            Feedback::Closed(serial) => n.nudger.closed(*serial),
+            Feedback::Undelivered(serial) => {
+                n.nudger.undelivered(*serial);
                 self.save_nudges(&n.nudger);
             }
         }
@@ -1419,9 +1420,9 @@ impl Engine {
     /// is still about the item it was offered for. Returns whether it worked.
     pub async fn nudge_action(&self, action: NudgeAction) -> bool {
         // Some desktops show buttons over the lock screen; ours is
-        // display-only.
+        // display-only, so an unknown state counts as locked.
         let ok = self
-            .with_nudge_input(|inp| inp.locked != Some(true) && still_applies(&inp.view, &action));
+            .with_nudge_input(|inp| inp.locked == Some(false) && still_applies(&inp.view, &action));
         if !ok {
             tracing::info!(action = action.key(), "notification button out of date");
             return false;

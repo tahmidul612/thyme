@@ -301,8 +301,8 @@ fn a_new_late_item_joins_the_alert_on_screen() {
     let mut w = World::new("[nudges]\ndrift = true\n");
     w.tasks.push(task("a", "09:00:00", 4, true));
     w.tasks.push(task("b", "09:05:00", 4, true));
-    w.at("09:16:00");
-    w.nudger.closed(&Slot::Drift);
+    let first = shown(&w.at("09:16:00"))[0].serial;
+    w.nudger.closed(first);
     let s = w.at("09:21:00");
     assert_eq!(shown(&s)[0].summary, "Task b");
 }
@@ -400,6 +400,20 @@ fn briefing_waits_briefly_for_a_sync() {
     assert_eq!(n[0].slot, Slot::Briefing);
     assert_eq!(n[0].lines, ["Not checked off: Task late (07:30)"]);
     assert!(w.at("08:02:00").ops.is_empty(), "no second alert for it");
+}
+
+#[test]
+fn no_briefing_once_the_lock_state_is_unknown() {
+    let mut w = World::new("[nudges]\nbriefing = true\n");
+    w.unlocked_at = Some(ts("08:59:50"));
+    w.sync.updated_min_ago = Some(60);
+    assert!(w.at("09:00:00").ops.is_empty(), "waits for a sync");
+    w.locked = None;
+    w.sync.updated_min_ago = Some(0);
+    let s = w.at("09:00:10");
+    assert!(s.ops.is_empty() && !s.save);
+    w.locked = Some(false);
+    assert_eq!(shown(&w.at("09:00:20")).len(), 1);
 }
 
 #[test]
@@ -520,6 +534,43 @@ fn hidden_items_leave_the_screen_when_it_locks() {
     assert!(w.at("09:01:00").ops.is_empty());
 }
 
+/// The notice isn't built again from the data, unlike the others.
+#[test]
+fn a_failure_notice_follows_what_is_hidden_now() {
+    let cfg = |lock: &str| Config::from_toml(&format!("[nudges]\ndrift = true\n{lock}")).unwrap();
+    for (lock, closed) in [
+        ("", false),
+        ("[lock]\nhidden_projects = [\"home\"]\n", true),
+        ("[lock]\ntitles = false\n", true),
+    ] {
+        for locked in [Some(true), None] {
+            let mut w = World::new("[nudges]\ndrift = true\n");
+            w.tasks.push(task("a", "09:00:00", 1, false));
+            let done = NudgeAction::Done {
+                task_id: "a".into(),
+                due: ts("09:00:00"),
+            };
+            let mut nudger = std::mem::take(&mut w.nudger);
+            let op = w.input(|i| nudger.problem(i, &done));
+            assert!(matches!(op, Some(Op::Show(n)) if n.lines[0] == "Task a" && !n.private));
+            w.nudger = nudger;
+            w.cfg = cfg(lock);
+            assert!(
+                w.at("09:01:00").ops.is_empty(),
+                "it can stay while unlocked"
+            );
+            w.locked = locked;
+            let ops = w.at("09:02:00").ops;
+            assert_eq!(
+                ops == [Op::Close(Slot::Problem)],
+                closed,
+                "{lock} {locked:?}"
+            );
+            assert!(closed || ops.is_empty(), "{ops:?}");
+        }
+    }
+}
+
 /// A calendar someone shares is hidden from the lock screen by default.
 #[test]
 fn a_shared_calendar_is_private_like_on_the_lock_screen() {
@@ -595,14 +646,13 @@ fn a_button_applies_only_to_the_occurrence_it_was_offered_for() {
     let mut w = World::new("[nudges]\ndrift = true\nheads_up = true\n");
     w.tasks.push(task("r", "08:40:00", 4, true));
     w.events.push(event("e", "09:05:00", "09:30:00", true));
-    w.at("09:00:00");
-    let slot = Slot::HeadsUp {
-        event_id: "e".into(),
-        start: ts("09:05:00"),
+    let s = w.at("09:00:00");
+    let [heads_up, drift] = shown(&s)[..] else {
+        panic!("{s:?}");
     };
-    let join = w.nudger.action(&slot, "join").unwrap().clone();
-    let done = w.nudger.action(&Slot::Drift, "done").unwrap().clone();
-    assert_eq!(w.nudger.action(&Slot::Drift, "snooze"), None);
+    let join = w.nudger.action(heads_up.serial, "join").unwrap().clone();
+    let done = w.nudger.action(drift.serial, "done").unwrap().clone();
+    assert_eq!(w.nudger.action(drift.serial, "snooze"), None);
     assert!(w.input(|i| still_applies(&i.view, &join) && still_applies(&i.view, &done)));
     // Checked off on the phone: the same id is now tomorrow's occurrence.
     w.tasks[0].due = Some(Due::At(ts("2026-11-28T08:40:00Z")));
@@ -620,9 +670,8 @@ fn an_undelivered_nudge_is_tried_again_while_timely() {
     for (time, count) in [("09:00:00", 2), ("09:02:00", 2), ("09:06:00", 1)] {
         let s = w.at(time);
         assert_eq!(shown(&s).len(), count, "{time}");
-        let slots: Vec<Slot> = shown(&s).iter().map(|n| n.slot.clone()).collect();
-        for slot in slots {
-            w.nudger.undelivered(&slot);
+        for n in shown(&s) {
+            w.nudger.undelivered(n.serial);
         }
     }
 }

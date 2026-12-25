@@ -275,6 +275,7 @@ impl Sender {
 fn nudge(summary: &str) -> Nudge {
     Nudge {
         slot: Slot::Drift,
+        serial: 1,
         summary: summary.into(),
         lines: vec!["Salt & pepper".into(), "1 < 2".into()],
         actions: vec![NudgeAction::Done {
@@ -360,11 +361,39 @@ async fn reports_buttons_before_closes_and_ignores_other_apps() {
     assert_eq!(
         s.feedback().await,
         Feedback::Action {
-            slot: Slot::Drift,
+            serial: 1,
             key: "done".into()
         }
     );
-    assert_eq!(s.feedback().await, Feedback::Closed(Slot::Drift));
+    assert_eq!(s.feedback().await, Feedback::Closed(1));
+}
+
+/// Two alerts can have the same slot, and the engine may be ahead.
+#[tokio::test(flavor = "current_thread")]
+async fn reports_say_which_alert_of_a_slot_they_mean() {
+    let bus = PrivateBus::start();
+    let server = Server::start(&bus, PLASMA).await;
+    let mut s = Sender::start(&bus).await;
+    let second = |summary| Nudge {
+        serial: 2,
+        ..nudge(summary)
+    };
+    s.ops(vec![Op::Show(nudge("one"))]);
+    s.ops(vec![Op::Show(second("two"))]);
+    s.ops(vec![Op::Update(second("three"))]);
+    server.wait_calls(4).await;
+    // The first alert's id means nothing any more.
+    for id in [1, 2] {
+        Fake::action_invoked(&server.emitter(), id, "done")
+            .await
+            .unwrap();
+        Fake::notification_closed(&server.emitter(), id, 2)
+            .await
+            .unwrap();
+    }
+    let key = "done".to_owned();
+    assert_eq!(s.feedback().await, Feedback::Action { serial: 2, key });
+    assert_eq!(s.feedback().await, Feedback::Closed(2));
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -387,7 +416,7 @@ async fn no_server_is_reported_as_undelivered() {
     let bus = PrivateBus::start();
     let mut s = Sender::start(&bus).await;
     s.ops(vec![Op::Show(nudge("one"))]);
-    assert_eq!(s.feedback().await, Feedback::Undelivered(Slot::Drift));
+    assert_eq!(s.feedback().await, Feedback::Undelivered(1));
     // Once there is one, it works.
     let server = Server::start(&bus, PLASMA).await;
     s.ops(vec![Op::Show(nudge("one"))]);
@@ -440,7 +469,7 @@ async fn a_restarted_server_gets_the_inhibition_but_no_stale_ids() {
         .unwrap();
     server.wait_calls(2).await;
     server.stop().await;
-    assert_eq!(s.feedback().await, Feedback::ServerGone);
+    assert_eq!(s.feedback().await, Feedback::Closed(1));
     let server = Server::start(&bus, PLASMA).await;
     s.batches
         .send(Batch {
