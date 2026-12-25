@@ -554,7 +554,7 @@ impl State {
                 h.last_ok = Some(now);
                 h.message = None;
                 if let Some(td) = delta.tasks {
-                    self.apply_tasks(account, td, now);
+                    self.apply_tasks(account, td, &delta.skipped, now);
                 }
                 if let Some(mut events) = delta.events {
                     for e in &mut events {
@@ -611,7 +611,9 @@ impl State {
         }
     }
 
-    fn apply_tasks(&mut self, account: &str, delta: TaskDelta, now: Timestamp) {
+    /// `skipped` tasks were sent but could not be read: they keep the last
+    /// version we have.
+    fn apply_tasks(&mut self, account: &str, delta: TaskDelta, skipped: &[String], now: Timestamp) {
         let old: HashMap<String, Task> = self
             .tasks
             .iter()
@@ -629,6 +631,7 @@ impl State {
                 for t in &mut new {
                     cap_title(&mut t.title);
                 }
+                new.extend(before.iter().filter(|t| skipped.contains(&t.id)).cloned());
                 let new_ids: HashMap<&str, &Task> =
                     new.iter().map(|t| (t.id.as_str(), t)).collect();
                 for (id, o) in &old {
