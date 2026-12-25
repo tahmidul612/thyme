@@ -164,6 +164,9 @@ fn preset(p: &str) -> Result<&'static str> {
     })
 }
 
+/// Why the daemon may refuse an action; it only answers `false`.
+const MAYBE_CHANGED: &str = "it changed since it was listed (check `thyme today`), or the sync failed (check `thyme status`)";
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
@@ -193,9 +196,7 @@ async fn main() -> Result<()> {
         Cmd::Done { task } => {
             let id = resolve(&agenda, &task).await?;
             if !agenda.complete(&id).await.map_err(unreachable_hint)? {
-                bail!(
-                    "could not complete {id}: it may have changed since it was listed (check `thyme today`), or the sync failed (check `thyme status`)"
-                );
+                bail!("could not complete {id}: {MAYBE_CHANGED}");
             }
             println!("Done.");
         }
@@ -203,9 +204,7 @@ async fn main() -> Result<()> {
             let p = preset(&p)?;
             let id = resolve(&agenda, &task).await?;
             if !agenda.snooze(&id, p).await.map_err(unreachable_hint)? {
-                bail!(
-                    "could not snooze {id}: it may repeat (repeating tasks can't be snoozed), have changed since it was listed (check `thyme today`), or the sync failed (check `thyme status`)"
-                );
+                bail!("could not snooze {id}: repeating tasks can't be, or {MAYBE_CHANGED}");
             }
             println!("Snoozed ({}).", p.replace('_', " "));
         }
