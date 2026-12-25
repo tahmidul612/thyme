@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/design/brand/banners/readme-header-walnut.png">
+  <img alt="Thyme. Tend your time. Your tasks, calendars and routines, in view on KDE Plasma 6." src="docs/design/brand/banners/readme-header-paper.png">
+</picture>
+
 # Thyme
 
 [![CI](https://github.com/tahmidul612/thyme/actions/workflows/ci.yml/badge.svg)](https://github.com/tahmidul612/thyme/actions/workflows/ci.yml)
@@ -25,6 +30,21 @@ Thyme needs KDE Plasma 6 and a Secret Service provider (KWallet or GNOME Keyring
 - **From source:** `scripts/install-dev.sh --enable` builds and installs the engine and CLI; `scripts/install-plasma-dev.sh` installs the Plasma packages.
 
 Then add accounts with `thyme account add todoist` or `thyme account add ics "<name>"` and check `thyme today`.
+
+### Uninstall
+
+First pick another wallpaper type under System Settings → Screen Locking → Appearance, if the lock screen uses Thyme, and remove the widget from your panel or desktop.
+
+- **Plasma packages and icon:** `scripts/install-plasma-dev.sh --uninstall`. If you installed the `.plasmoid` files from a release instead:
+
+  ```sh
+  kpackagetool6 -t Plasma/Applet -r io.github.tahmidul612.thyme.clock
+  kpackagetool6 -t Plasma/Wallpaper -r io.github.tahmidul612.thyme.lock
+  ```
+
+- **Engine and CLI:** `scripts/install-dev.sh --uninstall`. To delete stored tokens too, run `thyme account remove <id>` for each account first.
+
+Your settings (`~/.config/thyme`) and cache (`~/.cache/thyme`) stay until you delete them.
 
 ## Contributing
 
