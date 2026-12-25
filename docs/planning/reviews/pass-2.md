@@ -4,7 +4,7 @@ Scope items 1, 2 and 4 of [`BRIEF-pass-2.md`](BRIEF-pass-2.md), on `bugfix/pass-
 
 Everything ran on private buses (`scripts/test-bus.conf`) with a temporary home directory each, invented data and local fixture servers. Every finding was reproduced first. "Test" names the regression test, which fails on `1f749ad` unless a row says otherwise.
 
-**Counts:** 0 critical, 6 high, 13 medium, 10 low. 25 are fixed and 4 are open in `thyme-providers`. One product question is listed separately.
+**Counts:** 0 critical, 6 high, 13 medium, 10 low. All are fixed: 25 on this branch, and 4 in `thyme-providers` by the commits named in their rows. One product question is listed separately.
 
 ## High
 
@@ -15,7 +15,7 @@ Everything ran on private buses (`scripts/test-bus.conf`) with a temporary home 
 | H3 | A keyring that is running but locked at start was never asked again; every account stayed `secrets_locked` until a manual refresh | Unlocking the store and syncing changed nothing | Before each sync the engine asks whether the store is unlocked, without prompting. A store whose session broke is reopened. `a_keyring_unlocked_later_is_picked_up_on_the_next_sync` |
 | H4 | After the clock is set back (NTP after a wrong hardware clock), syncing stops until the old time comes round again | Clock back 5 h: no request | Syncs are timed from the last one, and a last sync in the future counts as due. `syncs_go_on_after_the_clock_jumps_back` |
 | H5 | Privacy: a routine task in a hidden project showed on the lock screen as done, once it had left Todoist (the last occurrence of a series) | Snapshot contained the title | With hidden projects set, a done record whose task is unknown stays off the lock screen, as does one from a removed account. `a_hidden_routine_task_that_leaves_todoist_stays_off_the_lock_screen` |
-| H6 | **Open, `thyme-providers`:** an ICS address that answers 200 with HTML (a Wi-Fi login page) reads as an empty calendar. Every event goes, from the cache too, and the state is `ok` | `Ok(Delta { events: Some([]) })` for `<html>…` | Refuse a body without `BEGIN:VCALENDAR`. The engine keeps its data on any error (`a_failed_sync_keeps_the_last_good_data_and_says_so`) |
+| H6 | **Fixed in 8daaf69, `thyme-providers`:** an ICS address that answers 200 with HTML (a Wi-Fi login page) reads as an empty calendar. Every event goes, from the cache too, and the state is `ok` | `Ok(Delta { events: Some([]) })` for `<html>…` | Refuse a body without `BEGIN:VCALENDAR`. The engine keeps its data on any error (`a_failed_sync_keeps_the_last_good_data_and_says_so`) |
 
 ## Medium
 
@@ -32,8 +32,8 @@ Everything ran on private buses (`scripts/test-bus.conf`) with a temporary home 
 | M9 | A replaced token was not used after a refresh when the account list had not changed | Still `needs_signin` | A refused account reads its secret again on refresh. `a_replaced_token_is_used_after_a_refresh` |
 | M10 | Without its bus the daemon stayed and kept syncing, next to the one a new session starts | Alive after the bus was killed | It exits. `the_daemon_exits_when_its_bus_goes_away` |
 | M11 | Installer: `--enable` did not enable a daemon that D-Bus had already started, and there was no way to uninstall | Stub log: `restart` only | Always enables; `install-dev.sh --uninstall`. `enable_also_enables_a_daemon_that_is_already_running`, `install_dev_is_idempotent_and_uninstalls_cleanly` |
-| M12 | **Open, `thyme-providers`:** a Todoist 400 for a stale `sync_token` repeats until a restart | `Err(Http(400))` on every later sync | Retry once with `*` |
-| M13 | **Open, `thyme-providers`:** a feed of tiny lines under the 8 MB cap needs 155 MB, past the unit's 64 MB limit | `VmHWM` 17 MB before, 172 MB after | Borrow lines instead of copying each |
+| M12 | **Fixed in 118b91d, `thyme-providers`:** a Todoist 400 for a stale `sync_token` repeats until a restart | `Err(Http(400))` on every later sync | Retry once with `*` |
+| M13 | **Fixed in 4dc5deb, `thyme-providers`:** a feed of tiny lines under the 8 MB cap needs 155 MB, past the unit's 64 MB limit | `VmHWM` 17 MB before, 172 MB after | Borrow lines instead of copying each |
 
 ## Low
 
@@ -48,7 +48,7 @@ Everything ran on private buses (`scripts/test-bus.conf`) with a temporary home 
 | L7 | CLI: `thyme today \| head` aborted; `account add` stored the secret before it found the config invalid, and replaced a symlinked config with a file; `account remove` hid that the keyring was unavailable | `demo_daemon_serves_the_done_criteria_commands`, `writing_through_a_symlink_keeps_the_symlink`. The `account` order and message have no test, as they need a keyring |
 | L8 | logind was asked only once, too early at some logins; adding an account made the others sync in full; the routine log was pruned only at start | `a_logind_session_that_appears_late_is_found`, `adding_an_account_keeps_the_others_sync_token`, `the_routine_log_is_pruned_while_running` |
 | L9 | `install-plasma-dev.sh` could take an installed package for a missing one (`grep -q` with `pipefail`), and any mistyped option installed | `install_plasma_is_idempotent_and_refuses_unknown_options` |
-| L10 | **Open, `thyme-providers`:** one odd Todoist item (`"labels": null`, a negative duration) fails the whole sync | Skip the item |
+| L10 | **Fixed in 91a3321, `thyme-providers`:** one odd Todoist item (`"labels": null`, a negative duration) fails the whole sync | Skip the item |
 
 **Product question, not changed:** `next` is the running event that started first, so a three-day timed event hides every meeting inside it. Reproduced: ten minutes before a 15:00 appointment, `next` was still the conference that began the day before. The contract allows it, so it is a question for the owner.
 
