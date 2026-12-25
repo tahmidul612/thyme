@@ -403,6 +403,20 @@ fn briefing_waits_briefly_for_a_sync() {
 }
 
 #[test]
+fn no_briefing_once_the_lock_state_is_unknown() {
+    let mut w = World::new("[nudges]\nbriefing = true\n");
+    w.unlocked_at = Some(ts("08:59:50"));
+    w.sync.updated_min_ago = Some(60);
+    assert!(w.at("09:00:00").ops.is_empty(), "waits for a sync");
+    w.locked = None;
+    w.sync.updated_min_ago = Some(0);
+    let s = w.at("09:00:10");
+    assert!(s.ops.is_empty() && !s.save);
+    w.locked = Some(false);
+    assert_eq!(shown(&w.at("09:00:20")).len(), 1);
+}
+
+#[test]
 fn an_empty_day_is_said_but_not_without_accounts() {
     let mut w = World::new("[nudges]\nbriefing = true\n");
     w.unlocked_at = Some(ts("08:00:00"));

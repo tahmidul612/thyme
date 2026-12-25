@@ -924,7 +924,9 @@ impl Nudger {
         if !quiet {
             self.heads_ups(&ctx, &mut step.ops);
             if meeting.is_none() {
-                briefing_wake = self.day_nudges(&ctx, inp.unlocked_at, &mut step.ops);
+                // With an unknown state that unlock may be over.
+                let unlocked_at = inp.unlocked_at.filter(|_| inp.locked == Some(false));
+                briefing_wake = self.day_nudges(&ctx, unlocked_at, &mut step.ops);
             }
         }
         step.wake = self.wake(&ctx, meeting.as_ref().map(|m| m.1), briefing_wake);
