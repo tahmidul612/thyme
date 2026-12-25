@@ -115,6 +115,7 @@ impl IcsProvider {
             body.extend_from_slice(&chunk);
         }
         let text = String::from_utf8_lossy(&body);
+        check_calendar(&text)?;
         let events = parse_feed(&text, &self.meta(), ctx);
         Ok(Delta {
             tasks: None,
@@ -141,6 +142,30 @@ pub struct FeedMeta<'a> {
     pub calendar: &'a str,
     /// Colour.
     pub color: Option<&'a str>,
+}
+
+/// Refuse a body that isn't a whole calendar, such as a login page or a cut
+/// download. It would otherwise read as a calendar without events and clear
+/// the good data. The errors hold no part of the body.
+fn check_calendar(text: &str) -> Result<(), ProviderError> {
+    let text = text.trim_start_matches(|c: char| c == '\u{feff}' || c.is_whitespace());
+    let mut open = None;
+    for line in text.lines().map(str::trim_end) {
+        if line.eq_ignore_ascii_case("BEGIN:VCALENDAR") {
+            open = Some(true);
+        } else if line.eq_ignore_ascii_case("END:VCALENDAR") {
+            open = open.map(|_| false);
+        }
+        if open.is_none() {
+            break; // The first line must open the calendar.
+        }
+    }
+    let problem = match open {
+        Some(false) => return Ok(()),
+        Some(true) => "the calendar is cut off",
+        None => "the response is not a calendar",
+    };
+    Err(ProviderError::Parse(problem.to_owned()))
 }
 
 /// A content line: name, params, value.
