@@ -10,12 +10,7 @@ all-features = true
 unmaintained = "all"
 unsound = "all"
 yanked = "deny"
-ignore = [
-    # chrono and chrono-tz come in through rrule (ICS recurrence). No maintained
-    # replacement yet; tracked in a GitHub issue.
-    { id = "RUSTSEC-2026-0543", reason = "chrono via rrule; no maintained alternative yet" },
-    { id = "RUSTSEC-2026-0555", reason = "chrono-tz via rrule; no maintained alternative yet" },
-]
+ignore = []
 
 [licenses]
 # Every license here is compatible with Thyme's GPL-3.0-or-later.

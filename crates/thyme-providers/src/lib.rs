@@ -8,7 +8,9 @@
 pub mod demo;
 pub mod ics;
 mod net;
+mod recur;
 pub mod todoist;
+mod windows_zones;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;

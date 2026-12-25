@@ -199,3 +199,148 @@ fn url_pairs(body: &str) -> Vec<(String, String)> {
         .into_owned()
         .collect()
 }
+
+/// Answer the next `times` syncs that send `token`, in mounting order.
+async fn on_token(server: &MockServer, token: &str, status: u16, body: &str, times: u64) {
+    Mock::given(method("POST"))
+        .and(body_string_contains(format!("sync_token={token}&")))
+        .respond_with(ResponseTemplate::new(status).set_body_string(body))
+        .up_to_n_times(times)
+        .expect(times)
+        .mount(server)
+        .await;
+}
+
+const BAD_REQUEST: &str = r#"{"error_tag":"INVALID_ARGUMENT_VALUE","error_code":20,"error":"Invalid argument value","http_code":400}"#;
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_refused_sync_token_starts_one_full_sync() {
+    let server = MockServer::start().await;
+    on_token(&server, "*", 200, FULL, 2).await;
+    on_token(&server, "fixture-sync-token-1", 400, BAD_REQUEST, 1).await;
+    let mut p = provider(&server);
+    p.sync(&ctx()).await.unwrap();
+    let d = p.sync(&ctx()).await.unwrap();
+    assert!(matches!(d.tasks, Some(TaskDelta::Full(t)) if t.len() == 3));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_failed_retry_is_reported_and_the_old_token_is_dropped() {
+    let server = MockServer::start().await;
+    on_token(&server, "*", 200, FULL, 1).await;
+    on_token(&server, "fixture-sync-token-1", 400, BAD_REQUEST, 1).await;
+    // The retry, then the next two syncs: one request each.
+    on_token(&server, "*", 400, BAD_REQUEST, 2).await;
+    on_token(&server, "*", 200, FULL, 1).await;
+    let mut p = provider(&server);
+    p.sync(&ctx()).await.unwrap();
+    for _ in 0..2 {
+        let err = p.sync(&ctx()).await.unwrap_err();
+        assert!(matches!(err, ProviderError::Http(400)), "{err:?}");
+    }
+    p.sync(&ctx()).await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn other_errors_keep_the_sync_token() {
+    let server = MockServer::start().await;
+    on_token(&server, "*", 200, FULL, 1).await;
+    for status in [401, 403, 429, 500, 503] {
+        on_token(&server, "fixture-sync-token-1", status, "{}", 1).await;
+    }
+    on_token(&server, "fixture-sync-token-1", 200, PARTIAL, 1).await;
+    let mut p = provider(&server);
+    p.sync(&ctx()).await.unwrap();
+    for _ in 0..5 {
+        p.sync(&ctx()).await.unwrap_err();
+    }
+    let d = p.sync(&ctx()).await.unwrap();
+    assert!(matches!(d.tasks, Some(TaskDelta::Partial { .. })));
+}
+
+async fn full_sync(items: serde_json::Value) -> Result<Vec<thyme_model::Task>, ProviderError> {
+    let server = MockServer::start().await;
+    let body = serde_json::json!({
+        "sync_token": "t", "full_sync": true, "projects": [], "items": items
+    });
+    on_token(&server, "*", 200, &body.to_string(), 1).await;
+    let delta = provider(&server).sync(&ctx()).await?;
+    let Some(TaskDelta::Full(tasks)) = delta.tasks else {
+        panic!("expected full")
+    };
+    Ok(tasks)
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn odd_fields_with_a_clear_meaning_are_tolerated() {
+    let tasks = full_sync(serde_json::json!([
+        {"id": "1", "content": "a", "labels": null, "checked": null, "is_deleted": null,
+         "priority": null, "due": null, "deadline": null, "duration": null, "project_id": null},
+        {"id": "2", "content": "b", "labels": ["x"], "priority": 99,
+         "duration": {"amount": -5, "unit": "minute"}, "deadline": {"date": null}},
+        {"id": "3", "content": "c", "duration": "long", "priority": -1},
+        {"id": "4", "content": "d", "duration": {"amount": 15, "unit": "minute"}},
+    ]))
+    .await
+    .unwrap();
+    let got: Vec<_> = tasks
+        .iter()
+        .map(|t| (t.title.as_str(), t.labels.len(), t.priority, t.duration_min))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("a", 0, 4, None),
+            ("b", 1, 1, None),
+            ("c", 0, 4, None),
+            ("d", 0, 4, Some(15))
+        ]
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn an_unreadable_item_is_skipped_and_the_rest_sync() {
+    let tasks = full_sync(serde_json::json!([
+        {"id": "1", "content": "good"},
+        {"id": "2", "content": null},
+        {"id": "3", "content": "x", "labels": "private"},
+        {"id": "4", "content": "x", "project_id": 7},
+        {"id": "5", "content": "x", "due": {"date": "2026-11-27", "is_recurring": "maybe"}},
+        {"id": "6", "content": "x", "is_deleted": "yes"},
+        {"content": "x"},
+        "x",
+    ]))
+    .await
+    .unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].title, "good");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_full_sync_with_only_unreadable_items_is_an_error() {
+    let err = full_sync(serde_json::json!([{"id": "1", "content": {"text": "secretword"}}]))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ProviderError::Parse(_)), "{err:?}");
+    assert!(!format!("{err} {err:?}").contains("secretword"));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_deleted_item_is_removed_even_when_the_rest_is_unreadable() {
+    let server = MockServer::start().await;
+    let body = serde_json::json!({
+        "sync_token": "t", "full_sync": false,
+        "items": [
+            {"id": "1", "is_deleted": true, "content": null},
+            {"id": "2", "checked": true, "labels": 3},
+            {"id": "3", "content": null}
+        ]
+    });
+    on_token(&server, "*", 200, &body.to_string(), 1).await;
+    let d = provider(&server).sync(&ctx()).await.unwrap();
+    let Some(TaskDelta::Partial { upsert, remove }) = d.tasks else {
+        panic!("expected partial")
+    };
+    assert_eq!(upsert, []);
+    assert_eq!(remove, ["todoist:1", "todoist:2"]);
+}
