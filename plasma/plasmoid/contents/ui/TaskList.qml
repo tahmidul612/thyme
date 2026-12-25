@@ -156,10 +156,10 @@ Column {
             }
             onSnoozeToggled: list.snoozeId = (list.snoozeId === modelData.task_id ? "" : modelData.task_id)
             onCompleteRequested: list.send(modelData, done => list.actions.complete(modelData.task_id, done),
-                                           i18n("Couldn't complete “%1”. It's still on your list.", modelData.title))
+                                           i18n("Couldn't complete “%1”. It may have changed somewhere else, so check your list.", modelData.title))
             onSnoozeRequested: preset => list.send(modelData, done => list.actions.snooze(modelData.task_id, preset, done),
                                                    modelData.recurring === false
-                                                   ? i18n("Couldn't snooze “%1”. It keeps its date.", modelData.title)
+                                                   ? i18n("Couldn't snooze “%1”. It may have changed somewhere else, so check your list.", modelData.title)
                                                    : i18n("Couldn't snooze “%1”. Repeating tasks can't be snoozed yet.", modelData.title))
             onGone: id => list.mark(id, "gone")
         }

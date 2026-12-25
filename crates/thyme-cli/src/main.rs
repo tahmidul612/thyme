@@ -193,7 +193,9 @@ async fn main() -> Result<()> {
         Cmd::Done { task } => {
             let id = resolve(&agenda, &task).await?;
             if !agenda.complete(&id).await.map_err(unreachable_hint)? {
-                bail!("could not complete {id} (see `thyme status`)");
+                bail!(
+                    "could not complete {id}: it may have changed since it was listed (check `thyme today`), or the sync failed (check `thyme status`)"
+                );
             }
             println!("Done.");
         }
@@ -201,7 +203,9 @@ async fn main() -> Result<()> {
             let p = preset(&p)?;
             let id = resolve(&agenda, &task).await?;
             if !agenda.snooze(&id, p).await.map_err(unreachable_hint)? {
-                bail!("could not snooze {id} (recurring Todoist tasks cannot be snoozed in v0.1)");
+                bail!(
+                    "could not snooze {id}: it may repeat (repeating tasks can't be snoozed), have changed since it was listed (check `thyme today`), or the sync failed (check `thyme status`)"
+                );
             }
             println!("Snoozed ({}).", p.replace('_', " "));
         }
