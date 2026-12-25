@@ -56,9 +56,9 @@ def placed_mark(theme, cx, cy, height, pre, small=False):
     """The full-colour mark centred on (cx, cy) at the given height."""
     x0, y0, x1, y1 = mark.bbox_points(small)
     s = height / (y1 - y0)
-    p = mark.parts(small)
-    return (B.grads(theme, pre) + f'<g transform="translate({f(cx)} {f(cy)}) scale({s:.5f}) translate({f(-(x0 + x1) / 2)} {f(-(y0 + y1) / 2)})">'
-            f'<path fill="url(#{pre}day)" d="{p["day"]}"/><path fill="url(#{pre}leaf)" d="{p["leaf"]}"/></g>')
+    fills = B.THEME[theme]["flat"] if small else B.shaded(pre)
+    return (("" if small else B.grads(theme, pre)) + f'<g transform="translate({f(cx)} {f(cy)}) scale({s:.5f}) translate({f(-(x0 + x1) / 2)} {f(-(y0 + y1) / 2)})">'
+            f'{B.leaves(fills, small)}</g>')
 
 
 def lockup(theme, x, base, px, pre):
@@ -71,7 +71,7 @@ def lockup(theme, x, base, px, pre):
     mh = cap * 1.32
     s = mh / (y1 - y0)
     mw = (x1 - x0) * s
-    tx = x + mw + 5 * mark.params(False)["gap"] * s - r.x() * k
+    tx = x + mw + 3.5 * mark.params(False)["gap"] * s - r.x() * k
     return (placed_mark(theme, x + mw / 2, base - cap / 2, mh, pre)
             + f'<path fill="{pal(theme)["fg"]}" transform="translate({f(tx)} {f(base)}) scale({k:.5f})" d="{path_to_d(p)}"/>')
 
@@ -270,7 +270,7 @@ def full_bleed(theme, size, fill, pre, with_mark=True):
           f'<stop offset="0" stop-color="{th["tile"][0]}"/><stop offset="1" stop-color="{th["tile"][1]}"/></linearGradient></defs>'
           f'<rect width="{size}" height="{size}" fill="url(#{pre}full)"/>')
     if with_mark:
-        bg += B.grads(theme, pre) + B.mark_group(False, fill, size, f"url(#{pre}day)", f"url(#{pre}leaf)", 0)
+        bg += B.grads(theme, pre) + B.mark_group(False, fill, size, B.shaded(pre))
     return bg
 
 
@@ -291,8 +291,8 @@ def build_app_icons():
     fill = 128 / reach * max(x1 - x0, y1 - y0) / 432
     layers = {
         "background": full_bleed("paper", 432, 0, "ab-", with_mark=False),
-        "foreground": B.grads("paper", "af-") + B.mark_group(False, fill, 432, "url(#af-day)", "url(#af-leaf)", 0),
-        "monochrome": B.mark_group(False, fill, 432, "#ffffff", "#ffffff", 0),
+        "foreground": B.grads("paper", "af-") + B.mark_group(False, fill, 432, B.shaded("af-")),
+        "monochrome": B.mark_group(False, fill, 432, "#ffffff"),
     }
     for name, inner in layers.items():
         s = B.svg(inner, 432, title=f"Thyme adaptive icon, {name}")
@@ -303,19 +303,19 @@ def build_app_icons():
     pre = "d-"
     tile = B.grads("paper", pre) + (f'<rect x="100" y="100" width="824" height="824" rx="186" fill="url(#{pre}tile)" '
                                     f'stroke="{B.TOK["ink"]}" stroke-width="12"/>')
-    s = B.svg(tile + B.mark_group(False, .56, 1024, f"url(#{pre}day)", f"url(#{pre}leaf)", 0), 1024)
+    s = B.svg(tile + B.mark_group(False, .56, 1024, B.shaded(pre)), 1024)
     B.out("icons/desktop/thyme-tile-1024.svg", s)
     save(raster(s, 1024, 1024), "icons/desktop/thyme-tile-1024.png")
 
 
 def build_favicon():
-    g = B.mark_group(True, 1.0, 32, "D", "L", 0)
-    g = g.replace('fill="D"', 'class="d"').replace('fill="L"', 'class="l"')
-    t = B.TOK
-    style = (f'<style>.d{{fill:{t["terracotta"]}}}.l{{fill:{t["sage_deep"]}}}'
-             f'@media(prefers-color-scheme:dark){{.d{{fill:{t["terracotta_dark"]}}}.l{{fill:{t["sage"]}}}}}</style>')
+    g = B.mark_group(True, 1.0, 32, list("ABCD"))
+    for i, c in enumerate("ABCD"):
+        g = g.replace(f'fill="{c}"', f'class="l{i}"')
+    rules = {t: "".join(f".l{i}{{fill:{c}}}" for i, c in enumerate(B.THEME[t]["flat"])) for t in ("paper", "walnut")}
+    style = f'<style>{rules["paper"]}@media(prefers-color-scheme:dark){{{rules["walnut"]}}}</style>'
     B.out("favicon/favicon.svg", B.svg(style + g, 32))
-    flat = B.svg(B.mark_group(True, 1.0, 32, t["terracotta"], t["sage_deep"], 0), 32)
+    flat = B.svg(B.mark_group(True, 1.0, 32, B.THEME["paper"]["flat"]), 32)
     with tempfile.TemporaryDirectory() as tmp:
         files = []
         for s in (16, 32, 48):
@@ -328,7 +328,7 @@ def build_favicon():
 
 # ---------------------------------------------------------------- illustrations
 def blade(base, tip, width, fill):
-    """A leaf like the mark's: one straight edge, one full edge, a sharp tip."""
+    """Half a leaf: one straight edge, one full edge, a sharp tip."""
     L = math.dist(base, tip)
     u = ((tip[0] - base[0]) / L, (tip[1] - base[1]) / L)
     n = (-u[1], u[0])
@@ -357,20 +357,20 @@ def illustration(name, theme):
         g = f'<g transform="translate(0 -26)">{g}</g>'
         title = "Nothing left today"
     elif name == "offline":
-        # The mark's two halves, drifted apart, with a thread of dots between them.
-        p, (x0, y0, x1, y1) = mark.parts(False), mark.bbox_points(False)
+        # The mark, with one leaf drifted off on a thread of dots. In the UI accents, like the other drawings.
+        (x0, y0, x1, y1), ds = mark.bbox_points(False), mark.parts(False)
         s = 112 / (y1 - y0)
-        mx, my = (x0 + x1) / 2, (y0 + y1) / 2
-        k = 17
-        at = lambda d: f'translate({f(160 + d)} {f(100 + d)}) scale({s:.5f}) translate({f(-mx)} {f(-my)})'  # noqa: E731
-        g = (f'<g transform="{at(-k)}"><path fill="{day}" d="{p["day"]}"/></g>'
-             f'<g transform="{at(k)}"><path fill="{leaf}" d="{p["leaf"]}"/></g>')
-        q = mark.params(False)
-        n = q["d"] + q["gap"] / 2
-        gx = 160 + (q["c"][0] + n * math.sqrt(.5) - mx) * s
-        gy = 100 + (q["c"][1] + n * math.sqrt(.5) - my) * s
-        for i in (-1, 0, 1):
-            g += f'<circle cx="{f(gx + i * 9)}" cy="{f(gy + i * 9)}" r="2.6" fill="{c["fg3"]}"/>'
+        base, tip = mark.axes(False)[0]
+        n = math.dist(base, tip)
+        ux, uy = (tip[0] - base[0]) / n, (tip[1] - base[1]) / n
+        ox, oy, k = 148, 110, 34  # centre of the mark, and how far the leaf has drifted
+        at = lambda d: (f'translate({f(ox + ux * d)} {f(oy + uy * d)}) scale({s:.5f}) '  # noqa: E731
+                        f'translate({f(-(x0 + x1) / 2)} {f(-(y0 + y1) / 2)})')
+        g = "".join(f'<g transform="{at(k if i == 0 else 0)}"><path fill="{day if i % 2 == 0 else leaf}" d="{d}"/></g>'
+                    for i, d in enumerate(ds))
+        for i in range(3):
+            r = 12 + i * 9
+            g += f'<circle cx="{f(ox + ux * r)}" cy="{f(oy + uy * r)}" r="2.6" fill="{c["fg3"]}"/>'
         title = "Offline"
     else:
         # A first pair of leaves under the arc the day will take; the sun is just up.
@@ -393,22 +393,22 @@ def build_illustrations():
 
 # ---------------------------------------------------------------- mark spec
 def build_spec():
-    """Clear space (3 gap widths) and minimum sizes, as one drawing."""
+    """Clear space (2 gap widths) and minimum sizes, as one drawing."""
     c = pal("paper")
     x0, y0, x1, y1 = mark.bbox_points(False)
     s = 260 / (y1 - y0)
     g, mw, mh = mark.params(False)["gap"] * s, (x1 - x0) * s, 260
-    m = 3 * g
+    m = 2 * g
     cx, cy = 100 + m + mw / 2, 120 + m + mh / 2
     acc = B.TOK["terracotta"]
     dash = ' stroke-dasharray="5 5"'
     inner = [f'<rect width="1200" height="560" fill="{B.H(.97, .015, 86)}"/>', placed_mark("paper", cx, cy, mh, "p-")]
     inner.append(f'<rect x="{f(cx - mw / 2)}" y="{f(cy - mh / 2)}" width="{f(mw)}" height="{f(mh)}" fill="none" stroke="{c["line"]}" stroke-width="1.5"/>')
     inner.append(f'<rect x="{f(cx - mw / 2 - m)}" y="{f(cy - mh / 2 - m)}" width="{f(mw + 2 * m)}" height="{f(mh + 2 * m)}" fill="none" stroke="{acc}" stroke-width="1.5"{dash}/>')
-    for i in range(3):
+    for i in range(2):
         inner.append(f'<rect x="{f(cx - mw / 2 - m + i * g)}" y="{f(cy - g / 2)}" width="{f(g)}" height="{f(g)}" fill="none" stroke="{acc}" stroke-width="1.5"/>')
     inner.append(text("Clear space", 100, 70, 26, c["fg"], 600))
-    inner.append(text("3 × the gap between the halves, on every side", 100, 98, 18, c["fg2"]))
+    inner.append(text("2 × the gap in the middle, on every side", 100, 98, 18, c["fg2"]))
     X = 690
     inner.append(text("Minimum sizes", X, 70, 26, c["fg"], 600))
     inner.append(text("Shown at true size at 100 % zoom", X, 98, 18, c["fg2"]))

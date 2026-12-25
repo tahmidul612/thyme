@@ -5,7 +5,7 @@ Grammar:
 * 16 px: content in 2..14 (1 px margin plus 1 px breathing room); 22 px: content in 3..19, the 16 px drawing
   scaled by 4/3, still with a 1 px line;
 * straight lines sit on pixel centres (x.5) at both sizes, so they render as one crisp pixel;
-* motifs borrowed from the mark: the day half (morning), the leaf blade (someday) and the 45-degree gap (missed);
+* three motifs recur: a half day (morning), a leaf blade (someday) and a 45-degree gap (missed);
 * every file carries the Breeze `ColorScheme-Text` stylesheet so Plasma recolours it.
 
 Each glyph is written once in 16 px coordinates.

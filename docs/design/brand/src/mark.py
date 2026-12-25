@@ -1,72 +1,63 @@
-"""The Thyme mark ("Day leaf").
+"""The Thyme mark ("Turning leaves").
 
-A day half and a leaf half, separated by a straight gap: the gap is *now*.
+Thyme grows its leaves in opposite pairs, each pair turned a quarter from the last. Seen from
+above, two pairs turn around the stem the way the hours turn around a day.
 
-* The day half is a segment of a circle cut by the gap line: round, blunt, sun-like.
-* The leaf half sits on the other side of the gap. Its inner edge runs along the gap;
-  its outer edge bulges out and ends in a sharp tip that overshoots the day circle.
-* The gap line sits off the circle's centre, angled at 45 degrees, so the whole
-  silhouette is a disc with a blade, never a lens or an ellipse.
+* One leaf, drawn once and turned four times, so all four are identical.
+* The whole figure leans 7 degrees, which makes it turn instead of sit.
+* The stem is not drawn: the clear space in the middle is where it would be.
 
-Everything is built on a 1024 canvas. `params(small=True)` returns the small-size cut
-(wider gap, longer overshoot, fuller leaf) used for 16-32 px.
+Everything is built on a 1024 canvas around its centre. `small=True` returns the small-size cut
+(shorter, plumper leaves with more air between them) used for 16-32 px.
 """
 import math
-from geo import P, add, f
+from geo import P, f
 
-U = (math.cos(math.radians(-45)), math.sin(math.radians(-45)))  # along the gap, to the upper right
-N = (math.cos(math.radians(45)), math.sin(math.radians(45)))    # across the gap, to the lower right
+C = 512
+LEAN = -7
 
 
 def params(small=False):
-    if small:
-        return dict(c=(470, 470), r=300, d=92, gap=104, base=0.86, over=300, belly=0.40, width=262, tipcurl=40)
-    return dict(c=(470, 470), r=300, d=78, gap=54, base=0.90, over=250, belly=0.40, width=236, tipcurl=36)
+    """length and belly of a leaf, its distance from the centre, and `gap`, the space across the stem."""
+    q = dict(length=452, belly=214, off=44) if small else dict(length=452, belly=206, off=34)
+    return dict(q, gap=2 * q["off"])
+
+
+def _curve(i, small):
+    """Leaf i as (base, c1, c2, tip, c3, c4). Order: upper right, lower right, lower left, upper left."""
+    p = params(small)
+    a = math.radians(-45 + LEAN + 90 * i)
+    u, v = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+    L, b, o = p["length"], p["belly"], p["off"]
+    at = lambda x, y: (C + u[0] * x + v[0] * y, C + u[1] * x + v[1] * y)  # noqa: E731
+    return (at(o, 0), at(o + L * .34, -b), at(o + L * .68, -b), at(o + L, 0), at(o + L * .68, b), at(o + L * .34, b))
 
 
 def parts(small=False):
-    """Return {'day': d, 'leaf': d} path data on the 1024 canvas (not yet centred)."""
-    p = params(small)
-    c, r, d, g = p["c"], p["r"], p["d"], p["gap"]
-    h = math.sqrt(r * r - d * d)
-    mid = add(c, N, d)
-    e1, e2 = add(mid, U, -h), add(mid, U, h)
-    # Day: the large side of the circle, from the lower-left chord end round to the upper-right one.
-    day = f"M{P(e1)}A{f(r)} {f(r)} 0 1 1 {P(e2)}Z"
-    # Leaf: inner edge along the gap, outer edge a cubic that swells and comes to a point.
-    lmid = add(c, N, d + g)
-    base = add(lmid, U, -h * p["base"])
-    tip = add(add(lmid, U, h + p["over"]), N, -p["tipcurl"])
-    L = math.dist(base, tip)
-    c1 = add(add(base, U, L * 0.20), N, p["width"] * 0.80)
-    c2 = add(add(base, U, L * (p["belly"] + 0.34)), N, p["width"] * 1.02)
-    leaf = f"M{P(base)}C{P(c1, c2, tip)}L{P(base)}Z"
-    return {"day": day, "leaf": leaf}
+    """Path data for the four leaves on the 1024 canvas."""
+    out = []
+    for i in range(4):
+        base, c1, c2, tip, c3, c4 = _curve(i, small)
+        out.append(f"M{P(base)}C{P(c1, c2, tip)}C{P(c3, c4, base)}Z")
+    return out
+
+
+def axes(small=False):
+    """(base, tip) of each leaf, for gradients that run along it."""
+    return [(k[0], k[3]) for k in (_curve(i, small) for i in range(4))]
 
 
 def outline_points(small=False):
-    """Both outlines as sampled points, for the bounding box and the enclosing circle."""
-    p = params(small)
-    c, r, d, g = p["c"], p["r"], p["d"], p["gap"]
+    """The outlines as sampled points, for the bounding box and the enclosing circle."""
     pts = []
-    h = math.sqrt(r * r - d * d)
-    # Sample the full circle and keep the day side of the gap.
-    for i in range(720):
-        a = 2 * math.pi * i / 720
-        q = (c[0] + r * math.cos(a), c[1] + r * math.sin(a))
-        if (q[0] - c[0]) * N[0] + (q[1] - c[1]) * N[1] <= d:
-            pts.append(q)
-    lmid = add(c, N, d + g)
-    base = add(lmid, U, -h * p["base"])
-    tip = add(add(lmid, U, h + p["over"]), N, -p["tipcurl"])
-    L = math.dist(base, tip)
-    c1 = add(add(base, U, L * 0.20), N, p["width"] * 0.80)
-    c2 = add(add(base, U, L * (p["belly"] + 0.34)), N, p["width"] * 1.02)
-    for i in range(101):
-        t = i / 100
-        q = tuple((1 - t) ** 3 * base[k] + 3 * (1 - t) ** 2 * t * c1[k] + 3 * (1 - t) * t * t * c2[k] + t ** 3 * tip[k] for k in (0, 1))
-        pts.append(q)
-    return pts + [base, tip]
+    for i in range(4):
+        base, c1, c2, tip, c3, c4 = _curve(i, small)
+        for a, b, c, d in ((base, c1, c2, tip), (tip, c3, c4, base)):
+            for n in range(101):
+                t = n / 100
+                pts.append(tuple((1 - t) ** 3 * a[k] + 3 * (1 - t) ** 2 * t * b[k] + 3 * (1 - t) * t * t * c[k] + t ** 3 * d[k]
+                                 for k in (0, 1)))
+    return pts
 
 
 def bbox_points(small=False):
@@ -76,9 +67,8 @@ def bbox_points(small=False):
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def centred(small=False, box=1024, fill=0.86, nudge_y=-8):
-    """Group transform that centres the mark optically in a box of `box` units."""
+def centred(small=False, box=1024, fill=0.86):
+    """Group transform that centres the mark in a box of `box` units."""
     x0, y0, x1, y1 = bbox_points(small)
     s = box * fill / max(x1 - x0, y1 - y0)
-    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    return f"translate({f(box / 2)} {f(box / 2 + nudge_y * box / 1024)}) scale({s:.5f}) translate({f(-cx)} {f(-cy)})"
+    return f"translate({f(box / 2)} {f(box / 2)}) scale({s:.5f}) translate({f(-(x0 + x1) / 2)} {f(-(y0 + y1) / 2)})"

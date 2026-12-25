@@ -29,13 +29,17 @@ Each concept joins a thyme sprig with one way of telling time. Each was drawn on
 - **The wordmark is outlined from Bricolage Grotesque (OFL)**, so the committed SVGs don't depend on an installed font. The OFL notice goes in `brand.md`.
 - **No mark is built on the letter T**, so the system survives a rename.
 
-## Round 2 status: finished, waiting for review
+## Round 3: the owner chose the mark
+
+The owner turned down Day leaf and picked **Turning leaves**, in its dusk colours, from a new set of 50 sketches. It replaces Day leaf everywhere in the kit. The interface keeps its terracotta and sage. The app icon's tile and the tagline below are still the driver's choices.
+
+## Round 2 status: finished; its mark was replaced in round 3
 
 Open `review.html` in a browser to see everything. `brand.md` holds the rules, the colours and where each file goes.
 
 Decisions taken by the driver session while the owner was away. The owner can confirm or reverse each one:
 
-- **Mark:** 1 · Day leaf, from the six round-2 directions. It was refined so it no longer reads as a coffee bean or Pac-Man: a round day half, an angled off-centre gap ("now") and a pointed leaf half whose tip overshoots the day circle. This answers question 1.
+- **Mark (replaced in round 3):** 1 · Day leaf, from the six round-2 directions. It was refined so it no longer reads as a coffee bean or Pac-Man: a round day half, an angled off-centre gap ("now") and a pointed leaf half whose tip overshoots the day circle. This answers question 1.
 - **App icon:** a cream tile with a soft gradient, terracotta day and sage leaf. A walnut tile exists as an alternative. This answers question 2.
 - **Wordmark:** Bricolage Grotesque, weight 500, display optical size, −1.5 % tracking, outlined.
 - **Tagline on the banners:** "Tend your time.", taken from the README.

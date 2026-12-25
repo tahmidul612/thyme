@@ -2,19 +2,20 @@
 
 How the Thyme identity looks, what it means and which file to use where. Open `review.html` in a browser to see every asset in context. Open decisions are in `QUESTIONS.md`; UI tokens live in `docs/design/tokens.md`.
 
-## The mark: Day leaf
+## The mark: Turning leaves
 
-A round **day** half and a pointed **leaf** half, split by a straight 45° gap. The gap is *now*: what is behind you on one side, what is still growing on the other. Thyme the herb and time the day share one shape, with no clock face and no sprig. It is not built on a letter, so it survives a rename.
+Four identical leaves in two opposite pairs, turned around a stem that is left as clear space. That is how thyme grows, seen from above, and it turns the way hours go round a day, with no clock face. The colours run through dusk, from amber through rose to plum. It is not built on a letter, so it survives a rename.
 
-- **Clear space:** 3 × the gap width on every side (`mark/thyme-mark-spec.svg`).
-- **Two cuts:** the master from 48 px up; the small cut, with a wider gap, from 16 to 32 px. Never go below 16 px.
+- **Clear space:** 2 × the gap in the middle, on every side (`mark/thyme-mark-spec.svg`).
+- **Two cuts:** the master, with gradients, from 48 px up; the small cut, in flat colours with a wider gap, from 16 to 32 px. Never go below 16 px.
+- **On a panel:** the 16–24 px app icon has no tile, so its plums are lighter and show on light and dark panels.
 - **Lockup:** no narrower than 96 px. Below that, use the mark alone.
 
 | Need | File |
 | --- | --- |
 | Full colour, light background | `mark/thyme-mark.svg` |
 | On walnut | `mark/thyme-mark-reversed.svg` |
-| One flat colour per half (print, stickers) | `mark/thyme-mark-flat.svg` |
+| One flat colour per leaf (print, stickers) | `mark/thyme-mark-flat.svg` |
 | One colour | `mark/thyme-mark-mono-dark.svg`, `-mono-light.svg`, `-currentcolor.svg` |
 | 16–32 px | `mark/thyme-mark-small.svg`, `-small-mono.svg` |
 | Wordmark and lockups | `wordmark/` (`-light` and `-reversed` are for dark backgrounds) |
@@ -25,10 +26,10 @@ OKLCH is the source of truth. The SVGs use hex, because Qt's SVG renderer has no
 
 | Token | OKLCH | Hex | Use |
 | --- | --- | --- | --- |
-| Terracotta | `oklch(0.55 0.14 42)` | `#b35025` | Day half on light, accent |
-| Terracotta, dark face | `oklch(0.73 0.13 45)` | `#ea8b60` | Day half on walnut, accent |
-| Deep sage | `oklch(0.52 0.08 145)` | `#4a754c` | Leaf half on light |
-| Sage | `oklch(0.72 0.075 145)` | `#87b188` | Leaf half on walnut |
+| Terracotta | `oklch(0.55 0.14 42)` | `#b35025` | UI accent on light |
+| Terracotta, dark face | `oklch(0.73 0.13 45)` | `#ea8b60` | UI accent on walnut |
+| Deep sage | `oklch(0.52 0.08 145)` | `#4a754c` | Second UI colour on light |
+| Sage | `oklch(0.72 0.075 145)` | `#87b188` | Second UI colour on walnut |
 | Bottle teal | `oklch(0.66 0.06 215)` | `#669ca9` | Third colour, in the UI only |
 | Walnut | `oklch(0.24 0.028 50)` | `#2a1b13` | Dark background |
 | Paper | `oklch(0.95 0.025 86)` | `#f6eedc` | Light background |
@@ -38,9 +39,18 @@ Brand-only gradient stops, first to last:
 
 | Part | On paper | On walnut |
 | --- | --- | --- |
-| Day | `oklch(0.62 0.14 48)` `#c86830` → `oklch(0.50 0.14 38)` `#a33f1e` | `oklch(0.80 0.11 58)` `#f3ac75` → `oklch(0.66 0.14 40)` `#d8714c` |
-| Leaf | `oklch(0.62 0.085 140)` `#6a9362` → `oklch(0.46 0.08 150)` `#346440` | `oklch(0.82 0.07 140)` `#add0a5` → `oklch(0.66 0.08 150)` `#6ea078` |
+| Illustrations, day | `oklch(0.62 0.14 48)` `#c86830` → `oklch(0.50 0.14 38)` `#a33f1e` | `oklch(0.80 0.11 58)` `#f3ac75` → `oklch(0.66 0.14 40)` `#d8714c` |
+| Illustrations, leaf | `oklch(0.62 0.085 140)` `#6a9362` → `oklch(0.46 0.08 150)` `#346440` | `oklch(0.82 0.07 140)` `#add0a5` → `oklch(0.66 0.08 150)` `#6ea078` |
 | Tile | `oklch(0.97 0.018 86)` `#faf5e8` → `oklch(0.915 0.032 80)` `#eee1cc` | `oklch(0.29 0.032 52)` `#38271c` → `oklch(0.18 0.024 45)` `#1a0e09` |
+
+The mark has its own dusk colours, set as hex in `src/build.py`. Each gradient runs from the middle to the tip. The interface and its illustrations stay terracotta and sage.
+
+| Leaf | On paper | On walnut | Small, on paper | Small, on walnut | Panel icon |
+| --- | --- | --- | --- | --- | --- |
+| Upper right | `#c9546a` → `#f0a050` | `#dd6b7c` → `#f7b468` | `#e08a48` | `#f3a75f` | `#d47a36` |
+| Lower right | `#2e1530` → `#5b2d56` | `#7d4a7a` → `#b07aa8` | `#3f1d3d` | `#a26b9c` | `#8d5a9c` |
+| Lower left | `#e8934a` → `#c9546a` | `#f3a75f` → `#dd6b7c` | `#c9546a` | `#e27686` | `#d4586f` |
+| Upper left | `#a8476a` → `#4b2446` | `#d0668a` → `#93588c` | `#7d3860` | `#c06a94` | `#a9487f` |
 
 ## Type
 
@@ -56,9 +66,9 @@ Plain and brief. The tagline is **"Tend your time."**, and the line under it is 
 
 | Do | Don't |
 | --- | --- |
-| Keep the day terracotta and the leaf sage | Swap or recolour the halves |
+| Keep the four leaves in their colours and order | Recolour the leaves, or give the mark the UI colours |
 | Use the reversed mark on walnut or dark photos | Put the light-background mark on a dark surface |
-| Keep the gap clear, so the background shows through | Fill, outline or straighten the gap |
+| Keep the middle clear, so the background shows through | Draw a stem, or join the leaves |
 | Use the small cut at 32 px and below | Shrink the master |
 | Let a banner crop the mark at its edge | Rotate, mirror or stretch it, or add a clock face |
 

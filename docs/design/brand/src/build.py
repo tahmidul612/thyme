@@ -39,10 +39,17 @@ TOK = {
 }
 THEME = {
     "paper": dict(tile=(H(.97, .018, 86), H(.915, .032, 80)), edge=TOK["ink"],
-                  day=(H(.62, .14, 48), H(.50, .14, 38)), leaf=(H(.62, .085, 140), H(.46, .08, 150))),
+                  day=(H(.62, .14, 48), H(.50, .14, 38)), leaf=(H(.62, .085, 140), H(.46, .08, 150)),
+                  mark=(("#c9546a", "#f0a050"), ("#2e1530", "#5b2d56"), ("#e8934a", "#c9546a"), ("#a8476a", "#4b2446")),
+                  flat=("#e08a48", "#3f1d3d", "#c9546a", "#7d3860")),
     "walnut": dict(tile=(H(.29, .032, 52), H(.18, .024, 45)), edge=None,
-                   day=(H(.80, .11, 58), H(.66, .14, 40)), leaf=(H(.82, .07, 140), H(.66, .08, 150))),
+                   day=(H(.80, .11, 58), H(.66, .14, 40)), leaf=(H(.82, .07, 140), H(.66, .08, 150)),
+                   mark=(("#dd6b7c", "#f7b468"), ("#7d4a7a", "#b07aa8"), ("#f3a75f", "#dd6b7c"), ("#d0668a", "#93588c")),
+                   flat=("#f3a75f", "#a26b9c", "#e27686", "#c06a94")),
 }
+# In THEME, `mark` holds each leaf's gradient from base to tip, and `flat` its colour in the small cut, in
+# the order of mark.parts(). `day` and `leaf` are the UI accents, which the illustrations use.
+PANEL_FLAT = ("#d47a36", "#8d5a9c", "#d4586f", "#a9487f")  # over 2.5:1 on both Breeze panels
 
 
 def out(rel, text):
@@ -59,12 +66,12 @@ def svg(inner, w, h=None, title="Thyme"):
             f'<title>{title}</title>{inner}</svg>\n')
 
 
-def grads(theme, pre, x1=300, y1=180, x2=760, y2=860):
+def grads(theme, pre):
+    """Gradients for the four leaves ({pre}0 to {pre}3) and the icon tile ({pre}tile)."""
     th = THEME[theme]
     g = []
-    for role in ("day", "leaf"):
-        a, b = th[role]
-        g.append(f'<linearGradient id="{pre}{role}" gradientUnits="userSpaceOnUse" x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}">'
+    for i, ((a, b), (p, q)) in enumerate(zip(th["mark"], mark.axes())):
+        g.append(f'<linearGradient id="{pre}{i}" gradientUnits="userSpaceOnUse" x1="{f(p[0])}" y1="{f(p[1])}" x2="{f(q[0])}" y2="{f(q[1])}">'
                  f'<stop offset="0" stop-color="{a}"/><stop offset="1" stop-color="{b}"/></linearGradient>')
     a, b = th["tile"]
     g.append(f'<linearGradient id="{pre}tile" gradientUnits="userSpaceOnUse" x1="512" y1="64" x2="512" y2="960">'
@@ -72,30 +79,38 @@ def grads(theme, pre, x1=300, y1=180, x2=760, y2=860):
     return "<defs>" + "".join(g) + "</defs>"
 
 
-def mark_group(small=False, fill=0.86, box=1024, day="currentColor", leaf="currentColor", nudge=-8):
-    p = mark.parts(small)
-    return (f'<g transform="{mark.centred(small, box, fill, nudge)}">'
-            f'<path fill="{day}" d="{p["day"]}"/><path fill="{leaf}" d="{p["leaf"]}"/></g>')
+def shaded(pre):
+    """The four gradient fills that grads(theme, pre) defines."""
+    return [f"url(#{pre}{i})" for i in range(4)]
+
+
+def leaves(fills, small=False):
+    """The four leaves. `fills` is one colour for all, or four."""
+    fills = [fills] * 4 if isinstance(fills, str) else fills
+    return "".join(f'<path fill="{c}" d="{d}"/>' for c, d in zip(fills, mark.parts(small)))
+
+
+def mark_group(small=False, fill=0.86, box=1024, fills="currentColor"):
+    return f'<g transform="{mark.centred(small, box, fill)}">{leaves(fills, small)}</g>'
 
 
 # ---------------------------------------------------------------- mark
 def build_mark():
     pre = "m-"
-    out("mark/thyme-mark.svg", svg(grads("paper", pre) + mark_group(day=f"url(#{pre}day)", leaf=f"url(#{pre}leaf)"), 1024,
+    out("mark/thyme-mark.svg", svg(grads("paper", pre) + mark_group(fills=shaded(pre)), 1024,
                                    title="Thyme mark, full colour"))
-    out("mark/thyme-mark-flat.svg", svg(mark_group(day=TOK["terracotta"], leaf=TOK["sage_deep"]), 1024,
+    out("mark/thyme-mark-flat.svg", svg(mark_group(fills=THEME["paper"]["flat"]), 1024,
                                         title="Thyme mark, flat colour"))
-    out("mark/thyme-mark-mono-dark.svg", svg(mark_group(day=TOK["ink"], leaf=TOK["ink"]), 1024, title="Thyme mark, ink"))
-    out("mark/thyme-mark-mono-light.svg", svg(mark_group(day=TOK["paper"], leaf=TOK["paper"]), 1024, title="Thyme mark, paper"))
+    out("mark/thyme-mark-mono-dark.svg", svg(mark_group(fills=TOK["ink"]), 1024, title="Thyme mark, ink"))
+    out("mark/thyme-mark-mono-light.svg", svg(mark_group(fills=TOK["paper"]), 1024, title="Thyme mark, paper"))
     out("mark/thyme-mark-currentcolor.svg", svg(mark_group(), 1024, title="Thyme mark, currentColor"))
     pre = "r-"
     out("mark/thyme-mark-reversed.svg", svg(
         grads("walnut", pre) + f'<rect width="1024" height="1024" fill="{TOK["walnut"]}"/>'
-        + mark_group(fill=0.70, day=f"url(#{pre}day)", leaf=f"url(#{pre}leaf)"), 1024, title="Thyme mark, reversed on walnut"))
-    pre = "s-"
-    out("mark/thyme-mark-small.svg", svg(grads("paper", pre) + mark_group(True, 0.94, day=f"url(#{pre}day)", leaf=f"url(#{pre}leaf)", nudge=0),
+        + mark_group(fill=0.70, fills=shaded(pre)), 1024, title="Thyme mark, reversed on walnut"))
+    out("mark/thyme-mark-small.svg", svg(mark_group(True, 0.94, fills=THEME["paper"]["flat"]),
                                          1024, title="Thyme mark, small-size cut"))
-    out("mark/thyme-mark-small-mono.svg", svg(mark_group(True, 0.94, nudge=0), 1024, title="Thyme mark, small-size cut, currentColor"))
+    out("mark/thyme-mark-small-mono.svg", svg(mark_group(True, 0.94), 1024, title="Thyme mark, small-size cut, currentColor"))
 
 
 # ---------------------------------------------------------------- wordmark and lockups
@@ -119,7 +134,7 @@ def build_wordmark(font):
 
 
 def lockup(W, theme, stacked=False):
-    """Mark + wordmark. Spacing is a multiple of the mark's gap width (the 'now' line)."""
+    """Mark + wordmark. Spacing is a multiple of the mark's gap width (the space across the stem)."""
     x0b, y0b, x1b, y1b = mark.bbox_points(False)
     mw, mh = x1b - x0b, y1b - y0b
     cap = W["cap"]
@@ -127,13 +142,12 @@ def lockup(W, theme, stacked=False):
     gap = mark.params(False)["gap"] * s
     th = THEME[theme]
     pre = f"l{theme[0]}{'s' if stacked else 'h'}-"
-    p = mark.parts(False)
     ink = TOK["ink"] if theme == "paper" else TOK["paper_text"]
-    mark_svg = (f'<path fill="url(#{pre}day)" d="{p["day"]}"/><path fill="url(#{pre}leaf)" d="{p["leaf"]}"/>')
+    mark_svg = leaves(shaded(pre))
     defs = grads(theme, pre)
-    pad = 6 * gap
+    pad = 4 * gap
     if not stacked:
-        space = 5 * gap
+        space = 3.5 * gap
         width = pad + mw * s + space + W["w"] + pad
         height = pad + max(mh * s, W["h"]) + pad
         base_y = pad + (max(mh * s, W["h"]) - W["h"]) / 2 - W["y0"]
@@ -141,7 +155,7 @@ def lockup(W, theme, stacked=False):
         g_mark = f'<g transform="translate({f(pad)} {f(mark_ty)}) scale({s:.5f}) translate({f(-x0b)} {f(-y0b)})">{mark_svg}</g>'
         g_word = f'<path fill="{ink}" transform="translate({f(pad + mw * s + space - W["x0"])} {f(base_y)})" d="{W["d"]}"/>'
     else:
-        space = 4 * gap
+        space = 3 * gap
         width = pad + max(mw * s, W["w"]) + pad
         height = pad + mh * s + space + W["h"] + pad
         g_mark = (f'<g transform="translate({f((width - mw * s) / 2)} {f(pad)}) scale({s:.5f}) translate({f(-x0b)} {f(-y0b)})">'
@@ -166,12 +180,14 @@ def app_tile(theme="paper", small=False, edge_w=14, fill=0.60):
     th = THEME[theme]
     edge = f' stroke="{th["edge"]}" stroke-width="{edge_w}"' if th["edge"] else ""
     tile = f'<rect x="72" y="72" width="880" height="880" rx="208" fill="url(#{pre}tile)"{edge}/>'
-    return grads(theme, pre) + tile + mark_group(small, fill, day=f"url(#{pre}day)", leaf=f"url(#{pre}leaf)", nudge=0)
+    return grads(theme, pre) + tile + mark_group(small, fill, fills=th["flat"] if small else shaded(pre))
 
 
 def small_colour(size):
-    """Hand-tuned colour app icon for 16-24 px: the small-cut mark alone, flat colours, no tile."""
-    return svg(mark_group(True, 0.98 if size <= 16 else 0.94, box=1024, day=TOK["terracotta"], leaf=TOK["sage_deep"], nudge=0)
+    """Hand-tuned colour app icon for 16-24 px: the small-cut mark alone, flat colours, no tile.
+
+    With no tile behind it, it has to show on light and dark panels, so its plums are lighter than the mark's."""
+    return svg(mark_group(True, 0.98 if size <= 16 else 0.94, box=1024, fills=PANEL_FLAT)
                .replace('<g transform="', '<g transform="scale(' + f"{size / 1024:.6f}" + ') ', 1), size, size,
                "Thyme")
 
@@ -180,7 +196,7 @@ def symbolic(size):
     """Breeze-style symbolic icon: 1 px margin at 16, 3 px at 22, 22 drawing shifted 1 px at 24."""
     content, margin = {16: (14, 1), 22: (16, 3), 24: (16, 4)}[size]
     k = content / 1024
-    g = mark_group(True, 1.0, nudge=0).replace('fill="currentColor"', 'fill="currentColor" class="ColorScheme-Text"')
+    g = mark_group(True, 1.0).replace('fill="currentColor"', 'fill="currentColor" class="ColorScheme-Text"')
     g = g.replace('<g transform="', f'<g transform="translate({margin} {margin}) scale({k:.6f}) ', 1)
     style = ('<defs id="defs3051"><style type="text/css" id="current-color-scheme">'
              '.ColorScheme-Text { color:#232629; }</style></defs>')
