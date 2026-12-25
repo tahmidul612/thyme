@@ -31,6 +31,20 @@ pub struct Config {
 #[error("invalid config: {0}")]
 pub struct ConfigError(#[from] toml::de::Error);
 
+impl ConfigError {
+    /// One line for a status message, such as ``line 4: unknown field `name` ``.
+    /// `text` is the config that failed to parse.
+    pub fn summary(&self, text: &str) -> String {
+        let what = self.0.message().lines().next().unwrap_or("not valid TOML");
+        // The list of every valid key is for the log, not a one-line status.
+        let what = what.split(", expected ").next().unwrap_or(what);
+        match self.0.span().and_then(|s| text.get(..s.start)) {
+            Some(before) => format!("line {}: {what}", before.matches('\n').count() + 1),
+            None => what.to_owned(),
+        }
+    }
+}
+
 impl Config {
     /// Parse TOML text.
     ///
@@ -335,6 +349,8 @@ email = "someone@example.com"
 
     #[test]
     fn unknown_key_is_rejected() {
-        assert!(Config::from_toml("[lock]\ntitels = true\n").is_err());
+        let text = "[lock]\nheadings = true\n";
+        let e = Config::from_toml(text).unwrap_err();
+        assert_eq!(e.summary(text), "line 2: unknown field `headings`");
     }
 }
