@@ -39,11 +39,16 @@ jobs:
         run: >-
           pacman -Syu --noconfirm --needed
           git bash diffutils python python-dbus python-gobject dbus qt6-declarative qt6-5compat qt6-svg
+          rust gcc cmake make perl
           kirigami libplasma plasma-workspace kcmutils kpackage
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: plasma/tests/run.sh
+      - run: cargo build --locked -p thymed
+      - run: |
+          export THYMED="$PWD/target/debug/thymed"
+          test -x "$THYMED"
+          plasma/tests/run.sh
 
   binaries:
     name: Binaries (${{ matrix.arch }})
