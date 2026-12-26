@@ -30,7 +30,7 @@ Item {
         return stale ? Util.faded(c) : c
     }
     readonly property string fill: past ? Util.mix(base, tokens.surface, 0.35) : base
-    readonly property color textColor: suggested ? tokens.accentText : (busy ? tokens.fg3 : (past ? tokens.fg : Util.inkOn(fill)))
+    readonly property color textColor: suggested ? tokens.accentText : (busy ? tokens.fg3 : Util.inkOn(fill))
     readonly property string timeRange: (entry.start || "") + " – "
                                         + (entry.end_day_label ? entry.end_day_label + (entry.end !== "24:00" ? " " + entry.end : "") : (entry.end || ""))
 

@@ -21,7 +21,7 @@ Column {
     // The desktop card shows only the account notice.
     property bool attentionOnly: false
     property OverdueMover mover: null
-    readonly property bool pileUp: !attentionOnly && (overdue >= 3 || mover !== null && mover.phase !== "idle")
+    readonly property bool pileUp: !attentionOnly && (overdue >= 3 || mover !== null && (mover.offered || mover.phase !== "idle"))
     readonly property bool hasAny: needsAttention || pileUp || !attentionOnly && drift.length > 0
 
     spacing: 8

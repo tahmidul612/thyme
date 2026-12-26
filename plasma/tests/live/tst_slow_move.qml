@@ -41,7 +41,7 @@ TestCase {
         compare(client.day.sync.state, "ok", "the day is still live")
         tryCompare(mover, "phase", "idle", 20000)
         compare(mover.results.length, 1)
-        compare(mover.results[0][0], "Moved 5 tasks to today.")
-        compare(mover.results[0][1], true)
+        compare(mover.results[0][0], "No movable overdue tasks remain.")
+        compare(mover.results[0][1], false)
     }
 }

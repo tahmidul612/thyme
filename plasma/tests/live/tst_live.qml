@@ -99,6 +99,20 @@ TestCase {
         tryVerify(() => lock.ready, 5000, "the lock screen gets its snapshot")
     }
 
+    function test_silent_sync_age() {
+        const c = ready()
+        const p = createTemporaryObject(popupC, tc, { client: c })
+        c.lastSync = { state: "ok", updated_min_ago: null, message: null }
+        c.lastOkMs = Date.now() - 125000
+        c.trouble("silent")
+        compare(c.day.sync.updated_min_ago, null)
+        verify(shownText(p).some(t => String(t).indexOf("Not answering") >= 0))
+        verify(!shownText(p).some(t => String(t).indexOf("updated just now") >= 0))
+        c.lastSync = { state: "ok", updated_min_ago: 0, message: null }
+        c.trouble("silent")
+        compare(c.day.sync.updated_min_ago, 2)
+    }
+
     function test_bad_payloads_keep_the_last_day_data() {
         return ["malformed", "truncated", "empty", "null", "error"].map(f => ({ tag: f }))
     }

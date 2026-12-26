@@ -58,6 +58,7 @@ TestCase {
     Component { id: hC; CompactHorizontal { height: 28; width: implicitWidth } }
     Component { id: vC; CompactVertical { width: 56; height: 420 } }
     Component { id: tipC; ToolTipView {} }
+    Component { id: timelineBlockC; TimelineBlock { width: 200; height: 80 } }
 
     function init() {
         failOnWarning(/.*/)
@@ -546,8 +547,11 @@ TestCase {
             check("ink on " + c, Util.inkOn(c), c, 4.5)
             check("ink on stale " + c, Util.inkOn(Util.faded(c)), Util.faded(c), 4.5)
         }
-        for (const c of [t.calWork, t.calHome, t.calTask, "#0b3d91", "#ffe082"])
-            check("past " + c, t.fg, Util.mix(c, t.surface, 0.35), 4.5)
+        for (const c of [t.calWork, t.calHome, t.calTask, "#0b3d91", "#ffe082", "#ffffff"]) {
+            const block = make(timelineBlockC, { tokens: F.tokens(t),
+                                                 entry: { kind: "event", color: c, title: "Event", start: "09:00", end: "10:00" }, past: true })
+            check("past " + c, String(block.textColor), block.fill, 4.5)
+        }
         // Any Plasma accent the user follows.
         for (const c of ["#3daee9", "#81a1c1", "#ffff00", "#1d1d6b"])
             check("accent " + c, Util.readable(c, Util.mix(c, t.surface, 0.16), t.fg, 4.5), Util.mix(c, t.surface, 0.16), 4.5)
@@ -735,6 +739,20 @@ TestCase {
         compare(findChild(moveHost("popup", all, fakeActions(true)), "movePress").text, "Move all 5 to today")
     }
 
+    function test_move_overdue_small_counts() {
+        for (const count of [1, 2]) {
+            const day = Sc.dayOverdue(dayFixture)
+            day.overdue = count
+            day.overdue_movable = count
+            const v = moveHost("popup", day, fakeActions(true))
+            verify(findChild(v, "overdueBanner").visible)
+            const button = findChild(v, "movePress")
+            verify(button.visible)
+            mouseClick(button)
+            verify(button.text.indexOf("Yes, move") === 0)
+        }
+    }
+
     Component {
         id: moverC
         OverdueMover {
@@ -755,8 +773,8 @@ TestCase {
     function test_mover_reports_honestly_data() {
         return [
             { tag: "all", args: [5, true, false], says: "Moved 5 tasks to today.", complete: true },
-            { tag: "some", args: [3, true, false], says: "Moved 3 of 5 tasks to today. The others kept their dates.", complete: false },
-            { tag: "none", args: [0, true, false], says: "No tasks were moved. They all kept their dates.", complete: false },
+            { tag: "some", args: [3, true, false], says: "Moved 3 of 5 tasks to today. The rest could not be confirmed; check your list.", complete: false },
+            { tag: "none", args: [0, true, false], says: "No moves could be confirmed. Check your list before trying again.", complete: false },
             { tag: "gone", args: [false, false, false], says: "Thyme stopped answering, so only some tasks may have moved. Check your list before trying again.", complete: false }
         ]
     }
@@ -776,8 +794,17 @@ TestCase {
         compare(m.label, "Moved 2 of 5…")
         compare(m.said.length, 0)
         m.movable = 0
-        compare(m.said[0][0], "Moved 5 tasks to today.")
+        compare(JSON.stringify(m.said), JSON.stringify([["No movable overdue tasks remain.", false]]))
         compare(m.phase, "idle")
+    }
+
+    function test_mover_timeout_after_count_reaches_zero() {
+        let answer
+        const m = started({ moveOverdue: done => { answer = done } })
+        m.movable = 0
+        answer(false, false, true)
+        compare(m.phase, "idle")
+        compare(JSON.stringify(m.said), JSON.stringify([["No movable overdue tasks remain.", false]]))
     }
 
     // The question names a number; if that changes, it is asked again.

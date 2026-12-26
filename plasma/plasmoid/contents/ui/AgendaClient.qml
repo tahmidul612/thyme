@@ -102,7 +102,7 @@ Item {
         if (day) {
             const before = lastSync ? lastSync.updated_min_ago : null
             const since = Math.floor((Date.now() - lastOkMs) / 60000)
-            day = Object.assign({}, day, { sync: { state: "silent", updated_min_ago: (before || 0) + since, message: null } })
+            day = Object.assign({}, day, { sync: { state: "silent", updated_min_ago: before === null || before === undefined ? null : before + since, message: null } })
         }
     }
 

@@ -82,9 +82,9 @@ Item {
         if (moved >= total)
             end(i18np("Moved %1 task to today.", "Moved %1 tasks to today.", moved), true)
         else if (moved > 0)
-            end(i18n("Moved %1 of %2 tasks to today. The others kept their dates.", moved, total), false)
+            end(i18n("Moved %1 of %2 tasks to today. The rest could not be confirmed; check your list.", moved, total), false)
         else
-            end(i18n("No tasks were moved. They all kept their dates."), false)
+            end(i18n("No moves could be confirmed. Check your list before trying again."), false)
     }
 
     function end(text, complete) {
@@ -97,10 +97,10 @@ Item {
         if (phase === "confirm" && movable !== total)
             phase = "idle"
         else if (phase === "waiting")
-            movable === 0 ? report(total) : giveUp.restart()
+            movable === 0 ? end(i18n("No movable overdue tasks remain."), false) : giveUp.restart()
     }
 
-    onPhaseChanged: if (phase === "waiting" && movable === 0) report(total)
+    onPhaseChanged: if (phase === "waiting" && movable === 0) end(i18n("No movable overdue tasks remain."), false)
 
     // An unanswered question goes away.
     Timer {
