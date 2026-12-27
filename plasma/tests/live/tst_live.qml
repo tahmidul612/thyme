@@ -225,7 +225,7 @@ TestCase {
         return [
             { tag: "none", says: "Moved 5 tasks to today.", left: 0 },
             { tag: "partial", says: "Moved 3 of 5 tasks", left: 2 },
-            { tag: "refuse", says: "No tasks were moved", left: 5 },
+            { tag: "refuse", says: "No moves could be confirmed", left: 5 },
             { tag: "error", says: "stopped answering", left: 5 }
         ]
     }
