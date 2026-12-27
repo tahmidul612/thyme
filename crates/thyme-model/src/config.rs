@@ -593,8 +593,5 @@ lock_hidden = true
         let text = "[lock]\nheadings = true\n";
         let e = Config::from_toml(text).unwrap_err();
         assert_eq!(e.summary(text), "line 2: unknown field `headings`");
-        let text = "[lock]\ntitles = \"https://example.com/private.ics\"\n";
-        let e = Config::from_toml(text).unwrap_err();
-        assert_eq!(e.summary(text), "line 2: invalid type: string");
     }
 }

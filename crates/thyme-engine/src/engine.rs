@@ -2181,17 +2181,23 @@ impl Engine {
             Ok(cfg) => (cfg, None),
             Err(e) => (&st.cfg, Some(e.to_string())),
         };
-        let names = |of: fn(&Task) -> &[String]| -> Vec<&str> {
-            let all: BTreeSet<&str> = st.tasks.iter().flat_map(of).map(String::as_str).collect();
-            all.into_iter().take(MAX_NAMES).collect()
-        };
+        let open = st.tasks.iter().filter_map(|t| t.project.as_deref());
+        let projects: BTreeSet<&str> = st
+            .projects
+            .values()
+            .flat_map(|p| p.values().map(String::as_str))
+            .chain(open)
+            .collect();
+        let labels = st.tasks.iter().flat_map(|t| &t.labels);
+        let labels: BTreeSet<&str> = labels.map(String::as_str).collect();
         let view = SettingsView::new(
             revision,
             problem,
             cfg,
             |id| st.health.get(id).map(|h| h.state),
-            names(|t| t.project.as_slice()),
-            names(|t| &t.labels),
+            projects.into_iter().take(MAX_NAMES).collect(),
+            labels.into_iter().take(MAX_NAMES).collect(),
+            st.hidden.renamed(&cfg.lock.hidden_projects, &st.projects),
             st.learning_status(),
         );
         serde_json::to_string(&view).map_err(|e| SettingsError::NotSaved(e.to_string()))

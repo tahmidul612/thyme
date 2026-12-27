@@ -16,7 +16,7 @@ use serde_json::{Map, Value as Json, json};
 use thyme_model::ClockTime;
 use thyme_model::config::{AccountConfig, AccountKind, Config, ContextConfig, Dow};
 use thyme_model::ids::PAYLOAD_VERSION;
-use thyme_model::views::{LearningStatus, SyncState};
+use thyme_model::views::{LearningStatus, RenamedProject, SyncState};
 use toml_edit::{
     Array, ArrayOfTables, Decor, DocumentMut, InlineTable, Item, Table, TableLike, Value,
 };
@@ -187,10 +187,12 @@ pub(crate) struct SettingsView<'a> {
     accounts: Vec<AccountView<'a>>,
     projects: Vec<&'a str>,
     labels: Vec<&'a str>,
+    renamed_hidden_projects: Vec<RenamedProject>,
     learning: LearningStatus,
 }
 
 impl<'a> SettingsView<'a> {
+    #[expect(clippy::too_many_arguments, reason = "one per field")]
     pub(crate) fn new(
         revision: String,
         problem: Option<String>,
@@ -198,6 +200,7 @@ impl<'a> SettingsView<'a> {
         state: impl Fn(&str) -> Option<SyncState>,
         projects: Vec<&'a str>,
         labels: Vec<&'a str>,
+        renamed_hidden_projects: Vec<RenamedProject>,
         learning: LearningStatus,
     ) -> Self {
         let accounts = cfg.accounts.iter().map(|a| AccountView {
@@ -218,6 +221,7 @@ impl<'a> SettingsView<'a> {
             accounts: accounts.collect(),
             projects,
             labels,
+            renamed_hidden_projects,
             learning,
         }
     }

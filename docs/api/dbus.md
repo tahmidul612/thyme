@@ -173,6 +173,7 @@ The config file is the only store: `Settings1` edits `config.toml` and the daemo
   "accounts": [{"id": "ics-family", "kind": "todoist|ics|caldav", "name": "Family", "calendar_color": "#87b188",
                 "lock_hidden": false, "disabled": false, "state": "ok|stale|offline|secrets_locked|needs_signin"}],
   "projects": ["Health", "Work"], "labels": ["errand"],
+  "renamed_hidden_projects": [{"hidden_as": "Private", "name": "Health"}],
   "learning": {"enabled": true, "active": false, "events": 12}
 }
 ```
