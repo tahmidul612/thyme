@@ -18,7 +18,8 @@ pub use keyring::KeyringStore;
 pub use secret::{Secret, SecretKey};
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// Errors from a secret store.
 #[derive(Debug, thiserror::Error)]
@@ -55,18 +56,28 @@ pub trait SecretStore {
     async fn put(&self, key: &SecretKey, value: &Secret) -> Result<(), SecretError>;
     /// Delete a secret; deleting a missing one succeeds.
     async fn delete(&self, key: &SecretKey) -> Result<(), SecretError>;
+    /// Whether the store is locked. Never prompts the user, unlike the other
+    /// methods, so it is safe to poll.
+    async fn is_locked(&self) -> Result<bool, SecretError>;
 }
 
-/// In-memory store for tests and demo mode. Never persists anything.
-#[derive(Debug, Default)]
+/// In-memory store for tests and demo mode. Never persists anything. Clones
+/// share their contents.
+#[derive(Debug, Clone, Default)]
 pub struct MemoryStore {
-    inner: Mutex<HashMap<String, Secret>>,
+    inner: Arc<Mutex<HashMap<String, Secret>>>,
+    locked: Arc<AtomicBool>,
 }
 
 impl MemoryStore {
     /// Empty store.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Lock or unlock the store; reads fail while it is locked.
+    pub fn set_locked(&self, locked: bool) {
+        self.locked.store(locked, Ordering::SeqCst);
     }
 
     fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, Secret>> {
@@ -81,7 +92,11 @@ impl MemoryStore {
 // ready future.
 impl SecretStore for MemoryStore {
     fn get(&self, key: &SecretKey) -> impl Future<Output = Result<Option<Secret>, SecretError>> {
-        std::future::ready(Ok(self.map().get(key.account()).cloned()))
+        std::future::ready(if self.locked.load(Ordering::SeqCst) {
+            Err(SecretError::Locked)
+        } else {
+            Ok(self.map().get(key.account()).cloned())
+        })
     }
 
     fn put(
@@ -96,6 +111,10 @@ impl SecretStore for MemoryStore {
     fn delete(&self, key: &SecretKey) -> impl Future<Output = Result<(), SecretError>> {
         self.map().remove(key.account());
         std::future::ready(Ok(()))
+    }
+
+    fn is_locked(&self) -> impl Future<Output = Result<bool, SecretError>> {
+        std::future::ready(Ok(self.locked.load(Ordering::SeqCst)))
     }
 }
 
@@ -127,6 +146,13 @@ impl SecretStore for AnyStore {
         match self {
             Self::Keyring(s) => s.delete(key).await,
             Self::Memory(s) => s.delete(key).await,
+        }
+    }
+
+    async fn is_locked(&self) -> Result<bool, SecretError> {
+        match self {
+            Self::Keyring(s) => s.is_locked().await,
+            Self::Memory(s) => s.is_locked().await,
         }
     }
 }

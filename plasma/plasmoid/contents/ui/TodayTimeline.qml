@@ -15,11 +15,15 @@ Item {
     property var day
     property date now: new Date()
     property var actions
+    property bool stale: false
 
     readonly property real nowMin: Util.nowMinutes(now)
     // Parsed items with their real minutes; the hour range comes from these.
+    // Compared as text, so a poll that changes nothing keeps the blocks (and a
+    // focused Join button) as they are.
+    readonly property string timelineJson: JSON.stringify(day && day.timeline ? day.timeline : [])
     readonly property var items: {
-        const src = day && day.timeline ? day.timeline : []
+        const src = JSON.parse(timelineJson)
         const out = []
         for (const it of src) {
             const s = Util.minutes(it.start)
@@ -32,7 +36,7 @@ Item {
         }
         return out
     }
-    readonly property real minBlockPx: 18
+    readonly property real minBlockPx: 18 * tokens.s
     // Minutes the minimum block height covers; overlap uses the drawn extent,
     // so short back-to-back items split into columns instead of stacking.
     readonly property real minBlockMin: perMin > 0 ? (minBlockPx + 2) / perMin : 15
@@ -50,7 +54,7 @@ Item {
         return Math.min(24, Math.max(h, Math.ceil((nowMin + 1) / 60)))
     }
     readonly property real perMin: height / ((endHour - startHour) * 60)
-    readonly property real gutter: 46
+    readonly property real gutter: 46 * tokens.s
 
     function yAt(min) {
         return (min - startHour * 60) * perMin
@@ -63,6 +67,19 @@ Item {
         if (!joinable || b.kind !== "event")
             return false
         return b.s - nowMin <= 10 && nowMin < b.e
+    }
+
+    signal failed(string text)
+
+    function join(entry) {
+        if (!actions)
+            return
+        actions.join(entry.id, (ok, answered) => {
+            if (answered === false)
+                timeline.failed(i18n("Thyme didn't answer, so “%1” may not have opened.", entry.title))
+            else if (!ok)
+                timeline.failed(i18n("Couldn't open the meeting link for “%1”.", entry.title))
+        })
     }
 
     implicitHeight: 504
@@ -86,11 +103,11 @@ Item {
                 size: 12
                 color: timeline.tokens.fg3
                 y: -height / 2
-                width: 40
+                width: 40 * timeline.tokens.s
             }
             Rectangle {
-                x: 40
-                width: parent.width - 40
+                x: timeline.gutter - 6
+                width: parent.width - x
                 height: 1
                 color: timeline.tokens.line
             }
@@ -106,13 +123,14 @@ Item {
 
             tokens: timeline.tokens
             entry: modelData
+            stale: timeline.stale
             past: modelData.past === true || modelData.e <= timeline.nowMin
             showJoin: timeline.joinVisible(modelData)
             x: timeline.gutter + modelData.lane * laneWidth
             y: timeline.yAt(modelData.s) + 1
             width: laneWidth - (modelData.lanes > 1 ? 4 : 0)
             height: Math.max(timeline.minBlockPx, (modelData.e - modelData.s) * timeline.perMin - 2)
-            onJoinClicked: if (timeline.actions) timeline.actions.join(modelData.id)
+            onJoinClicked: timeline.join(modelData)
         }
     }
 
@@ -125,15 +143,15 @@ Item {
         Accessible.name: i18n("Now, %1", Util.hhmm(timeline.now))
 
         Rectangle {
-            x: 34
+            x: timeline.gutter - 12
             y: -1
-            width: parent.width - 34
+            width: parent.width - x
             height: 2
             color: timeline.tokens.accent
         }
         Rectangle {
             id: nowDot
-            x: 30
+            x: timeline.gutter - 16
             y: -5
             width: 10
             height: 10

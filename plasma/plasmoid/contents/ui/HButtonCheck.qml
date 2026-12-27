@@ -11,15 +11,26 @@ T.AbstractButton {
 
     property var tokens
 
-    implicitWidth: 22
-    implicitHeight: 22
+    implicitWidth: Math.round(22 * tokens.s)
+    implicitHeight: implicitWidth
     hoverEnabled: true
     focusPolicy: Qt.TabFocus
     Accessible.role: Accessible.CheckBox
+    Accessible.checkable: true
     Accessible.checked: checked
+    Accessible.onPressAction: click()
+    Accessible.onToggleAction: click()
+    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click() }
+    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click() }
+
+    FocusRing {
+        shown: check.visualFocus
+        radius: height / 2
+        ringColor: check.tokens.accentText
+    }
 
     background: Rectangle {
-        radius: 11
+        radius: height / 2
         color: check.checked ? check.tokens.accent : "transparent"
         border.width: 1.5
         border.color: check.checked || check.hovered || check.visualFocus ? check.tokens.accent : check.tokens.fg3
@@ -33,7 +44,7 @@ T.AbstractButton {
         Icon {
             anchors.centerIn: parent
             path: Icons.check
-            size: 12
+            size: 12 * check.tokens.s
             strokeWidth: 3.2
             color: check.tokens.accentInk
             opacity: check.checked ? 1 : 0

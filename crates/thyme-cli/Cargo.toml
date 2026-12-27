@@ -18,6 +18,7 @@ rpassword.workspace = true
 serde_json.workspace = true
 thyme-auth.workspace = true
 thyme-model.workspace = true
+thyme-providers.workspace = true
 tokio = { workspace = true, features = ["rt", "macros"] }
 toml_edit.workspace = true
 zbus.workspace = true

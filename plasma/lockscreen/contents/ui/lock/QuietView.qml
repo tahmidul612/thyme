@@ -38,20 +38,20 @@ Item {
             PlainText {
                 id: nextLabel
                 text: qsTr("Next: ")
-                font.pixelSize: 20
+                font.pixelSize: 24
                 color: Theme.nightDim
             }
             PlainText {
                 width: Math.min(implicitWidth, 420)
                 text: Theme.title(quiet.snapshot, quiet.step, "routine")
-                font.pixelSize: 20
+                font.pixelSize: 24
                 color: Theme.nightHi
             }
             NumText {
                 visible: Theme.str(quiet.night.next_routine_time).length > 0
                 anchors.baseline: nextLabel.baseline
                 text: qsTr(" at %1").arg(Theme.str(quiet.night.next_routine_time))
-                numSize: 20
+                numSize: 24
                 color: Theme.nightDim
             }
         }

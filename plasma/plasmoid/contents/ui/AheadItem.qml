@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 // One Ahead row: time, a kind marker (square for tasks, round otherwise), title.
-Row {
+Item {
     id: aheadItem
 
     property var tokens
@@ -12,19 +12,22 @@ Row {
 
     readonly property string kind: item ? item.kind : "task"
 
-    spacing: 0
+    readonly property real timeWidth: 46 * (size / 14) * tokens.s
+
+    implicitHeight: title.implicitHeight
     Accessible.role: Accessible.ListItem
     Accessible.name: (item.time ? item.time + ", " : "") + item.title
 
     Num {
-        width: 46 * (aheadItem.size / 14)
+        anchors.baseline: title.baseline
         tokens: aheadItem.tokens
         text: aheadItem.item.time || ""
         size: aheadItem.size
         color: aheadItem.tokens.fg3
     }
     Rectangle {
-        anchors.verticalCenter: parent.verticalCenter
+        x: aheadItem.timeWidth
+        anchors.verticalCenter: title.verticalCenter
         width: 8
         height: 8
         radius: aheadItem.kind === "task" ? 2 : 4
@@ -32,11 +35,13 @@ Row {
              : (aheadItem.kind === "bin" ? aheadItem.tokens.calWork : aheadItem.tokens.calHome)
     }
     PText {
-        leftPadding: 8
-        width: aheadItem.width - 46 * (aheadItem.size / 14) - 8
+        id: title
+        x: aheadItem.timeWidth + 16
+        width: aheadItem.width - x
         tokens: aheadItem.tokens
         text: aheadItem.item.title
         size: aheadItem.size
-        lineHeight: 1.15
+        topPadding: 1
+        bottomPadding: 1
     }
 }

@@ -19,6 +19,8 @@ Item {
     }
 
     readonly property var next: snapshot.next || null
+    // The daemon's minimal snapshot carries no day at all; don't call that "free".
+    readonly property bool known: next !== null || (snapshot.timeline !== undefined && snapshot.timeline !== null)
     readonly property bool nextToday: next !== null && !next.day_label
     readonly property real nextIn: Theme.minutesUntilNext(snapshot, nowMin)
     readonly property var routine: snapshot.routine || ({})
@@ -67,7 +69,7 @@ Item {
             topPadding: 4
             text: qsTr("Not synced recently")
             font.pixelSize: 15
-            color: Theme.fg4
+            color: Theme.fg3
         }
 
         Repeater {
@@ -101,6 +103,7 @@ Item {
         Item { width: 1; height: 30 }
 
         Rectangle {
+            visible: today.known
             width: parent.width
             height: nextCol.implicitHeight + 40
             radius: 14
@@ -118,12 +121,14 @@ Item {
                 Row {
                     spacing: 0
                     PlainText {
+                        id: nextLead
                         text: today.next ? qsTr("Next · ") : qsTr("Nothing else scheduled")
                         font.pixelSize: 16
                         color: Theme.fg2
                     }
                     NumText {
                         visible: today.next !== null
+                        anchors.baseline: nextLead.baseline
                         // A next event on another day is never "now"; its day shows in the time row.
                         text: isNaN(today.nextIn) ? ""
                               : today.nextIn > 0 ? (today.nextIn < 60 ? qsTr("in %1 min").arg(today.nextIn)
@@ -266,7 +271,7 @@ Item {
                 x: 43
                 width: parent.width - 57
                 anchors.verticalCenter: parent.verticalCenter
-                text: today.snapshot.titles === false ? qsTr("A routine step is overdue") : Theme.str(today.snapshot.drift_alert)
+                text: Theme.showTitles(today.snapshot) ? Theme.str(today.snapshot.drift_alert) : qsTr("A routine step is overdue")
                 font.pixelSize: 16
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
@@ -283,7 +288,7 @@ Item {
                 width: parent.width
                 rank: String(Number(modelData.rank) || index + 1).padStart(2, "0")
                 title: Theme.title(today.snapshot, modelData.title, "task")
-                reason: today.snapshot.titles === false ? "" : Theme.str(modelData.reason)
+                reason: Theme.showTitles(today.snapshot) ? Theme.str(modelData.reason) : ""
                 warn: modelData.warn === true
                 first: index === 0
             }
@@ -298,7 +303,7 @@ Item {
         }
 
         PlainText {
-            visible: today.ranked.length === 0
+            visible: today.known && today.ranked.length === 0
             topPadding: 14
             text: qsTr("Nothing ranked for today")
             font.pixelSize: 17

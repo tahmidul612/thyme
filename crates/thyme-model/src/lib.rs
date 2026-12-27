@@ -10,4 +10,4 @@ pub mod ids;
 pub mod views;
 
 pub use clock::ClockTime;
-pub use domain::{Due, Event, EventWhen, Task};
+pub use domain::{CalendarRef, Due, Event, EventWhen, Task};

@@ -11,6 +11,7 @@ Item {
     property var tokens
     property var week: []
     property var aheadDays: []
+    property bool stale: false
     property real topPadding: 0
 
     readonly property var aheadByDate: {
@@ -21,8 +22,21 @@ Item {
     }
     readonly property int todayIndex: week.findIndex(w => w.is_today)
 
-    implicitHeight: topPadding + 126
+    readonly property real cellHeight: probe.implicitHeight + 16
+
+    implicitHeight: topPadding + cellHeight
     visible: week.length > 0
+
+    // One cell's worth of content, to size the row for the current fonts.
+    Column {
+        id: probe
+        visible: false
+        spacing: 4
+        PText { tokens: strip.tokens; text: "0"; size: 11.5 }
+        Num { tokens: strip.tokens; text: "0"; size: 18 }
+        Item { width: 1; height: 46 }
+        Num { tokens: strip.tokens; text: "0"; size: 11.5 }
+    }
 
     Row {
         y: strip.topPadding
@@ -41,6 +55,8 @@ Item {
                     if (today)
                         return i18n("today")
                     if (past) {
+                        if (!modelData.done && !modelData.missed)
+                            return ""
                         let s = i18n("%1 ✓", modelData.done)
                         if (modelData.missed > 0)
                             s += " " + i18n("%1 ✗", modelData.missed)
@@ -51,13 +67,20 @@ Item {
                 }
 
                 width: (strip.width - 6 * 6) / 7
-                height: 126
+                height: strip.cellHeight
                 radius: 10
                 color: today ? strip.tokens.accentSoft : "transparent"
                 border.width: today ? 1.5 : 0
                 border.color: strip.tokens.accent
                 Accessible.role: Accessible.ListItem
-                Accessible.name: modelData.dow + " " + modelData.day + ", " + i18n("load %1 percent", modelData.load_pct) + (stat ? ", " + stat : "")
+                Accessible.name: {
+                    let s = modelData.dow + " " + modelData.day + ", " + i18n("load %1 percent", modelData.load_pct)
+                    if (past)
+                        s += ", " + i18n("%1 done, %2 missed", modelData.done, modelData.missed)
+                    else if (stat)
+                        s += ", " + stat
+                    return s
+                }
 
                 Column {
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -69,7 +92,7 @@ Item {
                         tokens: strip.tokens
                         text: cell.modelData.dow
                         size: 11.5
-                        color: cell.today ? strip.tokens.accent : strip.tokens.fg3
+                        color: cell.today ? strip.tokens.accentText : strip.tokens.fg3
                     }
                     Num {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -89,8 +112,8 @@ Item {
                             width: parent.width
                             height: parent.height * Math.max(0, Math.min(100, cell.modelData.load_pct)) / 100
                             radius: 5
-                            color: cell.past ? strip.tokens.fg3 : strip.tokens.accent
-                            opacity: cell.past ? 0.5 : 1
+                            color: cell.past ? strip.tokens.fg3 : (strip.stale ? Util.faded(strip.tokens.accent) : strip.tokens.accent)
+                            opacity: cell.past ? 0.7 : 1
                         }
                     }
                     Num {
@@ -98,6 +121,11 @@ Item {
                         tokens: strip.tokens
                         text: cell.stat
                         size: 11.5
+                        width: cell.width - 4
+                        horizontalAlignment: Text.AlignHCenter
+                        fontSizeMode: Text.HorizontalFit
+                        minimumPixelSize: 9
+                        elide: Text.ElideRight
                         color: cell.past && cell.modelData.missed > 0 ? strip.tokens.warn : strip.tokens.fg3
                     }
                 }

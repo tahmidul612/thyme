@@ -1,0 +1,14 @@
+# Not a launcher: it lets Plasma recognise Thyme's notifications. The name of
+# this file is what the daemon sends as the `desktop-entry` hint.
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Thyme
+GenericName=Day Planner
+Comment=Your tasks, calendars and routines, in view
+Icon=io.github.tahmidul612.thyme
+Exec=thyme today
+Terminal=true
+Categories=Office;Calendar;
+NoDisplay=true
+X-GNOME-UsesNotifications=true

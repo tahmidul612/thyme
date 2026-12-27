@@ -7,52 +7,54 @@ import QtQuick
 QtObject {
     readonly property var walnut: ({
         name: "walnut",
-        surface: "#f22a1b13",       // 95 % opaque
-        ink: "#150a06",
+        surface: "#f22a152b",       // 95 % opaque
+        ink: "#160717",
         fg: "#f2eadb",
-        fg2: "#d1c6b3",
-        fg3: "#b3a593",
-        line: "#49392f",
-        track: "#392a21",
-        chip: "#3c2c23",
-        accent: "#ea8b60",
-        accentInk: "#21110a",
-        accentSoft: "#29ea8b60",    // accent at 16 %
-        warn: "#f49194",
-        warnSoft: "#21f49194",      // warn at 13 %
+        fg2: "#d7c3b8",
+        fg3: "#c0a2a6",
+        line: "#50354e",
+        track: "#3b253b",
+        chip: "#422841",
+        accent: "#f0a45e",
+        accentText: "#f3ad6d",      // accent as text: AA on every Hearth surface
+        accentInk: "#210d22",
+        accentSoft: "#29f0a45e",    // accent at 16 %
+        warn: "#f48a95",
+        warnSoft: "#21f48a95",      // warn at 13 %
         ok: "#87b188",
         calWork: "#669ca9",
-        calHome: "#87b188",
-        calTask: "#e3966a",
-        pin: "#d67161",
-        blockInk: "#1d120c",        // text on coloured timeline blocks
-        blockInk2: "#33221a",
-        shadow: "#73140a05"
+        calHome: "#c289b5",
+        calTask: "#ea9764",
+        pin: "#da6377",
+        blockInk: "#180919",        // text on coloured timeline blocks
+        blockInk2: "#2e192f",
+        shadow: "#73140818"
     })
 
     readonly property var paper: ({
         name: "paper",
         surface: "#f7f6eedc",       // 97 % opaque
-        ink: "#3c291e",
-        fg: "#2d1a10",
-        fg2: "#513e31",
-        fg3: "#6a5647",
-        line: "#ddcfbc",
-        track: "#e9dcc8",
-        chip: "#e9dcc8",
-        accent: "#b35025",
+        ink: "#40203f",
+        fg: "#2d142f",
+        fg2: "#543652",
+        fg3: "#6c4c64",
+        line: "#e0cdbe",
+        track: "#ebdbc9",
+        chip: "#ebdbc9",
+        accent: "#783166",
+        accentText: "#6d2a5d",
         accentInk: "#faf5ea",
-        accentSoft: "#1fb35025",    // accent at 12 %
-        warn: "#ac3037",
-        warnSoft: "#1aac3037",      // warn at 10 %
+        accentSoft: "#1f783166",    // accent at 12 %
+        warn: "#af2938",
+        warnSoft: "#1aaf2938",      // warn at 10 %
         ok: "#4a754c",
         calWork: "#5a909d",
-        calHome: "#73a074",
-        calTask: "#c36c36",
-        pin: "#b9473d",
-        blockInk: "#1d120c",
-        blockInk2: "#33221a",
-        shadow: "#4d140a05"
+        calHome: "#bb79a5",
+        calTask: "#d58042",
+        pin: "#bb3f58",
+        blockInk: "#180919",
+        blockInk2: "#2e192f",
+        shadow: "#4d140818"
     })
 
     // Base durations in ms (tokens.md § Motion), before the speed factor.
