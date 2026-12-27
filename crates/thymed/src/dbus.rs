@@ -159,17 +159,20 @@ impl From<SettingsError> for SettingsFault {
 #[interface(name = "io.github.tahmidul612.Thyme.Settings1")]
 impl Settings {
     /// A `SettingsView` JSON string.
-    fn get(&self) -> Result<String, SettingsFault> {
+    async fn get(&self) -> Result<String, SettingsFault> {
+        self.engine.lock_state_told().await;
         Ok(self.engine.settings_json()?)
     }
 
     /// Make `changes` (JSON) if the file is still `revision`.
-    fn apply(&self, revision: String, changes: String) -> Result<String, SettingsFault> {
+    async fn apply(&self, revision: String, changes: String) -> Result<String, SettingsFault> {
+        self.engine.lock_state_told().await;
         Ok(self.engine.apply_settings(&revision, &changes)?)
     }
 
     /// A `CalendarsView` JSON string, from the account's server.
     async fn calendars(&self, account_id: String) -> Result<String, SettingsFault> {
+        self.engine.lock_state_told().await;
         Ok(self.engine.calendars_json(&account_id).await?)
     }
 }

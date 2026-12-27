@@ -59,6 +59,12 @@ const MAX_SLEEP: Duration = Duration::from_mins(15);
 /// Before an action, data older than this is synced again: it could be from
 /// before the computer slept.
 const ACT_ON_DATA_FROM: SignedDuration = SignedDuration::from_secs(10);
+/// How long a `Settings1` call waits for the lock state right after the start.
+/// Short of the 5 s after which the settings page gives up.
+const LOCK_STATE_GRACE: Duration = Duration::from_secs(2);
+/// How long [`Engine::calendars_json`] waits for an account to be connected:
+/// the page asks right after it turned one on.
+const CONNECT_WAIT: Duration = Duration::from_secs(4);
 /// Longest a `CalDAV` server may take to list its calendars. Below the 25 s
 /// after which D-Bus clients give up.
 const CALENDARS_WAIT: Duration = Duration::from_secs(20);
@@ -70,7 +76,7 @@ const LOCK_KEY: &str = "lock_control";
 const HIDDEN_KEY: &str = "hidden_projects";
 /// Kv key of the ledger of sent nudges.
 const NUDGES_KEY: &str = "nudges";
-/// How long after the start nudges wait for the lock state.
+/// How long after the start nudges and the settings wait for the lock state.
 const LOCK_STATE_WAIT: SignedDuration = SignedDuration::from_mins(1);
 /// Kv key of the days the routine log covers.
 const COVERAGE_KEY: &str = "log_coverage";
@@ -185,6 +191,9 @@ pub struct EngineOptions {
     /// The system time zone, re-read while running, for when the config sets
     /// none.
     pub system_zone: fn() -> TimeZone,
+    /// Whether [`Engine::run`] will be told the lock state. Until it is, or
+    /// for a minute at most, the settings count as locked.
+    pub watches_lock: bool,
     /// Why the config file could not be read at start, if it could not. The
     /// engine then runs without accounts, says so, and keeps the cache.
     pub config_error: Option<String>,
@@ -203,6 +212,7 @@ impl Default for EngineOptions {
             open_with_override: None,
             secret_connector: None,
             system_zone: TimeZone::system,
+            watches_lock: false,
             config_error: None,
         }
     }
@@ -306,6 +316,8 @@ pub struct Engine {
     refresh: Notify,
     // The next wake-up may be earlier than the scheduler thinks.
     replan: Notify,
+    // The lock state was reported.
+    lock_told: Notify,
     // Lock before `state`.
     nudges: Mutex<Nudges>,
     reconfigure: AtomicBool,
@@ -379,6 +391,12 @@ impl State {
     /// The learned ranking, unless the config turns it off.
     fn model(&self) -> Option<&LearnedModel> {
         self.cfg.ranking.learn.then(|| self.learning.model())
+    }
+
+    /// Until when the lock state is still being waited for, if it is.
+    fn lock_state_due(&self, now: Timestamp) -> Option<Timestamp> {
+        self.nudges_from
+            .filter(|t| now < *t && t.duration_since(now) <= LOCK_STATE_WAIT)
     }
 
     fn learning_status(&self) -> LearningStatus {
@@ -946,7 +964,9 @@ impl Engine {
             rebuild: Rebuild::No,
             learning: Learning::load(opts.learned_path.clone().filter(|_| !opts.demo)),
             unlocked_at: None,
-            nudges_from: None,
+            nudges_from: opts
+                .watches_lock
+                .then(|| plus(opts.clock.now(), LOCK_STATE_WAIT)),
             nudge_wake: None,
         };
         let engine = Arc::new(Self {
@@ -955,6 +975,7 @@ impl Engine {
             changed: watch::channel(1).0,
             refresh: Notify::new(),
             replan: Notify::new(),
+            lock_told: Notify::new(),
             nudges: Mutex::new(Nudges {
                 nudger,
                 out: None,
@@ -1569,9 +1590,7 @@ impl Engine {
             let now = self.now();
             let mut st = self.st();
             // A longer wait means the clock was set back.
-            let wait = st
-                .nudges_from
-                .filter(|t| now < *t && t.duration_since(now) <= LOCK_STATE_WAIT);
+            let wait = st.lock_state_due(now);
             // Do Not Disturb still has to be ended.
             let idle = n.nudger.idle(&st.cfg) && n.dnd.is_none();
             if wait.is_some() || idle {
@@ -1684,7 +1703,23 @@ impl Engine {
             st.persist_lock();
         }
         drop(st);
+        self.lock_told.notify_waiters();
         self.recompute();
+    }
+
+    /// Wait a moment for the lock state if the daemon has just started. D-Bus
+    /// starts it for a `Settings1` call, which would otherwise come too early.
+    pub async fn lock_state_told(&self) {
+        let told = async {
+            loop {
+                let next = self.lock_told.notified();
+                if self.st().lock_state_due(self.now()).is_none() {
+                    return;
+                }
+                next.await;
+            }
+        };
+        let _ = tokio::time::timeout(LOCK_STATE_GRACE, told).await;
     }
 
     /// The connection of `account`, locked. The accounts may be reconnected
@@ -2235,7 +2270,7 @@ impl Engine {
         let failed = |why: &str| SettingsError::Unavailable(why.to_owned());
         let listed = tokio::time::timeout(CALENDARS_WAIT, async {
             let mut conn = self
-                .connection(account)
+                .connection_soon(account)
                 .await
                 .ok_or_else(|| failed("the account is not connected"))?;
             let AnyProvider::Caldav(p) = &mut conn.provider else {
@@ -2268,12 +2303,29 @@ impl Engine {
         Ok(serde_json::json!({"v": PAYLOAD_VERSION, "calendars": calendars}).to_string())
     }
 
+    /// [`Engine::connection`], waiting for an account that was just turned on.
+    async fn connection_soon(
+        &self,
+        account: &str,
+    ) -> Option<tokio::sync::OwnedMutexGuard<Connection>> {
+        let end = tokio::time::Instant::now() + CONNECT_WAIT;
+        loop {
+            let conn = self.connection(account).await;
+            let on = || self.st().cfg.account(account).is_some_and(|a| !a.disabled);
+            if conn.is_some() || !on() || tokio::time::Instant::now() >= end {
+                return conn;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
     /// Nothing on the lock screen may reach the settings, whoever asks.
     fn settings_open(&self) -> Result<(), SettingsError> {
-        match self.st().locked {
-            Some(true) => Err(SettingsError::ScreenLocked),
-            _ => Ok(()),
+        let st = self.st();
+        if st.locked == Some(true) || st.lock_state_due(self.now()).is_some() {
+            return Err(SettingsError::ScreenLocked);
         }
+        Ok(())
     }
 
     fn config_file(&self) -> Result<settings::File, SettingsError> {

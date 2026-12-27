@@ -13,7 +13,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use thyme_model::ids::{BUS_NAME, CONTROL_IFACE, OBJECT_PATH};
+use thyme_model::ids::{BUS_NAME, CONTROL_IFACE, OBJECT_PATH, SETTINGS_IFACE};
 use zbus::{Connection, connection};
 
 const ACCOUNT: &str = "[[accounts]]\nid = \"cal\"\nkind = \"ics\"\nname = \"Cal\"\n";
@@ -175,6 +175,63 @@ async fn a_logind_session_that_appears_late_is_found() {
         .await
         .expect("the lock state never arrived")
         .unwrap();
+}
+
+struct SlowUser;
+
+#[zbus::interface(name = "org.freedesktop.login1.User")]
+impl SlowUser {
+    #[zbus(property)]
+    async fn display(&self) -> (String, zbus::OwnedObjectPath) {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        ("1".into(), "/session/1".try_into().unwrap())
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_settings_stay_closed_until_the_lock_state_is_known() {
+    // D-Bus can start the daemon for a call made from a locked screen.
+    let home = tempfile::tempdir().unwrap();
+    let (_bus, addr) = bus();
+    let (_system, system) = bus();
+    let _logind = connection::Builder::address(system.as_str())
+        .name("org.freedesktop.login1")
+        .serve_at("/org/freedesktop/login1/user/self", SlowUser)
+        .serve_at("/session/1", FakeSession)
+        .build()
+        .await
+        .unwrap();
+    let _d = Kill(
+        Command::new(env!("CARGO_BIN_EXE_thymed"))
+            .env_clear()
+            .env("DBUS_SESSION_BUS_ADDRESS", &addr)
+            .env("DBUS_SYSTEM_BUS_ADDRESS", &system)
+            .env("HOME", home.path())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let c = connect(&addr).await;
+    let get = || {
+        c.call_method(
+            Some(BUS_NAME),
+            OBJECT_PATH,
+            Some(SETTINGS_IFACE),
+            "Get",
+            &(),
+        )
+    };
+    let end = Instant::now() + Duration::from_secs(5);
+    let error = loop {
+        match get().await {
+            Ok(_) => panic!("the settings were open on a locked screen"),
+            Err(e) if e.to_string().contains("ServiceUnknown") => {}
+            Err(e) => break e,
+        }
+        assert!(Instant::now() < end, "the daemon never came up");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    };
+    assert!(error.to_string().contains("ScreenLocked"), "{error}");
 }
 
 #[test]
