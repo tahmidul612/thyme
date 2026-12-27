@@ -1,0 +1,41 @@
+# Slow checks whose result changes without a commit, or that need a toolchain most machines lack.
+name: Weekly
+
+on:
+  schedule:
+    - cron: "17 5 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  msrv:
+    name: Test (1.95)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # 1.95 is the minimum supported version (rust-version in Cargo.toml; oo7 needs it).
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.95"
+      - name: Install D-Bus
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dbus
+      # The daemon's contract tests need a session bus; dbus-run-session gives the run its own.
+      - run: dbus-run-session -- cargo test --workspace --all-features --locked
+
+  deny:
+    name: Dependency policy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
