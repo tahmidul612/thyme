@@ -350,6 +350,12 @@ fn zone(cfg: &Config, system: fn() -> TimeZone) -> TimeZone {
         .unwrap_or_else(system)
 }
 
+/// The value kept as JSON under `key`, if there is one that can be read.
+fn saved<T: serde::de::DeserializeOwned>(store: &Store, key: &str) -> Option<T> {
+    let json = store.kv_get(key).ok().flatten()?;
+    serde_json::from_str(&json).ok()
+}
+
 fn cap_title(t: &mut String) {
     if let Some((i, _)) = t.char_indices().nth(MAX_TITLE_CHARS) {
         t.truncate(i);
@@ -913,25 +919,11 @@ impl Engine {
             .unwrap_or(local_date(now, &tz));
         let _ = store.prune_log(since);
         let log = store.routine_log_since(since).unwrap_or_default();
-        let lock = store
-            .kv_get(LOCK_KEY)
-            .ok()
-            .flatten()
-            .and_then(|j| serde_json::from_str(&j).ok())
-            .unwrap_or_default();
+        let lock = saved(&store, LOCK_KEY).unwrap_or_default();
         let nudger = Nudger::load(store.kv_get(NUDGES_KEY).ok().flatten().as_deref());
-        let coverage = store
-            .kv_get(COVERAGE_KEY)
-            .ok()
-            .flatten()
-            .and_then(|j| serde_json::from_str(&j).ok())
+        let coverage = saved(&store, COVERAGE_KEY)
             .unwrap_or_else(|| Coverage::from_log(log.iter().map(|e| e.date)));
-        let hidden = store
-            .kv_get(HIDDEN_KEY)
-            .ok()
-            .flatten()
-            .and_then(|j| serde_json::from_str(&j).ok())
-            .unwrap_or_default();
+        let hidden = saved(&store, HIDDEN_KEY).unwrap_or_default();
         let health_rows: HashMap<String, HealthRow> = store
             .load_health()
             .unwrap_or_default()
@@ -964,9 +956,7 @@ impl Engine {
             rebuild: Rebuild::No,
             learning: Learning::load(opts.learned_path.clone().filter(|_| !opts.demo)),
             unlocked_at: None,
-            nudges_from: opts
-                .watches_lock
-                .then(|| plus(opts.clock.now(), LOCK_STATE_WAIT)),
+            nudges_from: opts.watches_lock.then(|| plus(now, LOCK_STATE_WAIT)),
             nudge_wake: None,
         };
         let engine = Arc::new(Self {
