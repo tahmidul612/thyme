@@ -89,6 +89,13 @@ class KcmTest : public QObject
         QVERIFY(item);
         QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, item->mapToScene({item->height() / 2, item->height() / 2}).toPoint());
     }
+    /// KDE's shell takes every save for a success: it clears the flag that
+    /// enables its Apply button when `save` returns.
+    void saveLikeTheShell()
+    {
+        m_kcm->save();
+        m_kcm->setNeedsSave(false);
+    }
     void render(const QString &name)
     {
         const auto dir = qEnvironmentVariable("KCM_RENDERS");
@@ -168,8 +175,8 @@ private Q_SLOTS:
         QTRY_VERIFY(m_kcm->property("ready").toBool());
         set("review.day", u"sat"_s);
         mock("EditFile"); // turns nudges.drift on
-        m_kcm->save();
-        QVERIFY(m_kcm->needsSave());
+        saveLikeTheShell();
+        QTRY_VERIFY2(m_kcm->needsSave(), "the user can press Apply again");
         QVERIFY(m_kcm->property("message").toString().contains(u"changed by another program"_s));
         QCOMPARE(values()[u"nudges.drift"_s].toBool(), true);
         QCOMPARE(values()[u"review.day"_s].toString(), u"sat"_s);
@@ -179,12 +186,24 @@ private Q_SLOTS:
         QCOMPARE(m_kcm->property("message").toString(), QString());
     }
 
+    void asksForNothingWhenTheFileAlreadySaysIt()
+    {
+        QTRY_VERIFY(m_kcm->property("ready").toBool());
+        set("nudges.drift", true);
+        mock("EditFile"); // turns nudges.drift on
+        m_kcm->save();
+        QVERIFY(!m_kcm->needsSave());
+        const auto message = m_kcm->property("message").toString();
+        QVERIFY(message.contains(u"changed by another program"_s));
+        QVERIFY2(!message.contains(u"Apply again"_s), "there is nothing to apply");
+    }
+
     void aRefusedValueStaysOnThePage()
     {
         QTRY_VERIFY(m_kcm->property("ready").toBool());
         set("review.day", u"never"_s);
-        m_kcm->save();
-        QVERIFY(m_kcm->needsSave());
+        saveLikeTheShell();
+        QTRY_VERIFY2(m_kcm->needsSave(), "the user can press Apply again");
         QVERIFY(m_kcm->property("message").toString().contains(u"review.day: "_s));
         QVERIFY(m_kcm->property("ready").toBool());
     }
@@ -243,6 +262,89 @@ private Q_SLOTS:
         m_kcm->push(u"AccountPage.qml"_s, {{u"accountId"_s, u"ics-family"_s}});
         QTRY_VERIFY(find(u"CheckBox"_s, u"Show on the lock screen"_s));
         render(u"account-ics"_s);
+    }
+
+    void aClearedNameGoesBackToTheSavedOne()
+    {
+        QTRY_VERIFY(m_kcm->property("ready").toBool());
+        m_kcm->push(u"AccountPage.qml"_s, {{u"accountId"_s, u"ics-family"_s}});
+        QTRY_VERIFY(find(u"TextField"_s, u"Family"_s));
+        auto field = find(u"TextField"_s, u"Family"_s);
+        click(field);
+        QTRY_VERIFY(field->hasActiveFocus());
+        QTest::keyClick(m_window.get(), Qt::Key_End);
+        for (int i = 0; i < 6; ++i) {
+            QTest::keyClick(m_window.get(), Qt::Key_Backspace);
+        }
+        QCOMPARE(field->property("text").toString(), QString());
+        QTest::keyClick(m_window.get(), Qt::Key_Tab);
+        QCOMPARE(field->property("text").toString(), u"Family"_s);
+        QVERIFY(!m_kcm->needsSave());
+    }
+
+    void nightHoursOffAndOnAreAsBefore()
+    {
+        QTRY_VERIFY(m_kcm->property("ready").toBool());
+        click(find(u"TabButton"_s, u"Lock Screen"_s));
+        const auto night = u"Dim the screen to a clock at night"_s;
+        QTRY_VERIFY(find(u"CheckBox"_s, night));
+        click(find(u"CheckBox"_s, night));
+        QVERIFY(m_kcm->needsSave());
+        QVERIFY(values()[u"lock.night_start"_s].isNull());
+        click(find(u"CheckBox"_s, night));
+        QCOMPARE(values()[u"lock.night_start"_s].toString(), u"23:00"_s);
+        QVERIFY(!m_kcm->needsSave());
+    }
+
+    void offersNamesOfOthersAsPlainText()
+    {
+        QTRY_VERIFY(m_kcm->property("ready").toBool());
+        click(find(u"TabButton"_s, u"Lock Screen"_s));
+        QTRY_VERIFY(find(u"ComboBox"_s, QString()));
+        auto box = find(u"ComboBox"_s, QString());
+        QMetaObject::invokeMethod(box->property("popup").value<QObject *>(), "open");
+        // `find` drops the ampersand.
+        QTRY_VERIFY(find(u"Label"_s, u"<b>Loud</b>  co"_s));
+        render(u"pick-a-project"_s);
+        QCOMPARE(find(u"Label"_s, u"<b>Loud</b>  co"_s)->property("textFormat").toInt(), int(Qt::PlainText));
+    }
+
+    void explainsWhatForgettingMeans()
+    {
+        QTRY_VERIFY(m_kcm->property("ready").toBool());
+        click(find(u"TabButton"_s, u"Ranking and Routine"_s));
+        const auto button = u"Forget What Was Learned…"_s;
+        QTRY_VERIFY(find(u"Button"_s, button));
+        QTest::qWait(50); // the form's layout
+        click(find(u"Button"_s, button));
+        const auto warning = u"Thyme goes back to its plain rules and starts learning again. This happens at once and can't be undone."_s;
+        QTRY_VERIFY(find(QString(), warning));
+        QTest::qWait(400); // the dialog's animation
+        render(u"forget"_s);
+        const auto text = find(QString(), warning);
+        const auto area = text->mapRectToScene(text->boundingRect());
+        QVERIFY2(area.width() > 200 && area.height() >= text->implicitHeight(), "there is room to read it");
+        const auto window = QRectF(QPointF(), m_window->size());
+        QVERIFY(window.contains(area));
+        QVERIFY2(qAbs(area.center().x() - window.center().x()) < 60, "in the middle of the page");
+    }
+
+    void listsTheCalendarsOfAnAccountThatIsTurnedOn()
+    {
+        QTRY_VERIFY(m_kcm->property("ready").toBool());
+        const auto off = [this](bool disabled) {
+            QMetaObject::invokeMethod(m_kcm.get(), "setAccount", Q_ARG(QString, u"caldav-cloud"_s), Q_ARG(QString, u"disabled"_s),
+                                      Q_ARG(QJsonValue, disabled));
+        };
+        off(true);
+        m_kcm->save();
+        m_kcm->push(u"AccountPage.qml"_s, {{u"accountId"_s, u"caldav-cloud"_s}});
+        const auto hint = u"Turn the account on and apply to see its calendars."_s;
+        QTRY_VERIFY(find(u"Label"_s, hint));
+        off(false);
+        QVERIFY2(find(u"Label"_s, hint), "not applied yet");
+        m_kcm->save();
+        QTRY_VERIFY(find(u"Label"_s, u"Personal"_s));
     }
 
     void waitsForTheUnlock()

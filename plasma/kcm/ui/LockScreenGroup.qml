@@ -12,6 +12,10 @@ ColumnLayout {
     readonly property var hiddenProjects: values["lock.hidden_projects"] ?? []
     readonly property bool night: !!values["lock.night_start"] && !!values["lock.night_end"]
 
+    // What night hours start as when they are turned on: the ones just turned
+    // off, if any.
+    property list<string> nightHours: ["22:30", "06:30"]
+
     spacing: Kirigami.Units.largeSpacing
 
     Repeater {
@@ -85,15 +89,18 @@ ColumnLayout {
             text: i18nc("@option:check", "Dim the screen to a clock at night")
             checked: group.night
             onToggled: {
-                kcm.set("lock.night_start", checked ? "22:30" : null);
-                kcm.set("lock.night_end", checked ? "06:30" : null);
+                const on = checked;
+                if (!on)
+                    group.nightHours = [group.values["lock.night_start"], group.values["lock.night_end"]];
+                kcm.set("lock.night_start", on ? group.nightHours[0] : null);
+                kcm.set("lock.night_end", on ? group.nightHours[1] : null);
             }
         }
         TimeRange {
             enabled: group.night
             name: i18nc("@label", "Night hours")
-            from: group.values["lock.night_start"] ?? "22:30"
-            until: group.values["lock.night_end"] ?? "06:30"
+            from: group.values["lock.night_start"] ?? group.nightHours[0]
+            until: group.values["lock.night_end"] ?? group.nightHours[1]
             onFromEdited: time => kcm.set("lock.night_start", time)
             onUntilEdited: time => kcm.set("lock.night_end", time)
         }

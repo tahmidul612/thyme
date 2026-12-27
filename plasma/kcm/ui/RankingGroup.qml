@@ -73,6 +73,8 @@ Kirigami.FormLayout {
         Kirigami.PromptDialog {
             id: confirm
 
+            // Not the button, which would squeeze the dialog to its own size.
+            parent: group.QQC2.Overlay.overlay
             title: i18nc("@title:window", "Forget what was learned?")
             subtitle: i18n("Thyme goes back to its plain rules and starts learning again. This happens at once and can't be undone.")
             standardButtons: Kirigami.Dialog.Cancel

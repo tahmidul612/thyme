@@ -44,7 +44,7 @@ VIEW = {
         {"id": "caldav-cloud", "kind": "caldav", "name": "Cloud", "calendar_color": "#5f8fc0", "lock_hidden": False,
          "disabled": False, "state": "ok"},
     ],
-    "projects": ["Garden", "Health", "Money", "Work"], "labels": ["errand", "routine"],
+    "projects": ["<b>Loud</b> & co", "Garden", "Health", "Money", "Work"], "labels": ["errand", "routine"],
     "renamed_hidden_projects": [{"hidden_as": "Private", "name": "Health"}],
     "learning": {"enabled": True, "active": False, "events": 12},
 }

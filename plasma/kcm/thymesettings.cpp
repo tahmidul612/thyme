@@ -194,6 +194,11 @@ void ThymeSettings::setAccount(const QString &id, const QString &key, const QJso
     edited();
 }
 
+void ThymeSettings::resetAccount(const QString &id, const QString &key)
+{
+    setAccount(id, key, byId(m_view["accounts"_L1].toArray(), id)[key]);
+}
+
 void ThymeSettings::setCalendar(const QString &account, const QString &id, const QString &key, const QJsonValue &value)
 {
     auto edits = m_accounts[account].toObject();
@@ -354,6 +359,9 @@ void ThymeSettings::save()
         Q_EMIT calendarsChanged();
         return;
     }
+    // The shell clears `needsSave` when this returns, whatever happened. Set it
+    // again after that, or its Apply button would stay off.
+    QTimer::singleShot(0, this, &ThymeSettings::edited);
     const auto name = reply.error().name();
     if (name == ERRORS + "Conflict"_L1 || name == ERRORS + "ConfigInvalid"_L1) {
         // Show the file as it is now, with the user's changes still on top.
@@ -362,7 +370,10 @@ void ThymeSettings::save()
             ++m_request;
             accept(now.value());
             if (!readOnly()) {
-                setState(m_state, i18n("The config file was changed by another program, so nothing was saved. This page now shows the new file with your changes still on top. Apply again to save them."));
+                setState(m_state,
+                         needsSave()
+                             ? i18n("The config file was changed by another program, so nothing was saved. This page now shows the new file with your changes still on top. Apply again to save them.")
+                             : i18n("The config file was changed by another program and already has your changes. This page now shows the new file."));
             }
             return;
         }

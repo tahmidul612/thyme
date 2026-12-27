@@ -27,11 +27,26 @@ KCMUtils.SimpleKCM {
             kcm.pop();
     }
 
+    // Not while the account is off, and not before that is saved: the daemon
+    // has no connection to ask yet.
+    function listCalendars(): void {
+        if (hasCalendars && !account.disabled && !kcm.needsSave && listing.loading === undefined)
+            kcm.loadCalendars(accountId);
+    }
+
     // Removed from the file while the page was open. Not at once: the account
     // is also missing for a moment while the page is being made.
     onAccountChanged: Qt.callLater(leaveIfGone)
     Component.onCompleted: if (hasCalendars && !account.disabled) {
         kcm.loadCalendars(accountId);
+    }
+
+    Connections {
+        target: kcm
+
+        function onNeedsSaveChanged(): void {
+            Qt.callLater(page.listCalendars);
+        }
     }
 
     ColumnLayout {
@@ -57,13 +72,16 @@ KCMUtils.SimpleKCM {
 
                 Kirigami.FormData.label: i18nc("@label:textbox", "Name:")
                 maximumLength: 200
-                // Not a binding: this field may hold a name that can't be saved.
-                onSavedChanged: if (text.trim() !== saved) {
+                // Not a binding: this field may hold a name that can't be saved,
+                // or nothing while a new one is typed.
+                onSavedChanged: if (text.trim() !== saved && (text.length > 0 || !activeFocus)) {
                     text = saved;
                 }
                 Component.onCompleted: text = saved
                 onTextEdited: if (text.trim().length > 0) {
                     page.change("name", text.trim());
+                } else {
+                    kcm.resetAccount(page.accountId, "name");
                 }
                 onEditingFinished: text = saved
             }
@@ -131,7 +149,7 @@ KCMUtils.SimpleKCM {
             }
         }
         QQC2.Label {
-            visible: page.hasCalendars && (page.account?.disabled ?? false) && !page.listing.calendars
+            visible: page.hasCalendars && page.listing.loading === undefined
             text: i18n("Turn the account on and apply to see its calendars.")
             color: Kirigami.Theme.disabledTextColor
         }

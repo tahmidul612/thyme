@@ -66,6 +66,23 @@ ColumnLayout {
             model: list.offered
             currentIndex: -1
             Accessible.name: list.addText
+            // The style's own would show markup in a name, pictures included.
+            delegate: QQC2.ItemDelegate {
+                id: option
+
+                required property int index
+                required property string modelData
+
+                width: ListView.view?.width ?? implicitWidth
+                highlighted: field.highlightedIndex === index
+                Accessible.name: modelData
+
+                contentItem: QQC2.Label {
+                    text: option.modelData
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                }
+            }
             onAccepted: list.add()
             onActivated: list.add()
             onModelChanged: {

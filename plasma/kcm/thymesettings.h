@@ -53,6 +53,8 @@ public:
 
     Q_INVOKABLE void set(const QString &key, const QJsonValue &value);
     Q_INVOKABLE void setAccount(const QString &id, const QString &key, const QJsonValue &value);
+    /// Drops the unsaved change of one key.
+    Q_INVOKABLE void resetAccount(const QString &id, const QString &key);
     Q_INVOKABLE void setCalendar(const QString &account, const QString &id, const QString &key, const QJsonValue &value);
     Q_INVOKABLE void loadCalendars(const QString &account);
     /// Takes effect at once, not on Apply.
