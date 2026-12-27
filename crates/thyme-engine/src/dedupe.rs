@@ -23,12 +23,15 @@ fn norm(s: &str) -> String {
         .to_lowercase()
 }
 
-/// Accounts whose events look like a mirror of the Todoist tasks.
-pub fn detect_mirrors(events: &[Event], tasks: &[&Task]) -> HashSet<String> {
+/// An account, or one calendar of an account that has several.
+pub type Source = (String, Option<String>);
+
+/// Calendars whose events look like a mirror of the Todoist tasks.
+pub fn detect_mirrors(events: &[Event], tasks: &[&Task]) -> HashSet<Source> {
     let titles: HashSet<String> = tasks.iter().map(|t| norm(&t.title)).collect();
-    let mut per: HashMap<&str, (usize, usize)> = HashMap::new();
+    let mut per: HashMap<(&str, Option<&str>), (usize, usize)> = HashMap::new();
     for e in events {
-        let entry = per.entry(e.account.as_str()).or_default();
+        let entry = per.entry(e.source()).or_default();
         entry.0 += 1;
         if titles.contains(&norm(&e.title)) {
             entry.1 += 1;
@@ -40,21 +43,24 @@ pub fn detect_mirrors(events: &[Event], tasks: &[&Task]) -> HashSet<String> {
             let ratio = *m as f64 / *n as f64;
             *n >= MIRROR_MIN_EVENTS && ratio >= MIRROR_RATIO
         })
-        .map(|(a, _)| a.to_owned())
+        .map(|((a, c), _)| (a.to_owned(), c.map(str::to_owned)))
         .collect()
 }
 
-/// Drop events of `skip` accounts and merge identical events. `order` gives
+/// Drop events of `skip` calendars and merge identical events. `order` gives
 /// account precedence.
 pub fn dedupe<S: std::hash::BuildHasher>(
     events: Vec<Event>,
-    skip: &HashSet<String, S>,
+    skip: &HashSet<Source, S>,
     order: &[&str],
 ) -> Vec<Event> {
     let rank = |a: &str| order.iter().position(|o| *o == a).unwrap_or(usize::MAX);
     let mut events: Vec<Event> = events
         .into_iter()
-        .filter(|e| !skip.contains(&e.account))
+        .filter(|e| {
+            let (a, c) = e.source();
+            !skip.contains(&(a.to_owned(), c.map(str::to_owned)))
+        })
         .collect();
     events.sort_by_key(|e| rank(&e.account));
     let mut seen = HashSet::new();
@@ -85,6 +91,7 @@ mod tests {
             url: None,
             busy_only: false,
             recurring: false,
+            calendar_ref: None,
         }
     }
 
@@ -102,6 +109,9 @@ mod tests {
             duration_min: None,
             recurring: false,
             recurrence: None,
+            due_zone: None,
+            project_id: None,
+            assigned_to_other: false,
         }
     }
 
@@ -133,7 +143,30 @@ mod tests {
             ev("real", "Gym", 6),
         ];
         let m = detect_mirrors(&events, &refs);
-        assert!(m.contains("mirror"));
-        assert!(!m.contains("real"));
+        assert!(m.contains(&("mirror".to_owned(), None)));
+        assert!(!m.contains(&("real".to_owned(), None)));
+    }
+
+    #[test]
+    fn a_mirror_among_the_calendars_of_one_account_is_found_alone() {
+        let tasks = [task("Laundry"), task("Bins"), task("Call mum")];
+        let refs: Vec<&Task> = tasks.iter().collect();
+        let of = |id: &str, title: &str, h| Event {
+            calendar_ref: Some(thyme_model::CalendarRef {
+                id: id.into(),
+                own: true,
+            }),
+            ..ev("cloud", title, h)
+        };
+        let events = vec![
+            of("todoist", "Laundry", 1),
+            of("todoist", "Bins", 2),
+            of("todoist", "Call mum", 3),
+            of("home", "Dinner", 5),
+        ];
+        let m = detect_mirrors(&events, &refs);
+        let left = dedupe(events, &m, &["cloud"]);
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].title, "Dinner");
     }
 }

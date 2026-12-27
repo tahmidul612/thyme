@@ -6,3 +6,4 @@
 
 pub mod dbus;
 pub mod logind;
+pub mod notify;

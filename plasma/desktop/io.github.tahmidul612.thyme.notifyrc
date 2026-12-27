@@ -1,0 +1,7 @@
+# Lists Thyme under System Settings → Notifications. Plasma leaves out desktop
+# files marked NoDisplay, but not an application named here by DesktopEntry.
+[Global]
+Name=Thyme
+Comment=Reminders about your day
+IconName=io.github.tahmidul612.thyme
+DesktopEntry=io.github.tahmidul612.thyme

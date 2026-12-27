@@ -8,11 +8,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-chrono.workspace = true
 futures-util.workspace = true
 jiff.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
-rrule.workspace = true
+roxmltree.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

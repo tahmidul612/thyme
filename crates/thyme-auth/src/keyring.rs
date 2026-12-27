@@ -91,4 +91,8 @@ impl SecretStore for KeyringStore {
             .await
             .map_err(|e| backend(&e))
     }
+
+    async fn is_locked(&self) -> Result<bool, SecretError> {
+        self.keyring.is_locked().await.map_err(|e| backend(&e))
+    }
 }

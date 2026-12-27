@@ -8,7 +8,8 @@
 #   - the only D-Bus call is LockView1.Snapshot, made from Agenda.qml;
 #   - no input, focus, console output, quitting, processes, file or network reads;
 #   - all text is Text.PlainText, through PlainText.qml;
-#   - no compiled plugins.
+#   - no compiled plugins;
+#   - pictures are two named previews, which no greeter file may refer to.
 # config.qml runs in System Settings, not the greeter, and is exempt by name.
 #
 # usage: scripts/check-lockscreen.sh [PACKAGE_DIR] [IDS_JS]
@@ -27,10 +28,11 @@ err() { printf 'check-lockscreen: %s\n' "$*" >&2; fail=1; }
 # Greeter files: every .qml/.js under contents/ui except config.qml.
 mapfile -t files < <(find "$ui" -type f \( -name '*.qml' -o -name '*.js' \) ! -path "$ui/config.qml" | sort)
 
-# Strip // comments (whole-line and trailing) so prose can't trip or hide a rule.
+# Strip // comments so prose can't trip a rule. A trailing comment is stripped
+# only when no quote precedes it, so code after a string holding ` //` stays visible.
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-strip() { sed -E -e 's#^[[:space:]]*//.*$##' -e 's#[[:space:]]+//[^"]*$##' "$1"; }
+strip() { sed -E -e 's#^[[:space:]]*//.*$##' -e "s#^([^\"'\`]*)[[:space:]]//.*\$#\1#" "$1"; }
 for f in "${files[@]}"; do
     rel="${f#"$ui"/}"
     mkdir -p "$tmp/$(dirname "$rel")"
@@ -74,7 +76,8 @@ if grep -qE '^[[:space:]]*import' "$ids"; then err "$ids: must import nothing"; 
 
 # 4. Banned constructs.
 banned=(
-    'console\.' 'Qt\.quit' 'Qt\.exit' 'Qt\.openUrlExternally' 'Qt\.createQmlObject' 'Qt\.createComponent' 'Qt\.include'
+    '\bconsole\b' '\bprint[[:space:]]*\(' '\bquit\b' '\beval\b' '\bFunction\b' '\bWorkerScript\b' '\bLoggingCategory\b'
+    'Accessible\.on[A-Z]' '`' '\bQt([^.A-Za-z0-9_]|$)' 'Qt\.quit' 'Qt\.exit' 'Qt\.openUrlExternally' 'Qt\.createQmlObject' 'Qt\.createComponent' 'Qt\.include'
     '\bMouseArea\b' '\bTapHandler\b' '\bDragHandler\b' '\bHoverHandler\b' '\bPointHandler\b' '\bWheelHandler\b'
     '\bPinchHandler\b' '\bFlickable\b' '\bKeys\.' '\bShortcut\b' '\bfocus[[:space:]]*:' 'forceActiveFocus'
     'activeFocusOnTab' '\bFocusScope\b'
@@ -82,6 +85,7 @@ banned=(
     '\bTextInput\b' '\bTextEdit\b' '\bTextField\b' '\bTextArea\b' 'Text\.RichText' 'Text\.StyledText'
     'Text\.MarkdownText' 'Text\.AutoText' 'onLinkActivated' '\bImage\b' '\bAnimatedImage\b' '\bWebEngine' '\bWebView\b'
     'file:' 'https?:' '\bSystemBus\b' 'DBus\.Properties' '\bProperties[[:space:]]*\{' 'registerObject' 'registerService'
+    '\bBorderImage\b' '\bSpriteSequence\b' '\bAnimatedSprite\b' '\bimages/' '\.(png|jpe?g|svgz?|webp|gif|bmp)\b'
     '\bWindow[[:space:]]*\{' '\bApplicationWindow\b' '\bPopup\b' '\bDialog\b' '\bDrawer\b' '\bMenu\b'
     'Qt[[:space:]]*\[' 'grabToImage' 'saveToFile' 'Bus\.call\(' 'Bus\.[A-Za-z]*[Ss]ync\(' 'Qt\.application\.(quit|exit)'
 )
@@ -116,7 +120,12 @@ done
 # 6. No compiled code: only QML, JS, data and the bundled font in the package.
 while IFS= read -r f; do
     err "file type not allowed in the lock package: ${f#"$pkg"/}"
-done < <(find "$pkg" -type f ! \( -name '*.qml' -o -name '*.js' -o -name '*.json' -o -name '*.xml' -o -name qmldir -o -name '*.ttf' -o -name 'OFL.txt' -o -name '*.md' \))
+done < <(find "$pkg" -type f ! \( -name '*.qml' -o -name '*.js' -o -name '*.json' -o -name '*.xml' -o -name qmldir -o -name '*.ttf' -o -name 'OFL.txt' -o -name '*.md' \
+    -o -path "$pkg/contents/images/lock-preview-1920x1080.png" -o -path "$pkg/contents/images/lock-thumbnail-400x250.png" \))
+# The staged package adds two passive preview pictures; they must be real PNG files.
+while IFS= read -r f; do
+    [[ "$(head -c 8 "$f" | od -An -tx1 | tr -d ' \n')" == 89504e470d0a1a0a ]] || err "not a PNG: ${f#"$pkg"/}"
+done < <(find "$pkg" -name '*.png')
 while IFS= read -r q; do
     if grep -qE '^[[:space:]]*(plugin|optional plugin|classname|linktarget)\b' "$q"; then
         err "${q#"$pkg"/}: qmldir must not declare a plugin"

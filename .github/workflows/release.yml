@@ -41,7 +41,10 @@ jobs:
           name="thyme-${TAG#v}-${ARCH}-linux"
           mkdir -p "dist/$name/bin" "dist/$name/scripts"
           cp target/release/thymed target/release/thyme "dist/$name/bin/"
-          cp scripts/install-dev.sh "dist/$name/scripts/"
+          cp scripts/install-dev.sh scripts/install-plasma-dev.sh "dist/$name/scripts/"
+          # The Plasma packages with their icons, ready for install-plasma-dev.sh.
+          plasma/stage.sh --themed-icon "$PWD/dist/$name/plasma/packages"
+          scripts/check-lockscreen.sh "dist/$name/plasma/packages/io.github.tahmidul612.thyme.lock"
           cp -r packaging LICENSE README.md CHANGELOG.md "dist/$name/"
           tar -C dist -czf "$name.tar.gz" "$name"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -105,29 +108,59 @@ jobs:
             echo "CHANGELOG.md has no section for $version" >&2
             exit 1
           fi
-          cat >> notes.md <<'NOTES'
+          sed "s/@VERSION@/$version/g" >> notes.md <<'NOTES'
 
-          ## Install
+          ## Install or upgrade
 
-          Requires KDE Plasma 6 and a Secret Service provider (KWallet or GNOME Keyring).
-
-          **Engine and CLI:** download the tarball for your architecture, then:
+          The same commands do both. You need KDE Plasma 6 and a Secret Service provider (KWallet or GNOME Keyring). Download the `.tar.gz` for your computer (`uname -m` says which), then, in the folder you saved it to:
 
           ```sh
-          tar xf thyme-*-linux.tar.gz && cd thyme-*-linux
+          tar xf thyme-@VERSION@-$(uname -m)-linux.tar.gz
+          cd thyme-@VERSION@-$(uname -m)-linux
           scripts/install-dev.sh --bin-dir bin --enable
+          scripts/install-plasma-dev.sh
           ```
 
-          **Plasma packages:**
+          The first script installs the engine and the `thyme` command, and starts the engine or switches a running one over to this version. The second installs or upgrades the widget and the lock screen, with their icons and Thyme's entry in the notification settings. Your accounts, settings and cache stay.
+
+          **First install:** add an account with `thyme account add todoist`, add the Thyme widget to a panel or the desktop, and pick "Thyme lock screen" under System Settings → Screen Locking → Appearance.
+
+          **Upgrade:** Plasma keeps showing the old widget until it restarts. Log out and in, or run this; your panels disappear for a moment, your windows stay:
+
+          ```sh
+          systemctl --user restart plasma-plasmashell
+          ```
+
+          The lock screen uses the new version the next time you lock.
+
+          ### Only the widget and lock screen
+
+          The two `.plasmoid` files hold just the Plasma packages, without the icons and the notification settings entry. For a first install:
 
           ```sh
           kpackagetool6 -t Plasma/Applet -i io.github.tahmidul612.thyme.clock.plasmoid
           kpackagetool6 -t Plasma/Wallpaper -i io.github.tahmidul612.thyme.lock.plasmoid
           ```
 
-          Then add the Thyme widget to a panel or the desktop, and pick "Thyme lock screen" under System Settings → Screen Locking → Appearance.
+          To upgrade, use `-u`, because `-i` refuses when a version is installed, and then restart Plasma as above:
 
-          Verify downloads with `sha256sum -c SHA256SUMS` and `gh attestation verify <file> --repo tahmidul612/thyme`.
+          ```sh
+          kpackagetool6 -t Plasma/Applet -u io.github.tahmidul612.thyme.clock.plasmoid
+          kpackagetool6 -t Plasma/Wallpaper -u io.github.tahmidul612.thyme.lock.plasmoid
+          ```
+
+          ### Uninstall
+
+          If the lock screen uses Thyme, first pick another wallpaper type under System Settings → Screen Locking → Appearance. Then, in the unpacked folder:
+
+          ```sh
+          scripts/install-plasma-dev.sh --uninstall
+          scripts/install-dev.sh --uninstall
+          ```
+
+          ### Verify the downloads
+
+          `sha256sum --ignore-missing -c SHA256SUMS` and `gh attestation verify <file> --repo tahmidul612/thyme`.
           NOTES
       - name: Publish
         env:

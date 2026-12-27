@@ -4,6 +4,7 @@ import QtQuick
 import QtTest
 import "../../build/io.github.tahmidul612.thyme.lock/contents/ui"
 import "../../build/io.github.tahmidul612.thyme.lock/contents/ui/lock"
+import "../../dev/Scenarios.js" as Sc
 
 Item {
     id: stage
@@ -239,7 +240,129 @@ Item {
             const v = createTemporaryObject(lockViewComp, stage, { view: "today" })
             v.snapshot = { v: 1, state: "day" }
             wait(50)
-            verify(stage.texts(v).indexOf("Free for the rest of the day") >= 0)
+            // Pass 3: no day in the snapshot is not a free day.
+            const shown = stage.texts(v)
+            verify(shown.indexOf("Free for the rest of the day") < 0, shown.join("|"))
+            verify(shown.indexOf("Nothing ranked for today") < 0, shown.join("|"))
+            verify(shown.indexOf("13:42") >= 0)
+        }
+    }
+
+    TestCase {
+        name: "LockStress"
+        when: windowShown
+
+        function init() { failOnWarning(/.*/) }
+
+        function show(snap, view, props) {
+            const v = createTemporaryObject(lockViewComp, stage, Object.assign({ view: view }, props || {}))
+            v.snapshot = snap
+            wait(50)
+            return v
+        }
+
+        // Visible text items with their place in the view.
+        function boxes(item, root, out) {
+            if (!item || !item.visible || item.opacity === 0)
+                return out
+            if (typeof item.text === "string" && item.text.length)
+                out.push({ text: item.text, r: item.mapToItem(root, 0, 0, item.width, item.height) })
+            for (let i = 0; i < item.children.length; ++i)
+                boxes(item.children[i], root, out)
+            return out
+        }
+
+        function test_scenarios_data() {
+            const rows = []
+            for (const f of ["lock-day", "lock-morning", "lock-night", "lock-off"])
+                for (const sc of ["lockLong", "lockEmpty", "lockCrowded", "lockStale", "lockNoTitles"])
+                    for (const v of ["today", "ahead"])
+                        rows.push({ tag: f + "/" + sc + "/" + v, fixture: f, scenario: sc, view: v })
+            return rows
+        }
+        function test_scenarios(data) {
+            const v = show(Sc[data.scenario](stage.fixture(data.fixture)), data.view)
+            for (const b of boxes(v, v, []))
+                verify(b.r.x >= 0 && b.r.x + b.r.width <= 1440 && b.r.y + b.r.height <= 810, "'" + b.text + "' is on the screen: " + b.r)
+        }
+
+        function findLane(item) {
+            if (item.carried !== undefined && item.yAt !== undefined)
+                return item
+            for (let i = 0; i < item.children.length; ++i) {
+                const r = findLane(item.children[i])
+                if (r)
+                    return r
+            }
+            return null
+        }
+
+        function test_crowded_lane_has_no_overlap() {
+            const lane = findLane(show(Sc.lockCrowded(stage.fixture("lock-day")), "today"))
+            const bs = lane.blocks
+            verify(bs.length > 8)
+            for (let i = 0; i < bs.length; ++i)
+                for (let j = i + 1; j < bs.length; ++j)
+                    verify(bs[i].end <= bs[j].start || bs[j].end <= bs[i].start || (bs[i].col !== bs[j].col && bs[i].cols === bs[j].cols),
+                           "blocks " + i + " and " + j)
+            const rows = lane.routineRows
+            for (let i = 1; i < rows.length; ++i)
+                verify(lane.yAt(rows[i].min) - lane.yAt(rows[i - 1].min) >= 16, "routine rows " + i)
+            compare(rows.reduce((n, r) => n + r.parts.length + r.more, 0), lane.routineItems.length, "every step is shown or counted")
+        }
+
+        function test_stale_shows_in_every_view() {
+            for (const c of [["lock-day", "today"], ["lock-day", "ahead"], ["lock-morning", "today"]])
+                verify(stage.texts(show(stage.fixture(c[0]), c[1], { stale: true })).indexOf("Not synced recently") >= 0, c.join("/"))
+        }
+
+        function test_empty_ahead_says_so() {
+            compare(stage.texts(show(Sc.lockEmpty(stage.fixture("lock-day")), "ahead")).filter(t => t === "Nothing planned").length, 3)
+        }
+
+        // Only an explicit `titles: true` shows titles.
+        function test_titles_need_an_explicit_yes_data() {
+            return [{ tag: "missing", v: undefined }, { tag: "null", v: null }, { tag: "string", v: "false" }, { tag: "number", v: 1 }]
+        }
+        function test_titles_need_an_explicit_yes(data) {
+            for (const f of ["lock-day", "lock-morning", "lock-night"]) {
+                for (const view of ["today", "ahead"]) {
+                    const snap = stage.fixture(f)
+                    snap.titles = data.v
+                    const shown = stage.texts(show(snap, view)).join("\n")
+                    for (const t of stage.titles)
+                        verify(shown.indexOf(t) < 0, f + "/" + view + " leaked '" + t + "'")
+                }
+            }
+        }
+
+        function test_unknown_state_is_quiet() {
+            const snap = stage.fixture("lock-day")
+            snap.state = "party"
+            const shown = stage.texts(show(snap, "today"))
+            verify(shown.indexOf("13:42") >= 0 && shown.indexOf("TODAY") < 0, shown.join("|"))
+        }
+
+        // AA for text on the gradient and its brightest glow; 3:1 for the large night text.
+        function test_contrast() {
+            const hex = c => String(c)
+            const mix = (a, b, k) => "#" + [1, 3, 5].map(i => Math.round(parseInt(a.substr(i, 2), 16) * k + parseInt(b.substr(i, 2), 16) * (1 - k)).toString(16).padStart(2, "0")).join("")
+            const ratio = (a, b) => { const x = Theme.luminance(a), y = Theme.luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
+            const glow = mix("#6f3600", hex(Theme.bgTop), 0.38)
+            for (const bg of [hex(Theme.bgTop), glow, hex(Theme.bgBottom)]) {
+                for (const fg of ["fg", "fg2", "fg3", "accent", "warn"])
+                    verify(ratio(hex(Theme[fg]), bg) >= 4.5, fg + " on " + bg + ": " + ratio(hex(Theme[fg]), bg))
+                verify(ratio(hex(Theme.accent), mix(hex(Theme.accent), bg, 0.14)) >= 4.5, "accent on the next card")
+                for (const q of [[0.55, 0.7], [0.40, 0.8]]) {
+                    const dim = mix("#000000", bg, q[0])
+                    for (const fg of ["nightClock", "nightDim", "nightHi"])
+                        verify(ratio(mix(hex(Theme[fg]), dim, q[1]), dim) >= 3, fg + " at " + q + ": " + ratio(mix(hex(Theme[fg]), dim, q[1]), dim))
+                }
+            }
+            for (const bg of [hex(Theme.bgTop), hex(Theme.bgBottom)]) // no glow there
+                verify(ratio(mix(hex(Theme.fg3), bg, Theme.asideOpacity), bg) >= 4.5, "the quieter Ahead on " + bg)
+            for (const c of ["#87b188", "#669ca9", "#e3966a", "#0b3d91", "#7a1f3d", "#ffe082", "#808080"])
+                verify(ratio(Theme.inkOn(c), c) >= 4.5, "ink on " + c)
         }
     }
 
@@ -259,6 +382,32 @@ Item {
             // A bad payload later keeps the last good snapshot.
             verify(!a.accept("{"))
             compare(a.snapshot.state, "day")
+        }
+
+        // Past midnight with no fresh snapshot, yesterday's day gives way to the clock.
+        function test_yesterday_is_not_shown_as_today() {
+            const a = createTemporaryObject(agendaComp, stage)
+            verify(a.accept(JSON.stringify(stage.fixture("lock-day"))))
+            a.snapshotDay -= 1
+            a.tick()
+            compare(a.ready, true, "a snapshot from minutes ago stays while the new one is fetched")
+            a.lastOkMs -= 16 * 60 * 1000
+            a.tick()
+            compare(a.ready, false)
+            verify(a.accept(JSON.stringify(stage.fixture("lock-day"))))
+            compare(a.ready, true)
+        }
+
+        function test_retries_back_off() {
+            const a = createTemporaryObject(agendaComp, stage)
+            a.failures = 0
+            const waits = []
+            for (let i = 0; i < 8; ++i) {
+                a.tryLater()
+                waits.push(a.retryMs)
+            }
+            compare(waits.slice(0, 3).join(), "10000,20000,40000")
+            compare(waits[7], 300000)
         }
 
         // Pass-1 L6: the clock follows the daemon's clock and zone.

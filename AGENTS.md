@@ -6,7 +6,7 @@
 
 ## Status
 
-- Planning phase: `docs/planning/kickoff-prompt.md` drives it. Architecture is undecided until `docs/plan.md` exists and the user approves it.
+- v0.1.0 is released; the project is pre-alpha. Architecture and milestones: `docs/plan.md` (progress in § 9).
 - Product decisions (features, MVP cut, defaults) live in `docs/planning/interview.md`. Follow them unless the user changes them.
 
 ## Commands
@@ -14,7 +14,8 @@
 | Task | Command |
 | --- | --- |
 | Build | `cargo build` |
-| Test | `cargo test --workspace` |
+| Test (Rust) | `cargo test --workspace` |
+| Test (QML, lock-screen checks) | `plasma/tests/run.sh` |
 | Lint | `cargo clippy --workspace --all-targets -- -D warnings` |
 | Format | `cargo fmt --all` |
 | All hooks | `pre-commit run --all-files` (add `--hook-stage pre-push` for clippy + tests) |
@@ -25,6 +26,8 @@
 | --- | --- |
 | KDE lock screen, plasmoids, greeter security | `docs/research/kde-integration.md` |
 | Todoist / Google APIs, OAuth, crates | `docs/research/accounts-and-apis.md` |
+| D-Bus contract between the daemon and its clients | `docs/api/dbus.md` |
+| How the engine and the Plasma parts work, and why | `docs/planning/briefs/*-notes.md` |
 
 ## Security Invariants
 

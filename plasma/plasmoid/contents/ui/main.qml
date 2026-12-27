@@ -28,14 +28,17 @@ PlasmoidItem {
             return darkScheme ? Theme.walnut : Theme.paper
         return Theme.walnut
     }
-    readonly property real motionFactor: cfg.reduceMotion ? 0 : Kirigami.Units.longDuration / 200
+    // Plasma's "instant" speed reports 1 ms rather than 0.
+    readonly property real motionFactor: cfg.reduceMotion || Kirigami.Units.longDuration < 5 ? 0 : Kirigami.Units.longDuration / 200
     readonly property var tokens: {
         const t = Object.assign({}, face)
         if (cfg.followAccent) {
             const hi = Kirigami.Theme.highlightColor
             t.accent = String(hi)
-            t.accentInk = Util.luminance(String(Qt.rgba(hi.r, hi.g, hi.b, 1))) > 0.3 ? "#21110a" : "#faf5ea"
+            const solid = String(Qt.rgba(hi.r, hi.g, hi.b, 1))
+            t.accentInk = Util.inkOn(solid)
             t.accentSoft = String(Qt.alpha(hi, face.name === "paper" ? 0.12 : 0.16))
+            t.accentText = Util.readable(solid, Util.mix(solid, face.surface, 0.16), face.fg, 4.5)
         }
         t.uiFamily = cfg.uiFont || Kirigami.Theme.defaultFont.family
         t.numFamily = cfg.clockFont || (bricolage.status === FontLoader.Ready ? bricolage.name : t.uiFamily)
@@ -48,6 +51,16 @@ PlasmoidItem {
         t.exitDelay = motionFactor > 0 ? m.exitDelay : 0
         t.breathe = motionFactor > 0 ? m.breathe : 0
         t.pillEvery = m.pillEvery
+        return t
+    }
+
+    // In a panel the marks sit on the panel's own colour, not on the card, so
+    // they come from the face made for that brightness.
+    readonly property var panelTokens: {
+        const onPanel = darkScheme ? Theme.walnut : Theme.paper
+        const t = Object.assign({}, tokens, { warn: onPanel.warn, ok: onPanel.ok, calTask: onPanel.calTask, accent: onPanel.accent })
+        if (cfg.followAccent)
+            t.accent = Util.readable(tokens.accent, String(Kirigami.Theme.backgroundColor), String(Kirigami.Theme.textColor), 3)
         return t
     }
 
@@ -78,6 +91,20 @@ PlasmoidItem {
     preferredRepresentation: root.onDesktop ? fullRepresentation : compactRepresentation
     switchWidth: Kirigami.Units.gridUnit * 30
     switchHeight: Kirigami.Units.gridUnit * 20
+
+    // Plasma names the panel button after this, for screen readers.
+    toolTipMainText: {
+        const parts = [i18n("Thyme %1", Util.hhmm(now))]
+        const day = client.running ? client.day : null
+        if (day && day.next)
+            parts.push(i18n("Next: %1 at %2", day.next.title, Util.nextWhen(day.next)))
+        if (day && day.ranked.length)
+            parts.push(i18n("Do next: %1", day.ranked[0].title))
+        if (!client.running)
+            parts.push(i18n("not running"))
+        return parts.join(". ")
+    }
+    activationTogglesExpanded: true
 
     toolTipItem: Rectangle {
         implicitWidth: Math.max(280, tipView.implicitWidth)
@@ -125,7 +152,7 @@ PlasmoidItem {
         Component {
             id: horizontalComponent
             CompactHorizontal {
-                tokens: root.tokens
+                tokens: root.panelTokens
                 day: client.day
                 now: root.now
                 running: client.running
@@ -138,7 +165,7 @@ PlasmoidItem {
         Component {
             id: verticalComponent
             CompactVertical {
-                tokens: root.tokens
+                tokens: root.panelTokens
                 day: client.day
                 now: root.now
                 running: client.running
@@ -182,6 +209,7 @@ PlasmoidItem {
                 now: root.now
                 actions: client
                 running: client.running
+                problem: client.problem
                 onConfigureRequested: Plasmoid.internalAction("configure").trigger()
             }
         }
@@ -195,6 +223,7 @@ PlasmoidItem {
                 now: root.now
                 actions: client
                 running: client.running
+                problem: client.problem
             }
         }
     }

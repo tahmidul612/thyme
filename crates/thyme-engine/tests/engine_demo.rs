@@ -293,7 +293,7 @@ async fn timeline_marks_joinable_events_and_colours_suggestions() {
     assert!(
         tl.iter()
             .filter(|t| t["kind"] == "suggested")
-            .all(|t| t["color"] == "#ea8b60")
+            .all(|t| t["color"] == "#f0a45e")
     );
     let snap = json(&e.snapshot_json());
     assert!(snap["morning"]["top3"][0]["title"].is_string());

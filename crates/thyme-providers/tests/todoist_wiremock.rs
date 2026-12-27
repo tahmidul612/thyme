@@ -170,6 +170,7 @@ async fn reschedule_of_recurring_task_is_refused_without_a_request() {
             &Action::Reschedule {
                 native_id: "i-1".into(),
                 due: Due::Date(jiff::civil::date(2026, 11, 28)),
+                zone: None,
             },
             &TimeZone::UTC,
         )
@@ -198,4 +199,204 @@ fn url_pairs(body: &str) -> Vec<(String, String)> {
     url::form_urlencoded::parse(body.as_bytes())
         .into_owned()
         .collect()
+}
+
+/// Answer the next `times` syncs that send `token`, in mounting order.
+async fn on_token(server: &MockServer, token: &str, status: u16, body: &str, times: u64) {
+    Mock::given(method("POST"))
+        .and(body_string_contains(format!("sync_token={token}&")))
+        .respond_with(ResponseTemplate::new(status).set_body_string(body))
+        .up_to_n_times(times)
+        .expect(times)
+        .mount(server)
+        .await;
+}
+
+const BAD_REQUEST: &str = r#"{"error_tag":"INVALID_ARGUMENT_VALUE","error_code":20,"error":"Invalid argument value","http_code":400}"#;
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_refused_sync_token_starts_one_full_sync() {
+    let server = MockServer::start().await;
+    on_token(&server, "*", 200, FULL, 2).await;
+    on_token(&server, "fixture-sync-token-1", 400, BAD_REQUEST, 1).await;
+    let mut p = provider(&server);
+    p.sync(&ctx()).await.unwrap();
+    let d = p.sync(&ctx()).await.unwrap();
+    assert!(matches!(d.tasks, Some(TaskDelta::Full(t)) if t.len() == 3));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_failed_retry_is_reported_and_the_old_token_is_dropped() {
+    let server = MockServer::start().await;
+    on_token(&server, "*", 200, FULL, 1).await;
+    on_token(&server, "fixture-sync-token-1", 400, BAD_REQUEST, 1).await;
+    // The retry, then the next two syncs: one request each.
+    on_token(&server, "*", 400, BAD_REQUEST, 2).await;
+    on_token(&server, "*", 200, FULL, 1).await;
+    let mut p = provider(&server);
+    p.sync(&ctx()).await.unwrap();
+    for _ in 0..2 {
+        let err = p.sync(&ctx()).await.unwrap_err();
+        assert!(matches!(err, ProviderError::Http(400)), "{err:?}");
+    }
+    p.sync(&ctx()).await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn other_errors_keep_the_sync_token() {
+    let server = MockServer::start().await;
+    on_token(&server, "*", 200, FULL, 1).await;
+    for status in [401, 403, 429, 500, 503] {
+        on_token(&server, "fixture-sync-token-1", status, "{}", 1).await;
+    }
+    on_token(&server, "fixture-sync-token-1", 200, PARTIAL, 1).await;
+    let mut p = provider(&server);
+    p.sync(&ctx()).await.unwrap();
+    for _ in 0..5 {
+        p.sync(&ctx()).await.unwrap_err();
+    }
+    let d = p.sync(&ctx()).await.unwrap();
+    assert!(matches!(d.tasks, Some(TaskDelta::Partial { .. })));
+}
+
+async fn full_sync(items: serde_json::Value) -> Result<Vec<thyme_model::Task>, ProviderError> {
+    let server = MockServer::start().await;
+    let body = serde_json::json!({
+        "sync_token": "t", "full_sync": true, "projects": [], "items": items
+    });
+    on_token(&server, "*", 200, &body.to_string(), 1).await;
+    let delta = provider(&server).sync(&ctx()).await?;
+    let Some(TaskDelta::Full(tasks)) = delta.tasks else {
+        panic!("expected full")
+    };
+    Ok(tasks)
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn odd_fields_with_a_clear_meaning_are_tolerated() {
+    let tasks = full_sync(serde_json::json!([
+        {"id": "1", "content": "a", "labels": null, "checked": null, "is_deleted": null,
+         "priority": null, "due": null, "deadline": null, "duration": null, "project_id": null},
+        {"id": "2", "content": "b", "labels": ["x"], "priority": 99,
+         "duration": {"amount": -5, "unit": "minute"}, "deadline": {"date": null}},
+        {"id": "3", "content": "c", "duration": "long", "priority": -1},
+        {"id": "4", "content": "d", "duration": {"amount": 15, "unit": "minute"}},
+    ]))
+    .await
+    .unwrap();
+    let got: Vec<_> = tasks
+        .iter()
+        .map(|t| (t.title.as_str(), t.labels.len(), t.priority, t.duration_min))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("a", 0, 4, None),
+            ("b", 1, 1, None),
+            ("c", 0, 4, None),
+            ("d", 0, 4, Some(15))
+        ]
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn an_unreadable_item_is_skipped_and_the_rest_sync() {
+    let tasks = full_sync(serde_json::json!([
+        {"id": "1", "content": "good"},
+        {"id": "2", "content": null},
+        {"id": "3", "content": "x", "labels": "private"},
+        {"id": "4", "content": "x", "project_id": 7},
+        {"id": "5", "content": "x", "due": {"date": "2026-11-27", "is_recurring": "maybe"}},
+        {"id": "6", "content": "x", "is_deleted": "yes"},
+        {"content": "x"},
+        "x",
+    ]))
+    .await
+    .unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].title, "good");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_full_sync_with_only_unreadable_items_is_an_error() {
+    let err = full_sync(serde_json::json!([{"id": "1", "content": {"text": "secretword"}}]))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ProviderError::Parse(_)), "{err:?}");
+    assert!(!format!("{err} {err:?}").contains("secretword"));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_deleted_item_is_removed_even_when_the_rest_is_unreadable() {
+    let server = MockServer::start().await;
+    let body = serde_json::json!({
+        "sync_token": "t", "full_sync": false,
+        "items": [
+            {"id": "1", "is_deleted": true, "content": null},
+            {"id": "2", "checked": true, "labels": 3},
+            {"id": "3", "content": null}
+        ]
+    });
+    on_token(&server, "*", 200, &body.to_string(), 1).await;
+    let d = provider(&server).sync(&ctx()).await.unwrap();
+    let Some(TaskDelta::Partial { upsert, remove }) = d.tasks else {
+        panic!("expected partial")
+    };
+    assert_eq!(upsert, []);
+    assert_eq!(remove, ["todoist:1", "todoist:2"]);
+    assert_eq!(d.skipped, ["todoist:3"]);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn odd_values_in_fields_we_can_do_without_keep_the_task() {
+    let server = MockServer::start().await;
+    let due = |date: &str, timezone: serde_json::Value| serde_json::json!({"date": date, "timezone": timezone, "string": 5});
+    let body = |user: serde_json::Value| {
+        serde_json::json!({
+            "sync_token": "t", "full_sync": true, "user": user,
+            "items": [
+                {"id": "nobody", "content": "x", "responsible_uid": null},
+                {"id": "unset", "content": "x", "responsible_uid": ""},
+                {"id": "me", "content": "x", "responsible_uid": "1"},
+                {"id": "other", "content": "x", "responsible_uid": "2"},
+                {"id": "number", "content": "x", "responsible_uid": 1},
+                {"id": "object", "content": "x", "responsible_uid": {"id": "1"}},
+                {"id": "fixed", "content": "x", "due": due("2026-11-27T13:00:00Z", 7.into())},
+                {"id": "floating", "content": "x", "due": due("2026-11-27T13:00:00", 7.into())},
+            ]
+        })
+        .to_string()
+    };
+    // Unless we know who we are, any assignee may be someone else.
+    for (user, theirs) in [
+        (
+            serde_json::json!({"id": "1"}),
+            vec!["number", "object", "other"],
+        ),
+        (
+            serde_json::json!(["odd"]),
+            vec!["me", "number", "object", "other"],
+        ),
+    ] {
+        server.reset().await;
+        on_token(&server, "*", 200, &body(user), 1).await;
+        let d = provider(&server).sync(&ctx()).await.unwrap();
+        assert_eq!(d.skipped, Vec::<String>::new());
+        let Some(TaskDelta::Full(tasks)) = d.tasks else {
+            panic!("expected full")
+        };
+        assert_eq!(tasks.len(), 8);
+        let mut assigned: Vec<&str> = tasks
+            .iter()
+            .filter(|t| t.assigned_to_other)
+            .map(|t| t.native_id.as_str())
+            .collect();
+        assigned.sort_unstable();
+        assert_eq!(assigned, theirs);
+        let find = |id: &str| tasks.iter().find(|t| t.native_id == id).unwrap();
+        let at = Some(Due::At("2026-11-27T13:00:00Z".parse().unwrap()));
+        assert_eq!(find("fixed").due, at);
+        assert!(find("fixed").due_zone.is_some());
+        assert_eq!(find("floating").due_zone, None);
+    }
 }

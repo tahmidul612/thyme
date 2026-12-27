@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
+import "Glyphs.js" as Glyphs
 import "Icons.js" as Icons
 
 // A ranked task: check to complete (the check fills, then the row leaves),
@@ -12,29 +13,48 @@ Item {
     property var tokens
     property var task
     property bool snoozing: false
+    // Set by the list: checked and on its way out. Clearing it brings the row back.
     property bool done: false
+    // The daemon refuses to snooze repeating tasks. One before v0.2 doesn't say
+    // which they are, so the button stays and a refusal is explained.
+    readonly property bool canSnooze: task.recurring !== true
+    readonly property bool holdsFocus: check.activeFocus || snoozeButton.activeFocus || chips.holdsFocus
 
-    signal completeRequested(string taskId)
-    signal snoozeRequested(string taskId, string preset)
+    signal completeRequested()
+    signal snoozeRequested(string preset)
     signal snoozeToggled()
     signal gone(string taskId)
 
-    function leave() {
-        done = true
-        exitAnim.restart()
+    function takeFocus() {
+        check.forceActiveFocus(Qt.TabFocusReason)
     }
 
-    function restore() {
-        exitAnim.stop()
-        done = false
-        opacity = 1
-        slide.x = 0
+    // Deferred: with motion off the exit ends at once, inside `done`'s own binding.
+    onDoneChanged: Qt.callLater(settle)
+
+    function settle() {
+        if (done) {
+            exitAnim.restart()
+        } else {
+            exitAnim.stop()
+            opacity = 1
+            slide.x = 0
+        }
+    }
+
+    // Escape closes the snooze chips first, then (unhandled) the popup.
+    Keys.onEscapePressed: event => {
+        event.accepted = snoozing
+        if (snoozing) {
+            snoozeButton.forceActiveFocus(Qt.TabFocusReason)
+            snoozeToggled()
+        }
     }
 
     objectName: "taskRow-" + (task ? task.task_id : "")
     implicitHeight: col.implicitHeight + 18
     Accessible.role: Accessible.ListItem
-    Accessible.name: task.title + ", " + task.meta
+    Accessible.name: task.title + ", " + (task.overdue ? i18n("overdue") + ", " : "") + task.meta
 
     transform: Translate { id: slide }
 
@@ -60,16 +80,11 @@ Item {
                 tokens: row.tokens
                 checked: row.done
                 Accessible.name: i18n("Complete %1", row.task.title)
-                onClicked: {
-                    if (row.done)
-                        return
-                    row.leave()
-                    row.completeRequested(row.task.task_id)
-                }
+                onClicked: if (!row.done) row.completeRequested()
             }
 
             Column {
-                width: parent.width - check.width - snoozeButton.width - 20
+                width: parent.width - check.width - 10 - (row.canSnooze ? snoozeButton.width + 10 : 0)
                 spacing: 1
 
                 PText {
@@ -91,12 +106,12 @@ Item {
                         visible: row.task.overdue === true
                         anchors.verticalCenter: parent.verticalCenter
                         path: Icons.clock
-                        size: 12
+                        size: 12 * row.tokens.s
                         strokeWidth: 2.4
                         color: row.tokens.warn
                     }
                     PText {
-                        width: parent.width - (row.task.overdue ? 17 : 0)
+                        width: parent.width - (row.task.overdue ? 12 * row.tokens.s + 5 : 0)
                         tokens: row.tokens
                         text: row.task.meta || row.task.reason || ""
                         size: 12
@@ -108,9 +123,10 @@ Item {
             HButton {
                 id: snoozeButton
                 objectName: "snooze"
+                visible: row.canSnooze
                 tokens: row.tokens
                 kind: "ghost"
-                iconPath: Icons.snooze
+                iconPath: Glyphs.snooze
                 tip: i18n("Snooze %1", row.task.title)
                 checkable: false
                 Accessible.description: row.snoozing ? i18n("Snooze options shown") : ""
@@ -119,9 +135,17 @@ Item {
         }
 
         Flow {
-            visible: row.snoozing && !row.done
-            x: 32
-            width: parent.width - 32
+            id: chips
+            readonly property bool holdsFocus: activeFocusIn(children)
+            function activeFocusIn(items) {
+                for (let i = 0; i < items.length; ++i)
+                    if (items[i].activeFocus)
+                        return true
+                return false
+            }
+            visible: row.snoozing && row.canSnooze && !row.done
+            x: check.width + 10
+            width: parent.width - x
             spacing: 6
 
             Repeater {
@@ -136,10 +160,7 @@ Item {
                     tokens: row.tokens
                     kind: "chip"
                     text: modelData.label
-                    onClicked: {
-                        row.leave()
-                        row.snoozeRequested(row.task.task_id, modelData.preset)
-                    }
+                    onClicked: if (!row.done) row.snoozeRequested(modelData.preset)
                 }
             }
         }

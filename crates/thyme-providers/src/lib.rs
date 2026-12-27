@@ -5,10 +5,16 @@
 //! trait objects and the async methods stay native.
 #![deny(missing_docs)]
 
+pub mod caldav;
+mod dav;
 pub mod demo;
 pub mod ics;
 mod net;
+mod recur;
 pub mod todoist;
+mod windows_zones;
+
+use std::collections::HashMap;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -50,6 +56,13 @@ pub struct Delta {
     pub events: Option<Vec<Event>>,
     /// Routine occurrences the provider knows were done.
     pub done: Vec<DoneRecord>,
+    /// Global ids of tasks the source sent but we couldn't read. They are in
+    /// neither list of `tasks`, and they are not done or deleted. An item
+    /// without a readable id is only counted in the log.
+    pub skipped: Vec<String>,
+    /// The name of every project by id, if any may have changed. The source
+    /// doesn't send the tasks of a renamed project again.
+    pub projects: Option<HashMap<String, String>>,
 }
 
 /// A completed occurrence of a recurring task.
@@ -79,6 +92,8 @@ pub enum Action {
         native_id: String,
         /// New due.
         due: Due,
+        /// The zone a timed due stays fixed to; `None` for a floating one.
+        zone: Option<String>,
     },
 }
 
@@ -118,8 +133,21 @@ pub enum AnyProvider {
     Todoist(todoist::TodoistProvider),
     /// ICS URL.
     Ics(ics::IcsProvider),
+    /// CalDAV server.
+    Caldav(Box<caldav::CaldavProvider>),
     /// Demo fixtures.
     Demo(demo::DemoProvider),
+}
+
+impl ProviderError {
+    /// Whether an action that failed like this certainly changed nothing.
+    /// After any other error it may have been carried out.
+    pub fn is_refusal(&self) -> bool {
+        matches!(
+            self,
+            Self::Rejected(_) | Self::Unsupported(_) | Self::Secret(_)
+        )
+    }
 }
 
 impl AnyProvider {
@@ -128,6 +156,7 @@ impl AnyProvider {
         match self {
             Self::Todoist(p) => p.account(),
             Self::Ics(p) => p.account(),
+            Self::Caldav(p) => p.account(),
             Self::Demo(p) => p.account(),
         }
     }
@@ -140,6 +169,7 @@ impl AnyProvider {
         match self {
             Self::Todoist(p) => p.sync(ctx).await,
             Self::Ics(p) => p.sync(ctx).await,
+            Self::Caldav(p) => p.sync(ctx).await,
             Self::Demo(p) => Ok(p.sync(ctx)),
         }
     }
@@ -151,7 +181,9 @@ impl AnyProvider {
     pub async fn act(&mut self, action: &Action, tz: &TimeZone) -> Result<(), ProviderError> {
         match self {
             Self::Todoist(p) => p.act(action, tz).await,
-            Self::Ics(_) => Err(ProviderError::Unsupported("calendars are read-only")),
+            Self::Ics(_) | Self::Caldav(_) => {
+                Err(ProviderError::Unsupported("calendars are read-only"))
+            }
             Self::Demo(p) => p.act(action),
         }
     }

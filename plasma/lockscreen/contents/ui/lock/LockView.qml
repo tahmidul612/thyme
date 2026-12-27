@@ -15,7 +15,8 @@ Item {
     property real contentOpacity: 1
 
     readonly property var snap: snapshot || ({})
-    readonly property string state_: ["day", "night", "off", "morning"].indexOf(snap.state) >= 0 ? snap.state : "day"
+    // A state this version doesn't know shows the quiet clock, never the day.
+    readonly property string state_: ["day", "night", "off", "morning"].indexOf(snap.state) >= 0 ? snap.state : "off"
     readonly property bool quiet: state_ === "night" || state_ === "off"
     readonly property real canvasScale: Math.min(width / Theme.canvasWidth, height / Theme.canvasHeight)
 
@@ -68,7 +69,8 @@ Item {
 
         Glows {
             anchors.fill: parent
-            running: !lockView.reduceMotion && !lockView.quiet && lockView.visible
+            visible: !(lockView.state_ === "morning" && lockView.view === "ahead")
+            running: !lockView.reduceMotion && !lockView.quiet && visible
             secondary: lockView.view === "ahead"
         }
     }
@@ -117,6 +119,7 @@ Item {
             AheadView {
                 anchors.fill: parent
                 snapshot: lockView.snap
+                stale: lockView.stale
                 shown: (lockView.state_ === "day" || lockView.state_ === "morning") && lockView.view === "ahead"
                 dimmed: lockView.state_ === "morning"
                 reduceMotion: lockView.reduceMotion
@@ -126,6 +129,7 @@ Item {
                 anchors.fill: parent
                 snapshot: lockView.snap
                 clock: lockView.clock
+                stale: lockView.stale
                 shown: lockView.state_ === "morning" && lockView.view === "today"
                 reduceMotion: lockView.reduceMotion
             }

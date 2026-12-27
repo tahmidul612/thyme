@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 import "Icons.js" as Icons
+import "Phrases.js" as Phrases
 
 // Sync freshness and a manual refresh.
 Item {
@@ -12,21 +13,11 @@ Item {
     property var sync
     property var actions
 
-    readonly property string label: {
-        if (!sync)
-            return i18n("Waiting for the first sync")
-        const ago = sync.updated_min_ago
-        const fresh = ago === null || ago === undefined ? "" : (ago < 1 ? i18n("Updated just now") : i18np("Updated %1 min ago", "Updated %1 min ago", ago))
-        switch (sync.state) {
-        case "stale": return fresh + " · " + i18n("stale")
-        case "offline": return i18n("Offline") + (fresh ? " · " + fresh.toLowerCase() : "")
-        case "secrets_locked": return i18n("Keyring locked") + (fresh ? " · " + fresh.toLowerCase() : "")
-        case "needs_signin": return i18n("Sign-in needed") + (fresh ? " · " + fresh.toLowerCase() : "")
-        default: return fresh
-        }
-    }
+    readonly property string label: sync ? Phrases.syncLabel(sync) : i18n("Not synced yet")
 
-    implicitHeight: 40
+    signal failed(string text)
+
+    implicitHeight: Math.round(40 * tokens.s)
 
     Rectangle {
         y: 0
@@ -52,6 +43,13 @@ Item {
         kind: "ghost"
         iconPath: Icons.refresh
         tip: i18n("Sync now")
-        onClicked: if (footer.actions) footer.actions.requestSync()
+        onClicked: {
+            if (!footer.actions)
+                return
+            footer.actions.requestSync((result, answered) => {
+                if (answered === false)
+                    footer.failed(i18n("Thyme didn't answer the sync request."))
+            })
+        }
     }
 }

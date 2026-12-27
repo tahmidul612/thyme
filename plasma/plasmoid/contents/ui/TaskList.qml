@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Templates as T
 
 // "Do next": the ranked tasks with complete and snooze, the folded count, the
 // routine line with Catch up, and the calm empty state.
@@ -12,32 +13,105 @@ Column {
     property var actions
     property int maxRows: 5
 
-    property var hidden: ({})
+    // Task id → "leaving" (animating out) or "gone"; and the ids whose answer
+    // is still on its way. A failed action clears both, so the row comes back.
+    property var state_: ({})
+    property var pending: ({})
     property string snoozeId: ""
+    // The row that holds the keyboard focus, to give it back after a rebuild.
+    property int focusIndex: -1
 
-    readonly property var ranked: (day && day.ranked ? day.ranked : []).filter(t => !hidden[t.task_id])
+    // Compared as text, so a poll that changes nothing keeps the rows (and the
+    // keyboard focus and open snooze chips) as they are. A new list waits for a
+    // row that is leaving, so the exit animation isn't cut short.
+    readonly property string latestJson: JSON.stringify(day && day.ranked ? day.ranked : [])
+    readonly property bool settling: Object.keys(state_).some(id => state_[id] === "leaving")
+    property string shownJson: "[]"
+    readonly property var allRanked: JSON.parse(shownJson)
+    readonly property var ranked: allRanked.filter(t => state_[t.task_id] !== "gone")
     readonly property var routine: day && day.routine ? day.routine : null
 
-    function hide(id, on) {
-        const h = Object.assign({}, hidden)
-        if (on)
-            h[id] = true
-        else
-            delete h[id]
-        hidden = h
+    signal failed(string text)
+
+    Binding {
+        list.shownJson: list.latestJson
+        when: !list.settling
+        restoreMode: Binding.RestoreNone
     }
 
-    // A new payload from the daemon replaces the optimistic state.
-    onDayChanged: {
-        hidden = ({})
+    function mark(id, what) {
+        const next = Object.assign({}, state_)
+        if (what === "")
+            delete next[id]
+        else
+            next[id] = what
+        state_ = next
+    }
+
+    function track(id, on) {
+        const next = Object.assign({}, pending)
+        if (on)
+            next[id] = true
+        else
+            delete next[id]
+        pending = next
+    }
+
+    function send(task, run, refused) {
+        const id = task.task_id
         snoozeId = ""
+        if (!actions || pending[id])
+            return
+        mark(id, "leaving")
+        track(id, true)
+        run((ok, answered) => {
+            list.track(id, false)
+            if (ok)
+                return
+            list.mark(id, "")
+            list.failed(answered === false ? i18n("Thyme didn't answer, so “%1” may not have changed.", task.title) : refused)
+        })
+    }
+
+    // A new payload replaces the optimistic state, except for tasks whose
+    // answer hasn't come yet.
+    onDayChanged: {
+        const keep = {}
+        for (const id in state_)
+            if (pending[id] || state_[id] === "leaving")
+                keep[id] = state_[id]
+        state_ = keep
+    }
+
+    // Runs after any focus change in a row: when the focused row was removed
+    // or rebuilt, its successor takes the focus.
+    function keepFocus() {
+        if (focusIndex < 0)
+            return
+        for (let i = 0; i < rows.count; ++i) {
+            const r = rows.itemAt(i) as TaskRow
+            if (r && r.holdsFocus) {
+                focusIndex = i
+                return
+            }
+        }
+        const now = list.Window.activeFocusItem
+        if ((now as T.AbstractButton) !== null) { // moved on to another button
+            focusIndex = -1
+            return
+        }
+        const r = rows.itemAt(Math.min(focusIndex, rows.count - 1)) as TaskRow
+        if (r)
+            r.takeFocus()
+        else
+            focusIndex = -1
     }
 
     spacing: 0
 
     Item {
         width: list.width
-        height: 26
+        height: Math.round(26 * list.tokens.s)
 
         PText {
             anchors.baseline: parent.bottom
@@ -61,34 +135,33 @@ Column {
     }
 
     Repeater {
+        id: rows
+        onItemAdded: if (list.focusIndex >= 0) Qt.callLater(list.keepFocus)
         model: list.ranked.slice(0, list.maxRows)
 
         TaskRow {
             id: taskRow
             required property var modelData
+            required property int index
             width: list.width
             tokens: list.tokens
             task: modelData
             snoozing: list.snoozeId === modelData.task_id
+            done: list.state_[modelData.task_id] === "leaving"
+            onHoldsFocusChanged: {
+                if (holdsFocus)
+                    list.focusIndex = index
+                else
+                    Qt.callLater(list.keepFocus)
+            }
             onSnoozeToggled: list.snoozeId = (list.snoozeId === modelData.task_id ? "" : modelData.task_id)
-            onCompleteRequested: id => {
-                if (!list.actions)
-                    return
-                list.actions.complete(id, ok => {
-                    if (!ok)
-                        taskRow.restore()
-                })
-            }
-            onSnoozeRequested: (id, preset) => {
-                list.snoozeId = ""
-                if (!list.actions)
-                    return
-                list.actions.snooze(id, preset, ok => {
-                    if (!ok)
-                        taskRow.restore()
-                })
-            }
-            onGone: id => list.hide(id, true)
+            onCompleteRequested: list.send(modelData, done => list.actions.complete(modelData.task_id, done),
+                                           i18n("Couldn't complete “%1”. It may have changed somewhere else, so check your list.", modelData.title))
+            onSnoozeRequested: preset => list.send(modelData, done => list.actions.snooze(modelData.task_id, preset, done),
+                                                   modelData.recurring === false
+                                                   ? i18n("Couldn't snooze “%1”. It may have changed somewhere else, so check your list.", modelData.title)
+                                                   : i18n("Couldn't snooze “%1”. Repeating tasks can't be snoozed yet.", modelData.title))
+            onGone: id => list.mark(id, "gone")
         }
     }
 
@@ -110,6 +183,11 @@ Column {
         topPadding: 14
         spacing: 4
 
+        Illustration {
+            objectName: "illustration"
+            tokens: list.tokens
+            name: list.ranked.length === 0 ? "nothing-left" : ""
+        }
         PText {
             tokens: list.tokens
             text: i18n("Nothing left today")
@@ -128,53 +206,24 @@ Column {
         }
     }
 
-    // Routine progress and the catch-up chip.
     Item {
+        visible: routineLine.visible
+        width: 1
+        height: 8
+    }
+
+    RoutineLine {
+        id: routineLine
         visible: list.routine !== null && list.routine.total > 0
         width: list.width
-        height: 44
-
-        Rectangle {
-            y: 8
-            width: parent.width
-            height: 1
-            color: list.tokens.line
-        }
-        Row {
-            y: 18
-            spacing: 8
-            Num {
-                anchors.verticalCenter: parent.verticalCenter
-                tokens: list.tokens
-                text: list.routine ? list.routine.done + "/" + list.routine.total : ""
-                size: 17
-                weight: Font.DemiBold
-            }
-            PText {
-                anchors.verticalCenter: parent.verticalCenter
-                tokens: list.tokens
-                text: i18n("routine")
-                size: 13
-                color: list.tokens.fg2
-            }
-            PText {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: list.routine && list.routine.missed > 0
-                tokens: list.tokens
-                text: list.routine ? "· " + i18np("%1 missed", "%1 missed", list.routine.missed) : ""
-                size: 13
-                color: list.tokens.warn
-            }
-        }
-        HButton {
-            anchors.right: parent.right
-            y: 14
-            visible: list.routine && list.routine.missed > 0
-            tokens: list.tokens
-            kind: "accent"
-            text: i18n("Catch up")
-            Accessible.description: i18n("Move missed routine steps to their next time")
-            onClicked: if (list.actions) list.actions.catchUp()
-        }
+        tokens: list.tokens
+        routine: list.routine
+        label: i18n("routine")
+        missedText: list.routine ? i18np("%1 missed", "%1 missed", list.routine.missed) : ""
+        missed: list.routine ? list.routine.missed : 0
+        size: 13
+        ruled: true
+        actions: list.actions
+        onFailed: text => list.failed(text)
     }
 }
