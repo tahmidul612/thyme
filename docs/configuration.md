@@ -1,6 +1,6 @@
 # Configuration
 
-Settings live in `$XDG_CONFIG_HOME/thyme/config.toml` (normally `~/.config/thyme/config.toml`). Every key is optional. A change applies at the next `Refresh` or daemon restart. A file with a mistake is ignored as a whole, and `thyme status` says which line is wrong.
+Settings live in `$XDG_CONFIG_HOME/thyme/config.toml` (normally `~/.config/thyme/config.toml`). Every key is optional. You can edit it, or use the settings page (**Thyme** in System Settings), which changes the same file and keeps your comments. A change made on the page applies at once; one made in an editor applies at the next `thyme refresh` or daemon restart. A file with a mistake is ignored as a whole, and `thyme status` says which line is wrong.
 
 This page covers `[general]` and `[nudges]`. The other sections are documented in `crates/thyme-model/src/config.rs`.
 
@@ -43,3 +43,12 @@ dnd = true
 - a heads-up missed until the event started is dropped, and so is a drift alert more than an hour late.
 
 **Privacy:** `lock_hidden` (of an account or a calendar), `lock.hidden_projects` and `lock.titles` apply to notifications whenever one could show on a lock screen. When the screen locks, a notification that names something you hide there is closed. If Thyme can't tell whether the screen is locked (no logind), it treats every notification that way from the start, leaves out the buttons, and sends no briefing.
+
+## The settings page
+
+The page is a KDE settings module, `kcm_thyme`. It covers accounts and calendars, the lock screen, notifications, ranking and routine. Adding an account stays in the terminal (`thyme account add`), so that a token, password or calendar address goes straight into the keyring.
+
+- **From a source checkout,** `scripts/install-plasma-dev.sh` builds it if the tools are there and adds **Thyme Settings** to the application menu. It is not listed inside System Settings: Qt looks for compiled plugins only in the system's folder and in `$QT_PLUGIN_PATH`. Don't set that variable for your whole session, because the lock screen's process would get it too.
+- **A distribution package** installs it where System Settings finds it: `cmake -S plasma/kcm -B build -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF && cmake --build build && DESTDIR=… cmake --install build`. That puts `kcm_thyme.so` into Qt's `plugins/plasma/kcms/systemsettings/` and `kcm_thyme.desktop` into `share/applications/`. It needs KCMUtils, KI18n, Kirigami and KDeclarative at run time, and `extra-cmake-modules` to build.
+
+**Work hours** on the page are the `[[ranking.contexts]]` entry named `work hours`. Turning them off sets `disabled = true` there and keeps the rest. Other contexts are only in the file.

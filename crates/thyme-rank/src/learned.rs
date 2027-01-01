@@ -332,6 +332,7 @@ mod tests {
                 projects: vec!["Work".into()],
                 labels: vec![],
                 boost: 3.0,
+                disabled: false,
             }],
             ..RankingConfig::default()
         }

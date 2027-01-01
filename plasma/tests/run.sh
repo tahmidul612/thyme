@@ -37,6 +37,8 @@ start invariants-selftest "$here/check-lockscreen-selftest.sh"
 # Any qmllint warning fails, except the named allowlist in lint.py.
 start lint-lockscreen python3 -I "$here/lint.py" "$build/io.github.tahmidul612.thyme.lock/contents/ui"
 start lint-plasmoid python3 -I "$here/lint.py" "$build/io.github.tahmidul612.thyme.clock/contents/ui"
+start lint-kcm python3 -I "$here/lint.py" "$plasma/kcm/ui"
+start kcm "$plasma/kcm/tests/run.sh"
 # A private session bus that can't activate services, so no daemon ever answers.
 for suite in lockscreen plasmoid; do
     start "suite-$suite" dbus-run-session --config-file="$root/scripts/test-bus.conf" -- \

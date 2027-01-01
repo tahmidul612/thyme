@@ -1,0 +1,16 @@
+{
+    "Categories": "Qt;KDE;X-KDE-settings-personal;",
+    "KPlugin": {
+        "BugReportUrl": "https://github.com/tahmidul612/thyme/issues",
+        "Description": "Accounts, lock screen, notifications and ranking",
+        "FormFactors": [
+            "desktop"
+        ],
+        "Icon": "view-calendar-day",
+        "License": "GPL-3.0-or-later",
+        "Name": "Thyme"
+    },
+    "X-KDE-Keywords": "thyme,tasks,todo,todoist,calendar,agenda,routine,lock screen",
+    "X-KDE-System-Settings-Parent-Category": "personalization",
+    "X-KDE-Weight": 90
+}

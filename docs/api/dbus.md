@@ -143,3 +143,88 @@ When `titles` is false, every title is replaced by its kind ("Event", "Task", "R
 | `SetLockscreen(s state)` | `→ ()` | `state` ∈ `on`, `off`; anything else is an `InvalidArgs` error |
 | `SetLockscreenAt(s state, s at)` | `→ ()` | One-shot; `at` is `"HH:MM"` (next occurrence). It replaces any pending one-shot for that state. A bad state or time is an `InvalidArgs` error |
 | `Status()` | `→ s` | `{"v":1,"lock_state":"day","pending":[{"state":"on","at":"06:45"}],"sync":{…},"accounts":[{"id":"todoist","kind":"todoist","name":"Todoist","state":"ok","updated_min_ago":1}],"demo":false,"learning":{"enabled":true,"active":false,"events":12},"renamed_hidden_projects":[{"hidden_as":"Private","name":"Health"}]}`. `renamed_hidden_projects` lists projects that stay hidden on the lock screen under a name from `lock.hidden_projects` they no longer have, so that the user can update the config. `learning.active` says whether the learned ranking affects the order now: it needs `learn` on in `[ranking]` and more than 50 completed or snoozed tasks (`events`) |
+
+## `io.github.tahmidul612.Thyme.Settings1` (the settings page: reads and changes the config file)
+
+The config file is the only store: `Settings1` edits `config.toml` and the daemon then uses it at once. The file stays the user's own, so comments, order and formatting survive, a symlink stays a symlink, and the file mode is kept.
+
+| Member | Signature | Notes |
+| --- | --- | --- |
+| `Get()` | `→ s` | A `SettingsView` (below), read from the file at the time of the call |
+| `Apply(s revision, s changes)` | `→ s` | Makes every change or none, and returns the new `SettingsView`. `revision` is the one from the view the user was looking at |
+| `Calendars(s account_id)` | `→ s` | A `CalendarsView`: asks a CalDAV server for its calendars. It uses the network, so call it asynchronously |
+
+### `SettingsView`
+
+```json
+{
+  "v": 1, "revision": "5f1c0a9be2d47733", "problem": null,
+  "settings": {
+    "general.show_others_tasks": false,
+    "lock.titles": true, "lock.hidden_projects": ["Health"], "lock.night_start": null, "lock.night_end": null,
+    "nudges.briefing": false, "nudges.briefing_from": "05:00", "nudges.briefing_until": "12:00", "nudges.drift": false,
+    "nudges.heads_up": false, "nudges.heads_up_min": 10, "nudges.summary": false, "nudges.summary_at": "21:00", "nudges.dnd": false,
+    "ranking.learn": true,
+    "ranking.work_hours": {"enabled": true, "days": ["mon", "tue"], "start": "09:00", "end": "17:00", "projects": ["Work"], "labels": []},
+    "routine.todoist_recurring_with_time": true, "routine.projects": [], "routine.labels": [], "routine.grace_min": 15,
+    "review.day": "sun"
+  },
+  "defaults": {"lock.titles": true, "…": "the same keys, each with its default"},
+  "accounts": [{"id": "ics-family", "kind": "todoist|ics|caldav", "name": "Family", "calendar_color": "#87b188",
+                "lock_hidden": false, "disabled": false, "state": "ok|stale|offline|secrets_locked|needs_signin"}],
+  "projects": ["Health", "Work"], "labels": ["errand"],
+  "renamed_hidden_projects": [{"hidden_as": "Private", "name": "Health"}],
+  "learning": {"enabled": true, "active": false, "events": 12}
+}
+```
+
+- **`revision`** names the exact contents of the file. Treat it as opaque.
+- **`problem`** is `null`, or says why the file is not usable, such as ``line 4: unknown field `headings` ``. The view then shows the settings in effect, and `Apply` refuses until the user has fixed the file.
+- **`settings`** holds every key that `Apply` accepts. The other keys of the config file are not on the page and never change.
+- **`ranking.work_hours`** is the `[[ranking.contexts]]` entry named "work hours", or `null` without one. Other contexts are left alone.
+- **`accounts[].state`** is `null` for a disabled account, and for one the daemon hasn't connected yet.
+- **`projects`** and **`labels`** are the names Thyme knows, to choose from. A name that is not listed is allowed.
+- **`renamed_hidden_projects`** means the same as in `Control1.Status()`. To settle one, send `lock.hidden_projects` with the new name added, and keep the old one: another project may still have it, and would show on the lock screen without it.
+
+### `changes`
+
+```json
+{
+  "settings": {"lock.titles": false, "lock.night_start": "22:30", "lock.night_end": "06:30", "review.day": null},
+  "accounts": {"ics-family": {"name": "Home", "calendar_color": null, "lock_hidden": true, "disabled": false},
+               "caldav-cloud": {"calendars": {"team": {"lock_hidden": false, "calendar_color": "#87b188", "disabled": false}}}}
+}
+```
+
+- Both parts are optional. Send only what the user changed. At most 64 KiB.
+- `null` removes the key, which brings back its default. A comment above a removed key stays. `name`, `disabled` and an account's `lock_hidden` can't be `null`, and neither can `ranking.work_hours`: turn that off with `"enabled": false`, which keeps its lists.
+- **Rules:** times are `"HH:MM"`. Night hours need both ends or neither, and different ones. Work hours need different ends. The briefing must start before it ends. `nudges.heads_up_min` is 1 to 120, `routine.grace_min` 0 to 240. Colours are `#rrggbb`. Names are 1 to 200 characters without control characters, can't contain `://` (a pasted address could be a secret), and are unique among accounts. Lists hold at most 100 names.
+- **Renaming** an account also renames it in `routine.calendars`, which refers to calendars by name.
+
+### `CalendarsView`
+
+```json
+{"v": 1, "calendars": [{"id": "team", "name": "Team", "calendar_color": "#87b188", "own": false, "lock_hidden": true, "disabled": false}]}
+```
+
+`lock_hidden` is what applies now: without a setting of its own, a calendar that isn't the user's own is hidden. The account's `lock_hidden` hides them all and is not mixed in here. Names come from the server and can be written by other people: show them as plain text.
+
+### Errors
+
+Each has a D-Bus error name `io.github.tahmidul612.Thyme.Error.<name>` and one line of text. After any of them the file is as it was.
+
+| Name | When |
+| --- | --- |
+| `Conflict` | The file is not the one `revision` names: it was changed in an editor or by `thyme account`. Call `Get()` and let the user decide again |
+| `InvalidValue` | A change is not allowed. The text starts with the key: `lock.night_end: expected HH:MM`, `accounts.ics-family.name: …`. It never repeats what was sent, not even an unknown key, because a secret may have been pasted into the wrong field |
+| `ConfigInvalid` | The file has a mistake (`problem`) |
+| `NotSaved` | The file could not be read or written, or there is none to write to (`--demo`) |
+| `Unavailable` | `Calendars` only: not a connected CalDAV account, or the server didn't answer |
+| `ScreenLocked` | Every method, while the session is locked |
+
+### What it does not do
+
+- **No secrets, in or out.** A session bus can be watched by any process of the user, and an ICS address is a secret too. So adding an account, and replacing its token, password or address, stays in `thyme account add`, which reads it from the terminal and writes only to the keyring. No reply or error of this interface contains a secret.
+- **It doesn't return or change** an account's `url`, `username`, `email` or `open_with`. The first three are private and not needed on the page; `open_with` is a command that `Join` runs, so it changes only in the file.
+- **It is closed while the screen is locked.** The lock screen has no business here. Its package can't name this interface (`scripts/check-lockscreen.sh`), and the daemon refuses every call until the session is unlocked, whoever makes it. A call that starts the daemon waits up to 2 s for logind to say whether it is; without an answer the settings stay closed for the first minute. Without logind the daemon can't know, and only the first rule holds.
+- The learned ranking is reset with `Agenda1.ResetLearning()`.

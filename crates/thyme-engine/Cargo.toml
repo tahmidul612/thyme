@@ -20,6 +20,7 @@ thyme-providers.workspace = true
 thyme-rank.workspace = true
 thyme-routine.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "sync", "process", "macros"] }
+toml_edit.workspace = true
 tracing.workspace = true
 url.workspace = true
 

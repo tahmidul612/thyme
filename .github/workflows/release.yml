@@ -40,7 +40,7 @@ jobs:
           pacman -Syu --noconfirm --needed
           git bash diffutils python python-dbus python-gobject dbus qt6-declarative qt6-5compat qt6-svg
           rust gcc cmake make perl
-          kirigami libplasma plasma-workspace kcmutils kpackage
+          kirigami libplasma plasma-workspace kcmutils kpackage extra-cmake-modules ki18n kdeclarative
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

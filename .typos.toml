@@ -2,3 +2,5 @@
 [default.extend-words]
 # OpenType width axis tag ("wdth"), not a misspelling of "width".
 wdth = "wdth"
+# Qt's macro Q_INVOKABLE.
+INVOKABLE = "INVOKABLE"

@@ -10,7 +10,9 @@ use futures_util::StreamExt;
 use serde_json::Value;
 use thyme_engine::{Engine, EngineOptions};
 use thyme_model::config::Config;
-use thyme_model::ids::{AGENDA_IFACE, BUS_NAME, CONTROL_IFACE, LOCKVIEW_IFACE, OBJECT_PATH};
+use thyme_model::ids::{
+    AGENDA_IFACE, BUS_NAME, CONTROL_IFACE, LOCKVIEW_IFACE, OBJECT_PATH, SETTINGS_IFACE,
+};
 use zbus::Connection;
 
 /// A private session bus, killed on drop.
@@ -66,8 +68,6 @@ struct Fixture {
 }
 
 async fn fixture() -> Fixture {
-    let bus = PrivateBus::start();
-    let server = bus.connect().await;
     let cfg = Config::from_toml("[general]\ntimezone = \"Europe/London\"\n").unwrap();
     let opts = EngineOptions {
         demo: true,
@@ -77,6 +77,12 @@ async fn fixture() -> Fixture {
     let engine = Engine::new(cfg, opts, None).unwrap();
     engine.configure().await.unwrap();
     engine.sync_now().await;
+    serve(engine).await
+}
+
+async fn serve(engine: Arc<Engine>) -> Fixture {
+    let bus = PrivateBus::start();
+    let server = bus.connect().await;
     thymed::dbus::serve_and_claim(&server, &engine)
         .await
         .unwrap();
@@ -403,4 +409,197 @@ async fn second_daemon_cannot_take_the_name() {
             .await
             .is_err()
     );
+}
+
+const SETTINGS: &str = r#"# mine
+[lock]
+titles = true # for now
+
+[[accounts]]
+id = "ics-family"
+kind = "ics"
+name = "Family"
+email = "someone@example.com"
+open_with = "firefox {url}"
+"#;
+
+/// A daemon with the config file `text` in a folder of its own.
+async fn settings_fixture(text: &str) -> (Fixture, tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    std::fs::write(&path, text).unwrap();
+    let opts = EngineOptions {
+        config_path: Some(path.clone()),
+        ..EngineOptions::default()
+    };
+    let cfg = Config::from_toml(text).unwrap_or_default();
+    let engine = Engine::new(cfg, opts, None).unwrap();
+    (serve(engine).await, dir, path)
+}
+
+async fn get(f: &Fixture) -> Value {
+    json(
+        &call::<_, String>(&f.client, SETTINGS_IFACE, "Get", &())
+            .await
+            .unwrap(),
+    )
+}
+
+async fn apply(f: &Fixture, revision: &Value, changes: &str) -> Result<Value, String> {
+    let args = (revision.as_str().unwrap(), changes);
+    call::<_, String>(&f.client, SETTINGS_IFACE, "Apply", &args)
+        .await
+        .map(|s| json(&s))
+        .map_err(|e| {
+            let name = error_name(&e).unwrap();
+            let name = name.strip_prefix("io.github.tahmidul612.Thyme.Error.");
+            name.expect("a Settings1 error").to_owned()
+        })
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn settings_are_read_changed_and_in_effect_at_once() {
+    let (f, _dir, path) = settings_fixture(SETTINGS).await;
+    let v = get(&f).await;
+    assert_eq!(v["v"], 1);
+    assert_eq!(v["problem"], Value::Null);
+    assert_eq!(v["settings"]["lock.titles"], true);
+    assert_eq!(v["defaults"]["nudges.heads_up_min"], 10);
+    assert_eq!(v["accounts"][0]["name"], "Family");
+    for key in ["projects", "labels", "learning"] {
+        assert!(v.get(key).is_some(), "SettingsView misses {key}");
+    }
+    // Private, or a command: neither shown nor changed here.
+    let all = v.to_string();
+    assert!(!all.contains("someone@example.com") && !all.contains("firefox"));
+
+    let changes =
+        r#"{"settings": {"lock.titles": false}, "accounts": {"ics-family": {"name": "Home"}}}"#;
+    let new = apply(&f, &v["revision"], changes).await.unwrap();
+    assert_eq!(new["settings"]["lock.titles"], false);
+    assert_eq!(new["accounts"][0]["name"], "Home");
+    assert_ne!(new["revision"], v["revision"]);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let expected = SETTINGS
+        .replace("true # for", "false # for")
+        .replace("Family", "Home");
+    assert_eq!(text, expected);
+    // No Refresh in between.
+    let snap: String = call(&f.client, LOCKVIEW_IFACE, "Snapshot", &())
+        .await
+        .unwrap();
+    assert_eq!(json(&snap)["titles"], false);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_refused_change_leaves_the_file_alone() {
+    let (f, _dir, path) = settings_fixture(SETTINGS).await;
+    let old = get(&f).await["revision"].clone();
+    let both = r#"{"settings": {"lock.titles": false, "review.day": "never"}}"#;
+    assert_eq!(apply(&f, &old, both).await.unwrap_err(), "InvalidValue");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), SETTINGS);
+
+    // Saved in an editor meanwhile.
+    let edited = SETTINGS.replace("for now", "for ever");
+    std::fs::write(&path, &edited).unwrap();
+    let change = r#"{"settings": {"lock.titles": false}}"#;
+    assert_eq!(apply(&f, &old, change).await.unwrap_err(), "Conflict");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), edited);
+
+    // Broken in an editor: the settings in effect stay on show.
+    std::fs::write(&path, "[lock]\nheadings = 1\n").unwrap();
+    let v = get(&f).await;
+    assert_eq!(v["problem"], "line 2: unknown field `headings`");
+    assert_eq!(v["accounts"][0]["id"], "ics-family");
+    let e = apply(&f, &v["revision"], change).await.unwrap_err();
+    assert_eq!(e, "ConfigInvalid");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn settings_follow_a_symlink_and_say_when_they_cannot_be_saved() {
+    let (f, dir, path) = settings_fixture(SETTINGS).await;
+    let real = dir.path().join("dotfiles.toml");
+    std::fs::rename(&path, &real).unwrap();
+    std::os::unix::fs::symlink(&real, &path).unwrap();
+    let change = r#"{"settings": {"lock.titles": false}}"#;
+    let v = get(&f).await;
+    let v = apply(&f, &v["revision"], change).await.unwrap();
+    assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
+    let text = std::fs::read_to_string(&real).unwrap();
+    assert!(text.contains("titles = false"));
+
+    // The link leads nowhere: writing would replace it by a plain file.
+    std::fs::remove_file(&real).unwrap();
+    assert!(get(&f).await["problem"].is_string());
+    let e = apply(&f, &v["revision"], change).await.unwrap_err();
+    assert_eq!(e, "NotSaved");
+    assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
+
+    let demo = fixture().await;
+    let v = get(&demo).await;
+    let e = apply(&demo, &v["revision"], change).await.unwrap_err();
+    assert_eq!(e, "NotSaved");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_first_change_makes_the_file() {
+    let (f, dir, path) = settings_fixture("").await;
+    std::fs::remove_file(&path).unwrap();
+    let v = get(&f).await;
+    let change = r#"{"settings": {"nudges.drift": true}}"#;
+    apply(&f, &v["revision"], change).await.unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text, "[nudges]\ndrift = true\n");
+    drop(dir);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn nothing_reaches_the_settings_while_the_screen_is_locked() {
+    let (f, _dir, path) = settings_fixture(SETTINGS).await;
+    let v = get(&f).await;
+    let change = r#"{"settings": {"lock.titles": false}}"#;
+    f.engine.set_locked(Some(true));
+    let revision = v["revision"].as_str().unwrap();
+    let results = [
+        call::<_, String>(&f.client, SETTINGS_IFACE, "Get", &()).await,
+        call(&f.client, SETTINGS_IFACE, "Apply", &(revision, change)).await,
+        call(&f.client, SETTINGS_IFACE, "Calendars", &("ics-family",)).await,
+    ];
+    for r in results {
+        assert_eq!(
+            error_name(&r.unwrap_err()).as_deref(),
+            Some("io.github.tahmidul612.Thyme.Error.ScreenLocked")
+        );
+    }
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), SETTINGS);
+    f.engine.set_locked(Some(false));
+    apply(&f, &v["revision"], change).await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_lock_screen_interface_does_not_lead_to_the_settings() {
+    let (f, _dir, path) = settings_fixture(SETTINGS).await;
+    for method in ["Get", "Calendars"] {
+        let r = call::<_, String>(&f.client, LOCKVIEW_IFACE, method, &("",)).await;
+        assert_eq!(
+            error_name(&r.unwrap_err()).as_deref(),
+            Some("org.freedesktop.DBus.Error.UnknownMethod")
+        );
+    }
+    let v = get(&f).await;
+    let args = (
+        v["revision"].as_str().unwrap(),
+        r#"{"settings": {"lock.titles": false}}"#,
+    );
+    let r = call::<_, String>(&f.client, LOCKVIEW_IFACE, "Apply", &args).await;
+    assert_eq!(
+        error_name(&r.unwrap_err()).as_deref(),
+        Some("org.freedesktop.DBus.Error.UnknownMethod")
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), SETTINGS);
+    // And the snapshot carries nothing to call it with.
+    let snap: String = call(&f.client, LOCKVIEW_IFACE, "Snapshot", &())
+        .await
+        .unwrap();
+    assert!(!snap.contains("revision") && !snap.contains("Settings"));
 }

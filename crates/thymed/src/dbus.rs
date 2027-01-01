@@ -1,4 +1,4 @@
-//! `Agenda1`, `LockView1` and `Control1`. Contract: `docs/api/dbus.md`.
+//! `Agenda1`, `LockView1`, `Control1` and `Settings1`. Contract: `docs/api/dbus.md`.
 //
 // The `#[interface]` macro generates undocumented signal helpers.
 #![allow(missing_docs)]
@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use thyme_engine::{Engine, SnoozePreset};
+use thyme_engine::{Engine, SettingsError, SnoozePreset};
 use thyme_model::ids::{BUS_NAME, OBJECT_PATH};
 use zbus::object_server::SignalEmitter;
 use zbus::{Connection, fdo, interface};
@@ -121,6 +121,62 @@ impl Control {
     }
 }
 
+/// `io.github.tahmidul612.Thyme.Settings1`: reads and edits the config file
+/// for the settings page. It must never carry a secret.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    engine: Arc<Engine>,
+}
+
+/// `Settings1` errors by their D-Bus names.
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "io.github.tahmidul612.Thyme.Error")]
+pub enum SettingsFault {
+    #[zbus(error)]
+    ZBus(zbus::Error),
+    Conflict(String),
+    InvalidValue(String),
+    ConfigInvalid(String),
+    NotSaved(String),
+    Unavailable(String),
+    ScreenLocked(String),
+}
+
+impl From<SettingsError> for SettingsFault {
+    fn from(e: SettingsError) -> Self {
+        let text = e.to_string();
+        match e {
+            SettingsError::Conflict => Self::Conflict(text),
+            SettingsError::InvalidValue(_) => Self::InvalidValue(text),
+            SettingsError::ConfigInvalid(_) => Self::ConfigInvalid(text),
+            SettingsError::NotSaved(_) => Self::NotSaved(text),
+            SettingsError::Unavailable(_) => Self::Unavailable(text),
+            SettingsError::ScreenLocked => Self::ScreenLocked(text),
+        }
+    }
+}
+
+#[interface(name = "io.github.tahmidul612.Thyme.Settings1")]
+impl Settings {
+    /// A `SettingsView` JSON string.
+    async fn get(&self) -> Result<String, SettingsFault> {
+        self.engine.lock_state_told().await;
+        Ok(self.engine.settings_json()?)
+    }
+
+    /// Make `changes` (JSON) if the file is still `revision`.
+    async fn apply(&self, revision: String, changes: String) -> Result<String, SettingsFault> {
+        self.engine.lock_state_told().await;
+        Ok(self.engine.apply_settings(&revision, &changes)?)
+    }
+
+    /// A `CalendarsView` JSON string, from the account's server.
+    async fn calendars(&self, account_id: String) -> Result<String, SettingsFault> {
+        self.engine.lock_state_told().await;
+        Ok(self.engine.calendars_json(&account_id).await?)
+    }
+}
+
 /// Register the interfaces on `conn` at the object path.
 ///
 /// # Errors
@@ -147,6 +203,14 @@ pub async fn serve(conn: &Connection, engine: &Arc<Engine>) -> zbus::Result<()> 
         .at(
             OBJECT_PATH,
             Control {
+                engine: engine.clone(),
+            },
+        )
+        .await?;
+    server
+        .at(
+            OBJECT_PATH,
+            Settings {
                 engine: engine.clone(),
             },
         )

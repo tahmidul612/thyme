@@ -169,6 +169,9 @@ pub struct ContextConfig {
     /// Score added to a match.
     #[serde(default = "default_boost")]
     pub boost: f64,
+    /// Turned off, but kept.
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 fn default_boost() -> f64 {

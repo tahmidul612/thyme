@@ -77,7 +77,7 @@ The prompt fade overlays every state and is the only state the QML derives local
 | `thyme-qml` | `cxx-qt` 0.10 QML module: `AgendaModel`, `TimelineModel`, `RankedModel`, `WeekModel` (`QAbstractListModel`s) | `Agenda1` over D-Bus via `zbus` (blocking-free, `cxx-qt` threading) |
 | Plasmoid `io.github.tahmidul612.thyme.clock` | QML; compact representations for horizontal and vertical panels, popup, desktop full representation | `thyme-qml` |
 | Wallpaper `io.github.tahmidul612.thyme.lock` | Pure QML (see above) | `LockView1` only |
-| KCM `kcm_thyme` | QML KCM (KCMUtils), Rust backend via `Settings1` | `Settings1` |
+| KCM `kcm_thyme` | QML KCM (KCMUtils) with a thin C++ class; the daemon does the work | `Settings1`, `Agenda1.ResetLearning` |
 | `thyme` CLI | Rust, `clap` | `Agenda1`, `Control1` |
 
 - **D-Bus activation:** a `.service` file starts `thymed` on first call. The systemd user unit sets `MemoryMax=64M` and `Nice=10`.
@@ -149,6 +149,7 @@ pub trait SecretStore {
 | Another same-user process owns the `io.github.tahmidul612.Thyme` name and feeds fake data to the lock screen | Same-user processes are inside the trust boundary, and the worst case is wrong *display*, never an unlock. `thymed` claims the name at login via D-Bus activation. Documented. |
 | A same-user process calls `Agenda1` to complete or snooze tasks, or `Control1` to blank the lock view | Same trust boundary as reading the token from the keyring. `Control1` verbs affect display only. Actions are logged (titles hashed). |
 | CLI over SSH | Runs as the user via their session bus (`DBUS_SESSION_BUS_ADDRESS`) and gains nothing beyond the user's rights; documented setup for the iPhone automation. |
+| A same-user process reads or changes settings through `Settings1` | Same trust boundary as the config file, which it could edit. Secrets never cross this interface in either direction, because other processes can watch the bus. `open_with`, a command, can't be changed through it. The daemon refuses every call while the session is locked, and the lock package may not even name the interface (`check-lockscreen.sh`). |
 | Tokens at rest | Secret Service via `oo7`. Fallback: an `oo7` encrypted file, never plaintext. Without an unlock, sync pauses ("secrets locked"). |
 | Todoist refresh-token replay revokes everything | `RotatingTokenStore` persists the new token with write, fsync and rename before first use; a single in-flight refresh per account (mutex); retries reuse the persisted state. |
 | Secrets in logs or fixtures | `Secret` type with a redacting `Debug`; tracing filters; fixtures recorded through a scrubber; gitleaks in hooks. |
@@ -243,7 +244,7 @@ Each milestone is done only when its proof passes.
 | **M4** | Todoist OAuth (after the loopback spike), optional verified Google client, KDE Store listing | OAuth flow e2e against the real service (manual); store page live |
 | **M5+** | Desktop planning app, socket API; then the phone companion and its sync story | Separate plans |
 
-**Progress (2026-12-25).** v0.1.0 has the engine, the CLI, the pure-QML plasmoid and the lock screen. Built since, on `feature/v0-2`: the M2 parts CalDAV (not tested against real servers), LearnedRanker, nudges with DND (not tried on a real session) and the weekly-review card. M2 is not done: the 72 h soak has not run, and idle context switches are over the wakeup budget (`docs/planning/reviews/pass-2.md`). Still open from M1: Google OAuth, the encrypted secrets fallback, the KCM with `Settings1`, the PKGBUILD, i18n.
+**Progress (2026-12-25).** v0.1.0 has the engine, the CLI, the pure-QML plasmoid and the lock screen. Built since, on `feature/v0-2`: the M2 parts CalDAV (not tested against real servers), LearnedRanker, nudges with DND (not tried on a real session) and the weekly-review card. M2 is not done: the 72 h soak has not run, and idle context switches are over the wakeup budget (`docs/planning/reviews/pass-2.md`). Still open from M1: Google OAuth, the encrypted secrets fallback, the PKGBUILD, i18n. `Settings1` and the KCM are built (`docs/planning/briefs/settings-notes.md`), but not tried in the System Settings window or with a real CalDAV server.
 
 ## 10. Spikes
 

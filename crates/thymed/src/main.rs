@@ -86,6 +86,7 @@ async fn main() -> Result<()> {
         },
         secret_connector,
         config_error,
+        watches_lock: !args.no_logind,
         ..EngineOptions::default()
     };
     let engine = Engine::new(cfg, opts, None).context("starting the engine")?;

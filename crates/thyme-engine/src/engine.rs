@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
@@ -39,7 +39,8 @@ use crate::nudges::{
     task_on_lock,
 };
 use crate::review::{Coverage, is_movable, moved_to_today};
-use crate::sanitize::{sanitize, to_bounded_json};
+use crate::sanitize::{clean, sanitize, to_bounded_json};
+use crate::settings::{self, SettingsError, SettingsView};
 use crate::store::{HealthRow, LogEntry, Store, StoreError};
 use crate::views::{self, LockInput, Seen, ViewInput};
 
@@ -58,13 +59,24 @@ const MAX_SLEEP: Duration = Duration::from_mins(15);
 /// Before an action, data older than this is synced again: it could be from
 /// before the computer slept.
 const ACT_ON_DATA_FROM: SignedDuration = SignedDuration::from_secs(10);
+/// How long a `Settings1` call waits for the lock state right after the start.
+/// Short of the 5 s after which the settings page gives up.
+const LOCK_STATE_GRACE: Duration = Duration::from_secs(2);
+/// How long [`Engine::calendars_json`] waits for an account to be connected:
+/// the page asks right after it turned one on.
+const CONNECT_WAIT: Duration = Duration::from_secs(4);
+/// Longest a `CalDAV` server may take to list its calendars. Below the 25 s
+/// after which D-Bus clients give up.
+const CALENDARS_WAIT: Duration = Duration::from_secs(20);
+/// Most project or label names offered on the settings page.
+const MAX_NAMES: usize = 300;
 /// Kv key of the lock control state.
 const LOCK_KEY: &str = "lock_control";
 /// Kv key of the projects that matched a hidden name.
 const HIDDEN_KEY: &str = "hidden_projects";
 /// Kv key of the ledger of sent nudges.
 const NUDGES_KEY: &str = "nudges";
-/// How long after the start nudges wait for the lock state.
+/// How long after the start nudges and the settings wait for the lock state.
 const LOCK_STATE_WAIT: SignedDuration = SignedDuration::from_mins(1);
 /// Kv key of the days the routine log covers.
 const COVERAGE_KEY: &str = "log_coverage";
@@ -179,6 +191,9 @@ pub struct EngineOptions {
     /// The system time zone, re-read while running, for when the config sets
     /// none.
     pub system_zone: fn() -> TimeZone,
+    /// Whether [`Engine::run`] will be told the lock state. Until it is, or
+    /// for a minute at most, the settings count as locked.
+    pub watches_lock: bool,
     /// Why the config file could not be read at start, if it could not. The
     /// engine then runs without accounts, says so, and keeps the cache.
     pub config_error: Option<String>,
@@ -197,6 +212,7 @@ impl Default for EngineOptions {
             open_with_override: None,
             secret_connector: None,
             system_zone: TimeZone::system,
+            watches_lock: false,
             config_error: None,
         }
     }
@@ -270,6 +286,8 @@ struct State {
     zone_unknown: HashSet<String>,
     // Why the config file is not in effect.
     config_error: Option<String>,
+    // What a config that is already in use still asks of the providers.
+    rebuild: Rebuild,
     learning: Learning,
     // When the session last became unlocked, or was first seen unlocked.
     unlocked_at: Option<Timestamp>,
@@ -280,7 +298,7 @@ struct State {
 }
 
 /// What a config reload asks of the providers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Rebuild {
     /// Nothing.
     No,
@@ -298,6 +316,8 @@ pub struct Engine {
     refresh: Notify,
     // The next wake-up may be earlier than the scheduler thinks.
     replan: Notify,
+    // The lock state was reported.
+    lock_told: Notify,
     // Lock before `state`.
     nudges: Mutex<Nudges>,
     reconfigure: AtomicBool,
@@ -328,6 +348,12 @@ fn zone(cfg: &Config, system: fn() -> TimeZone) -> TimeZone {
         .as_deref()
         .and_then(|n| TimeZone::get(n).ok())
         .unwrap_or_else(system)
+}
+
+/// The value kept as JSON under `key`, if there is one that can be read.
+fn saved<T: serde::de::DeserializeOwned>(store: &Store, key: &str) -> Option<T> {
+    let json = store.kv_get(key).ok().flatten()?;
+    serde_json::from_str(&json).ok()
 }
 
 fn cap_title(t: &mut String) {
@@ -371,6 +397,20 @@ impl State {
     /// The learned ranking, unless the config turns it off.
     fn model(&self) -> Option<&LearnedModel> {
         self.cfg.ranking.learn.then(|| self.learning.model())
+    }
+
+    /// Until when the lock state is still being waited for, if it is.
+    fn lock_state_due(&self, now: Timestamp) -> Option<Timestamp> {
+        self.nudges_from
+            .filter(|t| now < *t && t.duration_since(now) <= LOCK_STATE_WAIT)
+    }
+
+    fn learning_status(&self) -> LearningStatus {
+        LearningStatus {
+            enabled: self.cfg.ranking.learn,
+            active: self.model().is_some_and(LearnedModel::is_active),
+            events: self.learning.model().events(),
+        }
     }
 
     fn account_order(&self) -> Vec<&str> {
@@ -879,25 +919,11 @@ impl Engine {
             .unwrap_or(local_date(now, &tz));
         let _ = store.prune_log(since);
         let log = store.routine_log_since(since).unwrap_or_default();
-        let lock = store
-            .kv_get(LOCK_KEY)
-            .ok()
-            .flatten()
-            .and_then(|j| serde_json::from_str(&j).ok())
-            .unwrap_or_default();
+        let lock = saved(&store, LOCK_KEY).unwrap_or_default();
         let nudger = Nudger::load(store.kv_get(NUDGES_KEY).ok().flatten().as_deref());
-        let coverage = store
-            .kv_get(COVERAGE_KEY)
-            .ok()
-            .flatten()
-            .and_then(|j| serde_json::from_str(&j).ok())
+        let coverage = saved(&store, COVERAGE_KEY)
             .unwrap_or_else(|| Coverage::from_log(log.iter().map(|e| e.date)));
-        let hidden = store
-            .kv_get(HIDDEN_KEY)
-            .ok()
-            .flatten()
-            .and_then(|j| serde_json::from_str(&j).ok())
-            .unwrap_or_default();
+        let hidden = saved(&store, HIDDEN_KEY).unwrap_or_default();
         let health_rows: HashMap<String, HealthRow> = store
             .load_health()
             .unwrap_or_default()
@@ -927,9 +953,10 @@ impl Engine {
             unsaved_events: HashSet::new(),
             zone_unknown: HashSet::new(),
             config_error: opts.config_error.clone(),
+            rebuild: Rebuild::No,
             learning: Learning::load(opts.learned_path.clone().filter(|_| !opts.demo)),
             unlocked_at: None,
-            nudges_from: None,
+            nudges_from: opts.watches_lock.then(|| plus(now, LOCK_STATE_WAIT)),
             nudge_wake: None,
         };
         let engine = Arc::new(Self {
@@ -938,6 +965,7 @@ impl Engine {
             changed: watch::channel(1).0,
             refresh: Notify::new(),
             replan: Notify::new(),
+            lock_told: Notify::new(),
             nudges: Mutex::new(Nudges {
                 nudger,
                 out: None,
@@ -1125,10 +1153,10 @@ impl Engine {
                 {
                     tracing::warn!(error = %e, "cache cleanup failed");
                 }
-                let State {
-                    tasks, events, cfg, ..
-                } = &mut *st;
-                let on = |a: &str| cfg.account(a).is_some_and(|a| !a.disabled);
+                let State { tasks, events, .. } = &mut *st;
+                // By the accounts of this round. `Settings1` may have changed
+                // the config since; the next round is for that.
+                let on = |id: &str| accounts.iter().any(|a| a.id == id && !a.disabled);
                 tasks.retain(|t| on(&t.account));
                 events.retain(|e| on(&e.account));
                 if st.cfg.accounts.iter().any(|a| !had.contains_key(&a.id)) {
@@ -1420,11 +1448,7 @@ impl Engine {
             sync: st.sync_info(now, self.opts.demo),
             accounts,
             demo: self.opts.demo,
-            learning: LearningStatus {
-                enabled: st.cfg.ranking.learn,
-                active: st.model().is_some_and(LearnedModel::is_active),
-                events: st.learning.model().events(),
-            },
+            learning: st.learning_status(),
             renamed_hidden_projects: st
                 .hidden
                 .renamed(&st.cfg.lock.hidden_projects, &st.projects),
@@ -1556,9 +1580,7 @@ impl Engine {
             let now = self.now();
             let mut st = self.st();
             // A longer wait means the clock was set back.
-            let wait = st
-                .nudges_from
-                .filter(|t| now < *t && t.duration_since(now) <= LOCK_STATE_WAIT);
+            let wait = st.lock_state_due(now);
             // Do Not Disturb still has to be ended.
             let idle = n.nudger.idle(&st.cfg) && n.dnd.is_none();
             if wait.is_some() || idle {
@@ -1671,7 +1693,23 @@ impl Engine {
             st.persist_lock();
         }
         drop(st);
+        self.lock_told.notify_waiters();
         self.recompute();
+    }
+
+    /// Wait a moment for the lock state if the daemon has just started. D-Bus
+    /// starts it for a `Settings1` call, which would otherwise come too early.
+    pub async fn lock_state_told(&self) {
+        let told = async {
+            loop {
+                let next = self.lock_told.notified();
+                if self.st().lock_state_due(self.now()).is_none() {
+                    return;
+                }
+                next.await;
+            }
+        };
+        let _ = tokio::time::timeout(LOCK_STATE_GRACE, told).await;
     }
 
     /// The connection of `account`, locked. The accounts may be reconnected
@@ -2085,7 +2123,9 @@ impl Engine {
     /// needs signing in; other settings apply at once. Returns whether
     /// providers were rebuilt.
     pub async fn reload(&self) -> bool {
-        let rebuild = self.reload_config();
+        let new = self.reload_config();
+        let owed = std::mem::replace(&mut self.st().rebuild, Rebuild::No);
+        let rebuild = new.max(owed);
         if rebuild == Rebuild::No {
             return false;
         }
@@ -2147,6 +2187,143 @@ impl Engine {
                 self.st().config_error = Some(e);
                 Rebuild::No
             }
+        }
+    }
+
+    /// `Settings1.Get`: the config file for the settings page.
+    ///
+    /// # Errors
+    /// [`SettingsError::ScreenLocked`].
+    pub fn settings_json(&self) -> Result<String, SettingsError> {
+        self.settings_open()?;
+        let file = self.config_file();
+        let (revision, read) = match &file {
+            Ok(f) => (f.revision(), f.config()),
+            Err(e) => (String::new(), Err(e.clone())),
+        };
+        let st = self.st();
+        let (cfg, problem) = match &read {
+            Ok(cfg) => (cfg, None),
+            Err(e) => (&st.cfg, Some(e.to_string())),
+        };
+        let open = st.tasks.iter().filter_map(|t| t.project.as_deref());
+        let projects: BTreeSet<&str> = st
+            .projects
+            .values()
+            .flat_map(|p| p.values().map(String::as_str))
+            .chain(open)
+            .collect();
+        let labels = st.tasks.iter().flat_map(|t| &t.labels);
+        let labels: BTreeSet<&str> = labels.map(String::as_str).collect();
+        let view = SettingsView::new(
+            revision,
+            problem,
+            cfg,
+            |id| st.health.get(id).map(|h| h.state),
+            projects.into_iter().take(MAX_NAMES).collect(),
+            labels.into_iter().take(MAX_NAMES).collect(),
+            st.hidden.renamed(&cfg.lock.hidden_projects, &st.projects),
+            st.learning_status(),
+        );
+        serde_json::to_string(&view).map_err(|e| SettingsError::NotSaved(e.to_string()))
+    }
+
+    /// `Settings1.Apply`: change the config file and use it at once. Accounts
+    /// are reconnected in the background. Returns the new
+    /// [`Engine::settings_json`].
+    ///
+    /// # Errors
+    /// See [`SettingsError`]; the file is then as it was.
+    pub fn apply_settings(&self, revision: &str, changes: &str) -> Result<String, SettingsError> {
+        self.settings_open()?;
+        self.config_file()?.apply(revision, changes)?;
+        tracing::info!("settings changed");
+        let rebuild = self.reload_config();
+        {
+            let mut st = self.st();
+            st.rebuild = st.rebuild.max(rebuild);
+        }
+        self.recompute();
+        self.replan.notify_one();
+        if rebuild != Rebuild::No {
+            self.request_refresh();
+        }
+        self.settings_json()
+    }
+
+    /// `Settings1.Calendars`: ask a `CalDAV` account's server for its calendars.
+    ///
+    /// # Errors
+    /// See [`SettingsError`].
+    pub async fn calendars_json(&self, account: &str) -> Result<String, SettingsError> {
+        self.settings_open()?;
+        let failed = |why: &str| SettingsError::Unavailable(why.to_owned());
+        let listed = tokio::time::timeout(CALENDARS_WAIT, async {
+            let mut conn = self
+                .connection_soon(account)
+                .await
+                .ok_or_else(|| failed("the account is not connected"))?;
+            let AnyProvider::Caldav(p) = &mut conn.provider else {
+                return Err(failed("not a CalDAV account"));
+            };
+            p.calendars().await.map_err(|e| failed(&e.to_string()))
+        });
+        let listed = listed
+            .await
+            .map_err(|_| failed("the server did not answer in time"))??;
+        // The answer can take seconds.
+        self.settings_open()?;
+        let st = self.st();
+        let settings = st.cfg.account(account);
+        let calendars: Vec<serde_json::Value> = listed
+            .iter()
+            .map(|c| {
+                let id = &c.calendar.id;
+                let own = settings.and_then(|a| a.calendar(id));
+                serde_json::json!({
+                    "id": id,
+                    "name": clean(&c.name),
+                    "calendar_color": c.color,
+                    "own": c.calendar.own,
+                    "lock_hidden": own.and_then(|s| s.lock_hidden).unwrap_or(!c.calendar.own),
+                    "disabled": own.is_some_and(|s| s.disabled),
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({"v": PAYLOAD_VERSION, "calendars": calendars}).to_string())
+    }
+
+    /// [`Engine::connection`], waiting for an account that was just turned on.
+    async fn connection_soon(
+        &self,
+        account: &str,
+    ) -> Option<tokio::sync::OwnedMutexGuard<Connection>> {
+        let end = tokio::time::Instant::now() + CONNECT_WAIT;
+        loop {
+            let conn = self.connection(account).await;
+            let on = || self.st().cfg.account(account).is_some_and(|a| !a.disabled);
+            if conn.is_some() || !on() || tokio::time::Instant::now() >= end {
+                return conn;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    /// Nothing on the lock screen may reach the settings, whoever asks.
+    fn settings_open(&self) -> Result<(), SettingsError> {
+        let st = self.st();
+        if st.locked == Some(true) || st.lock_state_due(self.now()).is_some() {
+            return Err(SettingsError::ScreenLocked);
+        }
+        Ok(())
+    }
+
+    fn config_file(&self) -> Result<settings::File, SettingsError> {
+        match &self.opts.config_path {
+            Some(path) => settings::File::read(path),
+            None => Err(SettingsError::NotSaved(
+                "there is no config file in demo mode".to_owned(),
+            )),
         }
     }
 

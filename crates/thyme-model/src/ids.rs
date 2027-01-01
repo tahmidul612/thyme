@@ -15,6 +15,8 @@ pub const AGENDA_IFACE: &str = "io.github.tahmidul612.Thyme.Agenda1";
 pub const LOCKVIEW_IFACE: &str = "io.github.tahmidul612.Thyme.LockView1";
 /// Display-control interface.
 pub const CONTROL_IFACE: &str = "io.github.tahmidul612.Thyme.Control1";
+/// Settings interface (the settings page only).
+pub const SETTINGS_IFACE: &str = "io.github.tahmidul612.Thyme.Settings1";
 /// Daemon binary name.
 pub const DAEMON_BIN: &str = "thymed";
 /// CLI binary name.
