@@ -309,6 +309,27 @@ private Q_SLOTS:
         QCOMPARE(find(u"Label"_s, u"<b>Loud</b>  co"_s)->property("textFormat").toInt(), int(Qt::PlainText));
     }
 
+    void saysWhenWorkHoursMatchNothing()
+    {
+        QTRY_VERIFY(m_kcm->property("ready").toBool());
+        click(find(u"TabButton"_s, u"Ranking and Routine"_s));
+        QTRY_VERIFY(find(u"CheckBox"_s, u"Put work tasks first during work hours"_s));
+        const auto text = u"Work hours change nothing until you add a project or a label."_s;
+        auto hours = values()[u"ranking.work_hours"_s].toObject();
+        const auto shows = [&](bool enabled, const QJsonArray &projects, const QJsonArray &labels) {
+            hours[u"enabled"_s] = enabled;
+            hours[u"projects"_s] = projects;
+            hours[u"labels"_s] = labels;
+            set("ranking.work_hours", hours);
+            return find(QString(), text) != nullptr;
+        };
+        QVERIFY(shows(true, {}, {}));
+        render(u"work-hours-unused"_s);
+        QVERIFY(!shows(true, {u"Work"_s}, {}));
+        QVERIFY(!shows(true, {}, {u"work"_s}));
+        QVERIFY(!shows(false, {}, {}));
+    }
+
     void explainsWhatForgettingMeans()
     {
         QTRY_VERIFY(m_kcm->property("ready").toBool());

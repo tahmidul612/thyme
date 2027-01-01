@@ -153,6 +153,10 @@ Kirigami.FormLayout {
         addText: i18nc("@action:button", "Add Label")
         onEdited: names => group.setHours("labels", names)
     }
+    Note {
+        visible: work.checked && group.hours.projects.length === 0 && group.hours.labels.length === 0
+        text: i18n("Work hours change nothing until you add a project or a label.")
+    }
 
     Item {
         Kirigami.FormData.isSection: true
